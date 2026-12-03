@@ -1,5 +1,4 @@
 # ui/panels/definition_panel.py
-
 from __future__ import annotations
 
 import dataclasses

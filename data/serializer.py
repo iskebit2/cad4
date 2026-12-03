@@ -30,7 +30,6 @@ from domain.element import Area, Frame, Link, Node
 from domain.lighting import Light, LightingSettings
 from domain.math_model import MathModel, PolygonAnalysisData
 from domain.polygon import Polygon
-from plane.plane import ASSOC_KINDS, ASSOC_STATUSES, PendingChange, Plane
 from domain.scene import Scene
 from domain.vertex import Vertex
 from domain.line import Line
@@ -71,64 +70,6 @@ POLYGON_ANALYSIS_FIELDS = (
 )
 
 
-def _encode_plane(p: Plane) -> dict:
-    return {
-        "__plane__": True,
-        "plane_id": p.plane_id,
-        "name": p.name,
-        "origin": [float(x) for x in p.origin],
-        "normal": [float(x) for x in p.normal],
-        "u": [float(x) for x in p.u],
-        "v": [float(x) for x in p.v],
-        "u_min": p.u_min, "u_max": p.u_max,
-        "v_min": p.v_min, "v_max": p.v_max,
-        "depth_minus": p.depth_minus, "depth_plus": p.depth_plus,
-        "auto_assoc": p.auto_assoc,
-        "auto_assoc_ignore_bounds": p.auto_assoc_ignore_bounds,
-        "associated": {k: sorted(int(x) for x in v) for k, v in p.associated.items()},
-        "excluded": {k: sorted(int(x) for x in v) for k, v in p.excluded.items()},
-        "association_status": {
-            k: {str(uid): s for uid, s in statuses.items()}
-            for k, statuses in p.association_status.items()
-        },
-        "pending": [
-            {"op": pc.op, "kind": pc.kind, "id": pc.id, "data": _encode(pc.data)}
-            for pc in p.pending.values()
-        ],
-    }
-
-
-def _decode_plane(d: dict) -> Plane:
-    p = Plane(
-        origin=np.array(d["origin"], float),
-        normal=np.array(d["normal"], float),
-        u=np.array(d["u"], float),
-        v=np.array(d["v"], float),
-        plane_id=d.get("plane_id"),
-        name=d.get("name", ""),
-        depth_minus=d.get("depth_minus", 0.0),
-        depth_plus=d.get("depth_plus", 0.0),
-    )
-    p.u_min, p.u_max = d.get("u_min"), d.get("u_max")
-    p.v_min, p.v_max = d.get("v_min"), d.get("v_max")
-    p.auto_assoc = d.get("auto_assoc", True)
-    p.auto_assoc_ignore_bounds = d.get("auto_assoc_ignore_bounds", False)
-    for k in ASSOC_KINDS:
-        p.associated[k] = set(int(x) for x in d.get("associated", {}).get(k, []))
-        p.excluded[k] = set(int(x) for x in d.get("excluded", {}).get(k, []))
-        statuses = d.get("association_status", {}).get(k, {})
-        if any(s not in ASSOC_STATUSES for s in statuses.values()):
-            raise ValueError(f"Invalid plane association status in {k}")
-        p.association_status[k] = {int(uid): s for uid, s in statuses.items()}
-    for pc_data in d.get("pending", []):
-        pc = PendingChange(
-            op=pc_data["op"], kind=pc_data["kind"],
-            id=pc_data["id"], data=_decode(pc_data.get("data")),
-        )
-        p.pending[(pc.kind, pc.id)] = pc
-    return p
-
-
 def _encode(obj: Any) -> Any:
     if obj is None or isinstance(obj, (str, int, float, bool)):
         return obj
@@ -138,8 +79,6 @@ def _encode(obj: Any) -> Any:
         return int(obj)
     if isinstance(obj, np.floating):
         return float(obj)
-    if isinstance(obj, Plane):
-        return _encode_plane(obj)
     if isinstance(obj, Enum):
         return {"__enum__": type(obj).__name__, "value": obj.value}
     if isinstance(obj, tuple):
@@ -175,8 +114,6 @@ def _decode(obj: Any) -> Any:
         return obj
     if "__ndarray__" in obj:
         return np.array(obj["__ndarray__"], dtype=float)
-    if obj.get("__plane__"):
-        return _decode_plane(obj)
     if "__enum__" in obj:
         return ENUM_REGISTRY[obj["__enum__"]](obj["value"])
     if "__tuple__" in obj:
@@ -285,7 +222,7 @@ def save_project_file(project, path: Path) -> None:
         "loads": _encode(project.loads),
         "analysis": _encode(project.analysis),
         "report": _encode(project.report),
-        "analysis_results_path": project.analysis_results_path,
+        "analysis_results_path": getattr(project, "analysis_results_path", None),
         "unit_system": u_sys.value if isinstance(u_sys, Enum) else u_sys,
         "materials": {k: _encode(v) for k, v in project.materials.items()},
         "sections": {k: _encode(v) for k, v in project.sections.items()},
@@ -301,14 +238,17 @@ def save_project_file(project, path: Path) -> None:
         "mass_source_map": project.mass_source_map,
         "section_cuts": {k: _encode(v) for k, v in project.section_cuts.items()},
         "constraint_definitions": {
-            k: _encode(v) for k, v in project.constraint_definitions.items()
+            k: _encode(v)
+            for k, v in getattr(
+                project, "constraint_definitions",
+                getattr(project, "constraints", {}),
+            ).items()
         },
-        "diaphragms": project.diaphragms,
+        "diaphragms": getattr(project, "diaphragms", {}),
         "joint_constraints": project.joint_constraints,
-        "frame_modifiers": project.frame_modifiers,
-        "frame_design_procs": project.frame_design_procs,
-        "frame_auto_mesh": project.frame_auto_mesh,
-        "custom_planes": {k: _encode_plane(p) for k, p in project.custom_planes.items()},
+        "frame_modifiers": getattr(project, "frame_modifiers", {}),
+        "frame_design_procs": getattr(project, "frame_design_procs", {}),
+        "frame_auto_mesh": getattr(project, "frame_auto_mesh", {}),
         "transfer_grid_step": float(getattr(project, "transfer_grid_step", 0.0)),
         "transfer_grid_bins": int(getattr(project, "transfer_grid_bins", 12)),
     }
@@ -388,7 +328,7 @@ def load_project_file(path: Path):
         ("spectrum_functions", "spectrum_functions"),
         ("response_spectrum_cases", "response_spectrum_cases"),
         ("auto_seismics", "auto_seismics"), ("section_cuts", "section_cuts"),
-        ("constraint_definitions", "constraint_definitions"),
+        ("constraint_definitions", "constraints"),
     ):
         setattr(proj, attr, {k: _decode(v) for k, v in payload.get(key, {}).items()})
 
@@ -477,9 +417,6 @@ def load_project_file(path: Path):
                 if link.node_i and link.node_j:
                     math_model.add_link(link)
 
-    proj.custom_planes = {
-        k: _decode_plane(v) for k, v in payload.get("custom_planes", {}).items()
-    }
     proj.transfer_grid_step = float(payload.get("transfer_grid_step", 0.0))
     proj.transfer_grid_bins = int(payload.get("transfer_grid_bins", 12))
     proj.math_model = math_model

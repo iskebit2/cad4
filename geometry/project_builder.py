@@ -283,25 +283,8 @@ class ProjectBuilder:
         from_sys = self.project.unit_system
         n = convert_project_units(self.project, target, reason="ProjectBuilder")
 
-        # Grid lines — list[dict] manuel
-        from core.units import Dimension, convert_value
-        for gl in self.project.grid_lines:
-            if "ordinate" in gl:
-                gl["ordinate"] = convert_value(
-                    Dimension.LENGTH, gl["ordinate"], from_sys, target,
-                )
-
-        # Grid config
-        if self.project.scene.grid:
-            for attr in ("x_coords", "y_coords", "z_coords"):
-                coords = getattr(self.project.scene.grid, attr, None)
-                if coords:
-                    setattr(self.project.scene.grid, attr, [
-                        convert_value(Dimension.LENGTH, v, from_sys, target)
-                        for v in coords
-                    ])
-
         # Section cuts — quad points manuel
+        from core.units import Dimension, convert_value
         for sc in self.project.section_cuts.values():
             sc.global_x = convert_value(Dimension.LENGTH, sc.global_x, from_sys, target)
             sc.global_y = convert_value(Dimension.LENGTH, sc.global_y, from_sys, target)

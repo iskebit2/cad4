@@ -432,6 +432,7 @@ class LoadManager:
     area_load_transfers: list[dict] = field(default_factory=list)
     area_frame_transfers: list[dict] = field(default_factory=list)
     area_frame_base_loads: list[dict] = field(default_factory=list)
+    auto_seismic: dict[str, Any] = field(default_factory=dict)
 
     def add_area_load_transfer(
         self,
@@ -969,6 +970,16 @@ class SpectrumFunction:
                 return sa0 if t1 == t0 else sa0 + (sa1 - sa0) * (period - t0) / (t1 - t0)
         return 0.0
 
+    @classmethod
+    def from_tsc2018(cls, name: str, ss: float, s1: float, site_class: str = "ZC"):
+        return cls(
+            name=name,
+            source_type=SpectrumSourceType.TSC_2018,
+            ss=ss,
+            s1=s1,
+            site_class=site_class,
+        )
+
 
 @dataclass
 class ResponseSpectrumLoadAssignment:
@@ -1204,6 +1215,37 @@ class StoryDefinition:
         "height": Dimension.LENGTH,
         "splice_height": Dimension.LENGTH,
     }
+
+    @property
+    def bottom_elevation(self) -> float:
+        return float(self.elevation) - float(self.height)
+
+    def to_ucs(self):
+        from viewport.viewport import ViewUCS
+        return ViewUCS.global_xy(float(self.elevation))
+
+    def to_view_volume(
+        self,
+        u_min: float | None = None,
+        u_max: float | None = None,
+        v_min: float | None = None,
+        v_max: float | None = None,
+        top_margin: float = 200.0,
+        bottom_margin: float = 100.0,
+        mode=None,
+    ):
+        from viewport.viewport import ViewVolume, VolumeClipMode
+        d_minus = max(float(self.height), 0.0) + max(float(bottom_margin), 0.0)
+        d_plus = max(float(top_margin), 0.0)
+        return ViewVolume(
+            u_min=u_min,
+            u_max=u_max,
+            v_min=v_min,
+            v_max=v_max,
+            depth_minus=d_minus,
+            depth_plus=d_plus,
+            mode=mode if mode is not None else VolumeClipMode.STRICT,
+        )
     
 @dataclass
 class ProjectConfig:

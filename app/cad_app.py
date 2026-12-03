@@ -1,254 +1,308 @@
 # app/cad_app.py
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
-from typing import TYPE_CHECKING
+from queue import Empty, SimpleQueue
+from typing import TYPE_CHECKING, Any
 
-from app.commands.base import Command, CommandQueue, CommandResult, bind_app
+import glfw
+
+from app.services.analysis_services import AnalysisService
+import app.commands as cmd
+from app.commands.base import CommandResult, bind_app
 from app.commands.edit_controller import EditController
-from app.commands.impl import Redo, Undo
+from app.commands.registry import dispatch
+from app.services.draw_service import DrawService
+from app.services.input_service import InputService
 from app.services.panel_registry import PanelRegistry
+from app.services.plane_service import PlaneService
 from app.services.project_service import ProjectService
 from app.services.view_service import ViewService
 from app.services.visibility_service import VisibilityService
 from app.services.wind_service import WindService
-from tools.wind_manager import WindManager
-import app.commands as cmd_
-registry = cmd_.get_registry()
-
-print("Import edilen komutlar:")
-print("Komut Sayısı:",len(registry.list_names()))
-# print("Tüm registry komutlar:", registry.list_names())
-
+from core.engine import Engine
+from domain.project import Project
+from logging_config import CadLogger
+from viewport.viewport_manager import ViewportManager
 
 if TYPE_CHECKING:
-    from core.engine import Engine
-    from domain.project import Project
     from ui.ui_host import UIHost
-    from viewport.viewport_manager import ViewportManager
-
-from logging_config import CadLogger
 
 logger = CadLogger.get(__name__)
 
-_DATA_DIR = Path(__file__).parent.parent / "data"
-_MAX_FOLLOWUP_CHAIN = 1000
-
 
 class CadApp:
-    def __init__(self, width: int = 1200, height: int = 800) -> None:
-        self.width = max(1, width)
-        self.height = max(1, height)
+    def __init__(self, width: int = 1280, height: int = 800) -> None:
+        self.width = max(1, int(width))
+        self.height = max(1, int(height))
+        self.running = True
+        self.on_quit = None
 
-        self.engine: Engine | None = None
-        self.viewport_manager: ViewportManager | None = None
-        self.command_queue = CommandQueue()
-        self.edit_controller: EditController | None = None
-
-        self._ui_host: UIHost | None = None
-        self.on_quit: Callable[[], None] | None = None
-
-        self.project_service = ProjectService(self)
-        self.view_service = ViewService(self)
-        self.visibility_service = VisibilityService(self)
-        self.panel_registry = PanelRegistry(self)
-        self.wind_service = WindService(self)
-        self.wind_manager = WindManager(self)
-        self.wind_service.attach(self.wind_manager)
-
-        self._command_registry = None
-        self._section_catalog: dict | None = None
-        self.shortcut_store = None
-
+        self.command_queue: SimpleQueue[Any] = SimpleQueue()
         bind_app(self)
 
-    @property
-    def ui(self) -> UIHost | None:
-        return self._ui_host
+        self.project_service = ProjectService(self)
+        self.draw_service = DrawService(self)
+        self.input_service = InputService(self)
+        self.plane_service = PlaneService(self)
+        self.view_service = ViewService(self)
+        self.visibility_service = VisibilityService(self)
+        self.wind_service = WindService(self)
+        self.analysis_service = AnalysisService(self)
+        self.engine: Engine | None = None
+        self.viewport_manager: ViewportManager | None = None
+        self.edit_controller: EditController | None = None
+        self.panel_registry = PanelRegistry(self)
+        self.ui: UIHost | None = None
+
+        self._hover_listeners: list[Any] = []
+        self._last_mouse_xy: tuple[float, float] | None = None
+
+        default_proj = Project.create_default() if hasattr(Project, "create_default") else Project()
+        self.project_service.replace(default_proj, path=None, model_text="MODEL: YENİ SAHNE")
 
     @property
-    def current_project(self) -> Project:
+    def current_project(self) -> Project | None:
         return self.project_service.project
 
-    @property
-    def command_registry(self):
-        if self._command_registry is None:
-            from app.commands.registry import get_registry
-            self._command_registry = get_registry()
-        return self._command_registry
+    @current_project.setter
+    def current_project(self, project: Project | None) -> None:
+        target = project if project is not None else Project()
+        self.project_service.replace(target)
 
-    @property
-    def section_catalog(self) -> dict:
-        if self._section_catalog is None:
-            from data.section_catalog import load_catalog_from_dir
-            self._section_catalog = load_catalog_from_dir(_DATA_DIR)
-            logger.info("[CadApp] Kesit kataloğu: %d kesit", len(self._section_catalog))
-        return self._section_catalog
+    def init_engine(self, width: int | None = None, height: int | None = None) -> Engine:
+        if width is not None:
+            self.width = max(1, int(width))
+        if height is not None:
+            self.height = max(1, int(height))
 
-    def init_engine(self) -> None:
-        from app.input_bindings import apply_shortcuts
-        from app.settings.shortcut_store import ShortcutStore
-        from core.engine import Engine
-        from viewport.viewport_manager import ViewportManager
+        eng = Engine(self.width, self.height, self.command_queue)
+        eng.init_gl()
+        self.engine = eng
 
-        self.engine = Engine(self.width, self.height, self.command_queue)
-        self.engine.init_gl()
+        self.viewport_manager = ViewportManager(eng)
+        eng.viewport_manager = self.viewport_manager
 
-        if self.shortcut_store is None:
-            self.shortcut_store = ShortcutStore()
+        if eng.tools is not None:
+            eng.tools.draw_mgr = self.draw_service
+            eng.input.register(self.draw_service)
+            self.edit_controller = eng.tools.edit
+        else:
+            self.edit_controller = EditController(eng)
 
-        dropped = apply_shortcuts(
-            self.engine.input,
-            self.command_queue,
-            self.command_registry,
-            self.shortcut_store,
-        )
-        for cmd_id in dropped:
-            logger.warning("[shortcuts] geçersiz kombinasyon, atlandı: %s", cmd_id)
+        if eng.hover is not None:
+            eng.hover.listeners_present = bool(self._hover_listeners)
 
-        self.viewport_manager = ViewportManager(self.engine)
-        self.engine.viewport_manager = self.viewport_manager
-        self.edit_controller = EditController(self)
+        if self.current_project is not None:
+            self.project_service._bind_engine_project(self.current_project)
 
-        if self._ui_host is not None and self.engine.sel_mgr is not None:
-            self.engine.sel_mgr.on_selection_changed = self._ui_host.on_selection_changed
+        return eng
 
-    def attach_ui(self, ui_host: UIHost) -> None:
-        self._ui_host = ui_host
-        if self.engine is not None and self.engine.sel_mgr is not None:
-            self.engine.sel_mgr.on_selection_changed = ui_host.on_selection_changed
-        ui_host.on_engine_ready()
-        self._refresh_hover_listener_flag()
+    def attach_ui(self, ui_host: "UIHost") -> None:
+        self.ui = ui_host
 
-    def resize(self, width: int, height: int) -> None:
-        self.width = max(1, width)
-        self.height = max(1, height)
-        if self.engine is not None:
-            self.engine.resize(self.width, self.height)
+    def put_command(self, command: Any) -> None:
+        if command is not None:
+            self.command_queue.put(command)
 
-    def tick(self, dt: float) -> None:
-        if self.engine is None:
-            return
-        self._drain_commands()
-        self.wind_manager.process_queue()
-        self._update_scene_if_dirty()
-        if self.engine.pending_pick_check:
-            self.engine.check_pick_result()
+    def execute_command(self, command: Any) -> CommandResult:
+        if command is None:
+            return CommandResult(handled=False)
 
-    def request_quit(self) -> None:
-        if self.on_quit is not None:
-            self.on_quit()
+        if isinstance(command, cmd.HoverChanged):
+            self._notify_hover_listeners(command.pick_id)
+            return CommandResult(handled=True)
 
-    def shutdown(self) -> None:
-        if self._ui_host is not None:
-            self._ui_host.shutdown()
-            self._ui_host = None
-        if self.wind_manager is not None and hasattr(self.wind_manager, "shutdown"):
-            self.wind_manager.shutdown()
-        if self.engine is not None:
-            renderer = getattr(self.engine, "renderer", None)
-            if renderer is not None:
-                renderer.cleanup()
-            self.engine = None
-        self.edit_controller = None
-        self.command_queue = CommandQueue()
+        result = dispatch(self, command)
+        if result.geometry_dirty:
+            self._sync_geometry()
+        if result.message and self.ui is not None and hasattr(self.ui, "push_status"):
+            self.ui.push_status(result.message, level=result.level)
+        return result
 
-    def put_command(self, cmd) -> None:
-        self.command_queue.put(cmd)
-        # Terminal varsa echo et
-        try:
-            reg = getattr(self, "panel_registry", None)
-            entry = reg.get("command_panel") if reg is not None else None
-            panel = entry.instance if entry is not None else None
-            if panel is not None and hasattr(panel, "append_echo"):
-                panel.append_echo(f"→ {cmd!r}")
-        except Exception:
-            pass
-
-    def log_command_result(self, msg: str, level: str = "info") -> None:
-        if self._ui_host is not None:
-            self._ui_host.log_command_result(msg, level=level)
-
-    # ------------------------------------------------------------------
-    # Komut akışı
-    # ------------------------------------------------------------------
-
-    def _execute_command(self, cmd) -> CommandResult:
-        if isinstance(cmd, Undo):
-            if self.edit_controller is None:
-                return CommandResult(handled=False, message="EditController yok", level="warn")
-            return self.edit_controller.commands.undo()
-        if isinstance(cmd, Redo):
-            if self.edit_controller is None:
-                return CommandResult(handled=False, message="EditController yok", level="warn")
-            return self.edit_controller.commands.redo()
-        if not isinstance(cmd, Command):
-            return CommandResult(
-                handled=False,
-                message=f"Bilinmeyen komut: {type(cmd).__name__}",
-                level="warn",
-            )
-        if self.edit_controller is None:
-            return CommandResult(handled=False, message="EditController yok", level="warn")
-        return self.edit_controller.commands.execute(cmd)
-
-    def _drain_commands(self) -> None:
-        pending = self.command_queue.drain()
-        if not pending:
-            return
-
-        geometry_dirty = False
-        project_dirty = False
+    def _drain_commands(self, max_per_frame: int = 64) -> None:
         processed = 0
+        geometry_dirty = False
 
-        while pending and processed < _MAX_FOLLOWUP_CHAIN:
-            cmd = pending.pop(0)
+        while processed < max_per_frame:
+            try:
+                command = self.command_queue.get_nowait()
+            except Empty:
+                break
+
             processed += 1
-            result = self._execute_command(cmd)
-
-            if self._ui_host is not None and result.message:
-                self._ui_host.log_command_result(result.message, level=result.level)
-
-            if not result.handled:
-                logger.warning(
-                    "[cmd] işlenemedi: %s (%s)",
-                    type(cmd).__name__,
-                    result.message,
-                )
+            if isinstance(command, cmd.HoverChanged):
+                self._notify_hover_listeners(command.pick_id)
                 continue
 
-            if result.followup is not None:
-                pending.append(result.followup)
+            result = dispatch(self, command)
+            if result.geometry_dirty:
+                geometry_dirty = True
+            if result.message and self.ui is not None and hasattr(self.ui, "push_status"):
+                self.ui.push_status(result.message, level=result.level)
 
-            geometry_dirty |= result.geometry_dirty
-            project_dirty |= result.project_dirty
+        if geometry_dirty:
+            self._sync_geometry()
 
-        if processed >= _MAX_FOLLOWUP_CHAIN:
-            logger.error("[cmd] followup zinciri sınırı aşıldı (%d)", _MAX_FOLLOWUP_CHAIN)
-
-        if geometry_dirty and self.engine is not None and self.project_service.project is not None:
-            self.engine.update_geo(self.project_service.project)
-        if project_dirty and self._ui_host is not None:
-            self._ui_host.on_project_changed()
-
-    def _update_scene_if_dirty(self) -> None:
-        model = self.engine.math_model if self.engine else None
-        if model is None:
-            return
-        is_dirty = getattr(model, "is_dirty", None)
-        if not callable(is_dirty) or not is_dirty():
-            return
-        self.engine.renderer.update_geo(model)
-        clear = getattr(model, "clear_dirty", None)
-        if callable(clear):
-            clear()
-
-    def _refresh_hover_listener_flag(self) -> None:
+    def _sync_geometry(self) -> None:
         eng = self.engine
-        if eng is None or eng.hover is None:
+        proj = self.current_project
+        if eng is None or proj is None:
             return
-        eng.hover.listeners_present = any(
-            getattr(panel, "on_hover_changed", None)
-            for _spec, panel in self.panel_registry.visible_instances()
-        )
+        eng.update_geo(proj)
+        if self.viewport_manager is not None and eng.math_model is not None:
+            vps = self.viewport_manager.viewports
+            it = vps.values() if isinstance(vps, dict) else vps
+            for vp in it:
+                vp.rebuild_visible_ids(eng.math_model)
+
+    def register_hover_listener(self, listener: Any) -> None:
+        if listener not in self._hover_listeners:
+            self._hover_listeners.append(listener)
+        if self.engine is not None and self.engine.hover is not None:
+            self.engine.hover.listeners_present = True
+
+    def unregister_hover_listener(self, listener: Any) -> None:
+        if listener in self._hover_listeners:
+            self._hover_listeners.remove(listener)
+        if self.engine is not None and self.engine.hover is not None:
+            self.engine.hover.listeners_present = bool(self._hover_listeners)
+
+    def _notify_hover_listeners(self, pick_id: int) -> None:
+        for listener in list(self._hover_listeners):
+            if callable(listener):
+                listener(pick_id)
+            elif hasattr(listener, "on_hover_changed"):
+                listener.on_hover_changed(pick_id)
+
+    def tick(self, dt: float = 0.0) -> None:
+        self._drain_commands()
+        if self.engine is not None:
+            self.engine.tick()
+        if self.plane_service is not None and hasattr(self.plane_service, "tick"):
+            self.plane_service.tick()
+
+    def resize(self, width: int, height: int) -> None:
+        self.width = max(1, int(width))
+        self.height = max(1, int(height))
+        if self.engine is not None:
+            self.engine.resize(self.width, self.height)
+        if self.viewport_manager is not None:
+            self.viewport_manager.resize(self.width, self.height)
+
+    def render(self) -> None:
+        if self.engine is not None and self.viewport_manager is not None:
+            self.viewport_manager.render_all()
+
+    def _viewport_at(self, x: float, y: float):
+        vm = self.viewport_manager
+        if vm is None:
+            return None
+        if hasattr(vm, "viewport_at"):
+            return vm.viewport_at(x, y)
+        return getattr(vm, "active", None)
+
+    def on_mouse_move(
+        self, x: float, y: float, dx: float | None = None, dy: float | None = None
+    ) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+
+        if dx is None or dy is None:
+            if self._last_mouse_xy is not None:
+                dx = x - self._last_mouse_xy[0]
+                dy = y - self._last_mouse_xy[1]
+            else:
+                dx, dy = 0.0, 0.0
+        self._last_mouse_xy = (float(x), float(y))
+
+        vp = self._viewport_at(x, y)
+        local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
+
+        if self.draw_service.is_active:
+            self.draw_service.handle_move(local_x, local_y, float(dx), float(dy))
+        elif eng.input is not None:
+            eng.input.on_mouse_move(local_x, local_y, float(dx), float(dy))
+
+        if vp is not None:
+            eng.start_viewport_hover_pick(vp, int(local_x), int(local_y))
+        else:
+            eng.start_hover_pick(int(x), int(y))
+
+    def on_mouse_button(self, button: int, action: int, mods: int = 0) -> None:
+        x, y = self._last_mouse_xy if self._last_mouse_xy is not None else (0.0, 0.0)
+        if self.engine is not None and self.engine.input is not None and self._last_mouse_xy is None:
+            mp = self.engine.input.state.mouse_pos
+            x, y = float(mp.x), float(mp.y)
+
+        if action == glfw.PRESS:
+            self.on_mouse_click(x, y, button, mods)
+        elif action == glfw.RELEASE:
+            self.on_mouse_release(x, y, button, mods)
+
+    def on_mouse_click(self, x: float, y: float, button: int, mods: int = 0) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+
+        vp = self._viewport_at(x, y)
+        if vp is not None and self.viewport_manager is not None:
+            self.viewport_manager.set_active(vp.name)
+
+        local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
+
+        if self.draw_service.is_active and self.draw_service.handle_click(local_x, local_y, button):
+            return
+        if eng.input is not None:
+            eng.input.on_mouse_button(button, True, mods, local_x, local_y)
+
+    def on_mouse_release(self, x: float, y: float, button: int, mods: int = 0) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+
+        vp = self._viewport_at(x, y)
+        local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
+
+        if self.draw_service.is_active and self.draw_service.handle_release(local_x, local_y, button):
+            return
+        if eng.input is not None:
+            eng.input.on_mouse_button(button, False, mods, local_x, local_y)
+
+    def on_mouse_scroll(self, delta_x: float, delta_y: float) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+        if self.draw_service.is_active and self.draw_service.handle_scroll(delta_y):
+            return
+        if eng.input is not None:
+            eng.input.on_scroll(delta_x, delta_y)
+
+    def on_key(self, key: int, scancode: int, action: int, mods: int = 0) -> None:
+        if action == glfw.PRESS:
+            self.on_key_press(key, mods)
+        elif action == glfw.RELEASE:
+            self.on_key_release(key, mods)
+
+    def on_key_press(self, key: int, mods: int = 0) -> None:
+        if self.draw_service.is_active and self.draw_service.handle_key(key, mods):
+            return
+        if self.engine is not None and self.engine.input is not None:
+            self.engine.input.on_key(key, True, mods)
+
+    def on_key_release(self, key: int, mods: int = 0) -> None:
+        if self.engine is not None and self.engine.input is not None:
+            self.engine.input.on_key(key, False, mods)
+
+    def request_quit(self) -> None:
+        self.running = False
+        if callable(self.on_quit):
+            self.on_quit()
+            
+    def shutdown(self) -> None:
+        self.running = False
+        if self.draw_service.is_active:
+            self.draw_service.cancel()
+        if self.engine is not None:
+            self.engine.cleanup()
+            self.engine = None

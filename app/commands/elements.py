@@ -1,0 +1,435 @@
+# app/commands/elements.py
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from app.commands.base import BulkPlan, CommandMeta, CommandResult
+from app.commands.registry import command, factory
+from app.settings.categories import Category
+
+
+@dataclass
+class AddNode:
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    label: str = ""
+    restraint: Any = None
+
+
+@dataclass
+class AddFrame:
+    node_i_uid: int = 0
+    node_j_uid: int = 0
+    section_name: str = ""
+    rotation_deg: float = 0.0
+    label: str = ""
+
+
+@dataclass
+class AddArea:
+    node_uids: list[int] = field(default_factory=list)
+    thickness: float = 0.0
+    label: str = ""
+
+
+@dataclass
+class AddLink:
+    node_i_uid: int = 0
+    node_j_uid: int = 0
+    prop_name: str = "LINK1"
+    label: str = ""
+
+
+@dataclass
+class DeleteElements:
+    uids: list[int] = field(default_factory=list)
+
+
+@dataclass
+class DeleteSelected:
+    pass
+
+
+@dataclass
+class UpdateElementFields:
+    element_uid: int = 0
+    changes: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ReplicateSelected:
+    dx: float = 0.0
+    dy: float = 0.0
+    dz: float = 0.0
+    count: int = 1
+
+
+@dataclass
+class BulkUpdate:
+    plans: list[BulkPlan] = field(default_factory=list)
+    setter: Callable[[Any, str, Any], None] | None = None
+
+
+@dataclass
+class ConvertFramesToLinks:
+    link_prop_name: str = "DefaultLink"
+    delete_original: bool = True
+
+
+@dataclass
+class Undo:
+    pass
+
+
+@dataclass
+class Redo:
+    pass
+
+
+@dataclass
+class RefreshGeometry:
+    pass
+
+
+@dataclass
+class PropagateGeometryChange:
+    node_uids: list[int] = field(default_factory=list)
+
+
+def _find_node(scene, ref: Any):
+    if ref is None:
+        return None
+    nodes = getattr(scene, "nodes", {})
+    if isinstance(ref, int):
+        return nodes.get(ref)
+    if isinstance(ref, str) and ref.lstrip("-").isdigit():
+        return nodes.get(int(ref))
+    for n in nodes.values():
+        if getattr(n, "label", None) == ref or getattr(n, "unique_id", None) == ref:
+            return n
+    return None
+
+
+@command(AddNode)
+def _add_node(app, cmd: AddNode) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        res = ctrl.create("node", {"x": cmd.x, "y": cmd.y, "z": cmd.z, "label": cmd.label, "restraint": cmd.restraint})
+        return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
+    from domain.element import Node
+    node = Node(cmd.x, cmd.y, cmd.z, label=cmd.label or None, restraint=cmd.restraint)
+    app.current_project.math_model.add_node(node)
+    return CommandResult(handled=True, geometry_dirty=True, message=f"Node eklendi: {node.unique_id}")
+
+
+@command(AddFrame)
+def _add_frame(app, cmd: AddFrame) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        res = ctrl.create(
+            "frame",
+            {
+                "node_i_id": cmd.node_i_uid,
+                "node_j_id": cmd.node_j_uid,
+                "section_name": cmd.section_name,
+                "rotation_deg": cmd.rotation_deg,
+                "label": cmd.label,
+            },
+        )
+        return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message, level="info" if res.ok else "warn")
+    model = app.current_project.math_model
+    ni = _find_node(model, cmd.node_i_uid)
+    nj = _find_node(model, cmd.node_j_uid)
+    if ni is None or nj is None:
+        return CommandResult(handled=False, message="Node bulunamadı", level="warn")
+    from domain.element import Frame
+    section = app.current_project.sections.get(cmd.section_name) if cmd.section_name else None
+    frame = Frame(ni, nj, section=section, rotation_deg=cmd.rotation_deg, label=cmd.label or None)
+    model.add_frame(frame)
+    return CommandResult(handled=True, geometry_dirty=True, message="Frame eklendi.")
+
+
+@command(AddArea)
+def _add_area(app, cmd: AddArea) -> CommandResult:
+    if len(cmd.node_uids) < 3 or len(set(cmd.node_uids)) != len(cmd.node_uids):
+        return CommandResult(handled=False, message="En az 3 farklı node gerekli", level="warn")
+    if not math.isfinite(cmd.thickness) or cmd.thickness < 0:
+        return CommandResult(handled=False, message="Kalınlık geçersiz", level="warn")
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        res = ctrl.create("area", {"nodes": cmd.node_uids, "thickness": cmd.thickness, "label": cmd.label})
+        return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message, level="info" if res.ok else "warn")
+    model = app.current_project.math_model
+    nodes = [_find_node(model, uid) for uid in cmd.node_uids]
+    if any(n is None for n in nodes):
+        return CommandResult(handled=False, message="Node bulunamadı", level="warn")
+    from domain.element import Area
+    area = Area(nodes, thickness=cmd.thickness, label=cmd.label or None)
+    model.add_area(area)
+    return CommandResult(handled=True, geometry_dirty=True, message="Area eklendi.")
+
+
+@command(AddLink)
+def _add_link(app, cmd: AddLink) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        res = ctrl.create(
+            "link",
+            {
+                "node_i_id": cmd.node_i_uid,
+                "node_j_id": cmd.node_j_uid,
+                "propname": cmd.prop_name,
+                "label": cmd.label,
+            },
+        )
+        return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message, level="info" if res.ok else "warn")
+    model = app.current_project.math_model
+    ni = _find_node(model, cmd.node_i_uid)
+    nj = _find_node(model, cmd.node_j_uid)
+    if ni is None or nj is None:
+        return CommandResult(handled=False, message="Node bulunamadı", level="warn")
+    from domain.element import Link
+    link = Link(ni, nj, propname=cmd.prop_name, label=cmd.label or None)
+    model.add_link(link)
+    return CommandResult(handled=True, geometry_dirty=True, message="Link eklendi.")
+
+
+@command(
+    DeleteSelected,
+    CommandMeta(
+        label="Seçilileri Sil",
+        icon="delete_selected",
+        category=Category.EDIT,
+        default_shortcut="Delete",
+        quick=True,
+        tooltip="Seçili elemanları sil",
+        visible_in_ui=True,
+    ),
+)
+def _delete_selected(app, cmd: DeleteSelected) -> CommandResult:
+    eng = getattr(app, "engine", None)
+    ctrl = getattr(app, "edit_controller", None)
+    if eng is None or eng.sel_mgr is None or ctrl is None:
+        return CommandResult(handled=False)
+    selected = list(eng.sel_mgr.get_selected())
+    if not selected:
+        return CommandResult(handled=True, message="Seçili eleman yok.", level="warn")
+    res = ctrl.delete(selected)
+    return CommandResult(
+        handled=True,
+        geometry_dirty=res.ok,
+        message=res.message,
+        level="success" if res.ok else "warn",
+    )
+
+
+@command(DeleteElements)
+def _delete_elements(app, cmd: DeleteElements) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None or ctrl.scene is None:
+        return CommandResult(handled=False)
+    elements = [ctrl.scene.get_element_by_unique_id(uid) for uid in cmd.uids]
+    elements = [e for e in elements if e is not None]
+    if not elements:
+        return CommandResult(handled=True, message="Silinecek eleman bulunamadı.", level="warn")
+    res = ctrl.delete(elements)
+    return CommandResult(
+        handled=True,
+        geometry_dirty=res.ok,
+        message=res.message,
+        level="success" if res.ok else "warn",
+    )
+
+
+@command(UpdateElementFields)
+def _update_element_fields(app, cmd: UpdateElementFields) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None or ctrl.scene is None:
+        return CommandResult(handled=False)
+    el = ctrl.scene.get_element_by_unique_id(cmd.element_uid)
+    if el is None:
+        return CommandResult(handled=False, message="Eleman bulunamadı", level="warn")
+    res = ctrl.update(el, cmd.changes)
+    return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
+
+
+@command(
+    ReplicateSelected,
+    CommandMeta(
+        label="Replicate",
+        icon="rep",
+        category=Category.EDIT,
+        tooltip="Seçili elemanları doğrusal çoğalt",
+        visible_in_ui=True,
+    ),
+)
+def _replicate_selected(app, cmd: ReplicateSelected) -> CommandResult:
+    eng = getattr(app, "engine", None)
+    ctrl = getattr(app, "edit_controller", None)
+    if eng is None or eng.sel_mgr is None or ctrl is None:
+        return CommandResult(handled=False)
+    selected = list(eng.sel_mgr.get_selected())
+    if not selected:
+        return CommandResult(handled=True, message="Seçili eleman yok.", level="warn")
+    res = ctrl.replicate(selected, dx=cmd.dx, dy=cmd.dy, dz=cmd.dz, count=cmd.count)
+    return CommandResult(
+        handled=True,
+        geometry_dirty=res.ok,
+        message=res.message,
+        level="success" if res.ok else "warn",
+    )
+
+
+@command(BulkUpdate)
+def _bulk_update(app, cmd: BulkUpdate) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None:
+        return CommandResult(handled=False)
+    res = ctrl.execute_bulk_plans(cmd.plans, setter=cmd.setter)
+    return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
+
+
+@command(
+    ConvertFramesToLinks,
+    CommandMeta(
+        label="Çubukları Link'e Dönüştür",
+        icon="convert_frames_to_links",
+        category=Category.CONVERT,
+        tooltip="Seçili frame elemanlarını link elemanına dönüştür",
+        visible_in_ui=True,
+    ),
+)
+def _convert_frames_to_links(app, cmd: ConvertFramesToLinks) -> CommandResult:
+    from domain.element import Frame
+    from tools import frame_to_link
+
+    eng = getattr(app, "engine", None)
+    ctrl = getattr(app, "edit_controller", None)
+    if eng is None or eng.math_model is None or ctrl is None:
+        return CommandResult(handled=False)
+    frames = [e for e in ctrl.scene.get_selected() if isinstance(e, Frame)]
+    if not frames:
+        return CommandResult(handled=True, message="Seçili Frame yok", level="warn")
+    report = frame_to_link.convert_frames_to_links(
+        scene=ctrl.scene,
+        project=app.project_service.project,
+        frames=frames,
+        link_prop_name=cmd.link_prop_name,
+        delete_original=cmd.delete_original,
+    )
+    if app.visibility_service.show_only_ids is not None:
+        removed = {f.unique_id for f in frames}
+        app.visibility_service.show_only_ids -= removed
+        app.visibility_service.show_only_ids.update(
+            link.unique_id for link in report["new_links"]
+        )
+    if eng.sel_mgr:
+        eng.sel_mgr.clear()
+    n = len(report.get("new_links", []))
+    return CommandResult(
+        geometry_dirty=True,
+        handled=True,
+        message=f"{n} link oluşturuldu",
+        level="success",
+    )
+
+
+@command(
+    Undo,
+    CommandMeta(
+        label="Geri Al",
+        icon="undo",
+        category=Category.EDIT,
+        default_shortcut="Ctrl+Z",
+        quick=True,
+        tooltip="Son işlemi geri al",
+        visible_in_ui=True,
+    ),
+)
+def _undo(app, cmd: Undo) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None:
+        return CommandResult(handled=False)
+    r = ctrl.undo()
+    return CommandResult(
+        geometry_dirty=r.ok,
+        handled=True,
+        message=r.message,
+        level="info" if r.ok else "warn",
+    )
+
+
+@command(
+    Redo,
+    CommandMeta(
+        label="Yinele",
+        icon="redo",
+        category=Category.EDIT,
+        default_shortcut="Ctrl+Y",
+        quick=True,
+        tooltip="Geri alınan işlemi yinele",
+        visible_in_ui=True,
+    ),
+)
+def _redo(app, cmd: Redo) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None:
+        return CommandResult(handled=False)
+    r = ctrl.redo()
+    return CommandResult(
+        geometry_dirty=r.ok,
+        handled=True,
+        message=r.message,
+        level="info" if r.ok else "warn",
+    )
+
+
+@command(RefreshGeometry)
+def _refresh_geometry(app, cmd: RefreshGeometry) -> CommandResult:
+    project = app.current_project
+    for el in getattr(project.math_model, "all_elements", {}).values():
+        if hasattr(el, "mark_dirty"):
+            el.mark_dirty()
+    project.math_model.mark_dirty()
+    project.math_model.refresh_bounds()
+    if getattr(project, "scene", None):
+        project.scene.mark_dirty()
+        project.scene.refresh_bounds()
+    return CommandResult(geometry_dirty=True, handled=True)
+
+
+@command(PropagateGeometryChange)
+def _propagate_geometry(app, cmd: PropagateGeometryChange) -> CommandResult:
+    model = app.engine.math_model if app.engine else None
+    if model is None:
+        return CommandResult(handled=False)
+    nodes = [n for uid in cmd.node_uids if (n := _find_node(model, uid)) is not None]
+    if not nodes:
+        model.mark_dirty()
+        return CommandResult(geometry_dirty=True, handled=True)
+    cascade = getattr(model, "invalidate_dependents_of_nodes", None)
+    count = cascade(nodes) if callable(cascade) else 0
+    model.mark_dirty()
+    return CommandResult(
+        geometry_dirty=count > 0,
+        handled=True,
+        message=f"{count} bağlı eleman güncellendi" if count else "",
+    )
+
+
+@factory("replicate")
+def _f_replicate(args: list[str]):
+    if len(args) < 3 or len(args) > 4:
+        return None
+    from app.commands.registry import _can_parse_scalar
+    if not all(_can_parse_scalar(a, float) for a in args[:3]):
+        return None
+    if len(args) == 4 and not _can_parse_scalar(args[3], int):
+        return None
+    count = int(args[3]) if len(args) == 4 else 1
+    if count < 1:
+        return None
+    return ReplicateSelected(dx=float(args[0]), dy=float(args[1]), dz=float(args[2]), count=count)

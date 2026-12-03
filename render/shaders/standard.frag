@@ -1,106 +1,59 @@
 // standard.frag
-// Ana 3D element fragment shader'ı.
-// MRT: color (location 0) + pick ID (location 1).
-//
-// Filtreleme sorumlulukları:
-//   - Eleman düzeyi (tip, INTERSECT, STRICT): CPU `visible_ids` hallediyor.
-//     Shader yalnızca o elemanlar için draw call alır; burada tekrar filtre YOK.
-//   - CLIP: burada fragment `discard` ile gerçek kesme uygulanır.
-//
-// Gölgeleme: ambient + diffuse + specular + rim (fresnel).
-// Seçim: VertexColor == SELECTION_COLOR ise sabit turuncu.
-
 #version 460 core
-
-// ---- Vertex'ten gelen ----
 in vec3      FragPos;
 flat in vec3 Normal;
 in vec3      VertexColor;
 in vec3      v_world_pos;
-
-// ---- MRT output ----
 layout(location = 0) out vec4 FragColor;
 layout(location = 1) out uint FragID;
-
-// ---- Sabitler ----
 const vec3  SELECTION_COLOR = vec3(1.0, 0.5, 0.0);
 const float SELECTION_EPS   = 0.05;
 #define MAX_LIGHTS 8
-
-// ---- Temel uniform'lar ----
 uniform bool  useVertexColor;
 uniform vec3  objectColor;
 uniform float alpha;
-uniform int   renderMode;      // 0 = debug, 1 = shaded
+uniform int   renderMode;
 uniform uint  vID;
-
-// ---- CLIP uniform'ları ----
 uniform bool  u_clip_active;
-uniform vec3  u_plane_origin;
-uniform vec3  u_plane_normal;
-uniform vec3  u_plane_u;
-uniform vec3  u_plane_v;
-uniform float u_u_min, u_u_max;
-uniform float u_v_min, u_v_max;
-uniform float u_depth_minus, u_depth_plus;
-
-// ---- Işık UBO ----
+uniform int   u_clip_count;
+uniform vec4  u_clip_planes[6];
 layout(std140, binding = 0) uniform LightData {
     int   lightCount;
     float pad1, pad2, pad3;
-
     vec4  lightPositions[MAX_LIGHTS];
     vec4  lightColors[MAX_LIGHTS];
-
     vec4  viewPos;
-
     float ambientStrength;
     float diffuseStrength;
     float specularStrength;
     float shininess;
     float globalBrightness;
 } lights;
-
 uniform float rimPower;
 uniform float rimIntensity;
-
-// ------------------------------------------------------------
-// Yardımcılar
-// ------------------------------------------------------------
 bool is_selected_color(vec3 c) {
     return abs(c.r - SELECTION_COLOR.r) < SELECTION_EPS &&
            abs(c.g - SELECTION_COLOR.g) < SELECTION_EPS &&
            abs(c.b - SELECTION_COLOR.b) < SELECTION_EPS;
 }
-
 vec3 tonemap(vec3 c) {
     c = c / (c + vec3(1.0));
     return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
 }
-
-// ------------------------------------------------------------
-// CLIP — yalnızca düzlem kesme uygulanır
-// ------------------------------------------------------------
 bool clip_discard() {
     if (!u_clip_active) {
         return false;
     }
-    vec3 rel = v_world_pos - u_plane_origin;
-    float d = dot(rel, u_plane_normal);
-    if (d < -u_depth_minus || d > u_depth_plus) {
-        return true;
-    }
-    float u = dot(rel, u_plane_u);
-    float v = dot(rel, u_plane_v);
-    if (u < u_u_min || u > u_u_max || v < u_v_min || v > u_v_max) {
-        return true;
+    for (int i = 0; i < 6; ++i) {
+        if (i >= u_clip_count) {
+            break;
+        }
+        if (dot(u_clip_planes[i].xyz, v_world_pos) + u_clip_planes[i].w < 0.0) {
+            return true;
+        }
     }
     return false;
 }
-
-// ------------------------------------------------------------
-// Shading
-// ------------------------------------------------------------
 vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
     if (selected || renderMode == 0) {
         return baseColor;
@@ -134,10 +87,6 @@ vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
 
     return tonemap(color * lights.globalBrightness);
 }
-
-// ------------------------------------------------------------
-// Main
-// ------------------------------------------------------------
 void main() {
     if (clip_discard()) {
         discard;

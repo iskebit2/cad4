@@ -37,9 +37,9 @@ class WindAnalysisPanel(PanelBase):
         # "lines": False,
     }
 
-    width = 580
-    height = 640
-    pos_first_use = (200.0, 100.0)
+    width = 800
+    height = 600
+    pos_first_use = (50.0, 100.0)
 
     def __init__(self, app=None, **overrides):
         super().__init__(app=app, **overrides)
@@ -352,7 +352,7 @@ class WindAnalysisPanel(PanelBase):
         if not self.selected_dir_key or self.selected_dir_key not in directions:
             self.selected_dir_key = list(directions.keys())[0]
 
-        self._set_zones_visible(True)
+        
         for p in surfaces:
             self._apply_polygon_direction(p, self.selected_dir_key)
         self.app.put_command(cmd.RefreshGeometry())

@@ -4,24 +4,114 @@ from __future__ import annotations
 import os
 from imgui_bundle import imgui
 
-def _load_fonts(font_size: int = 16):
+
+def _load_fonts(font_size: int = 14):
     io = imgui.get_io()
     win_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+
     text_font = os.path.join(win_fonts, "segoeui.ttf")
     symbol_font = os.path.join(win_fonts, "seguisym.ttf")
 
     if not os.path.isfile(text_font):
         io.fonts.add_font_default()
-        return None
+        return None, None
 
     font_obj = io.fonts.add_font_from_file_ttf(text_font, font_size)
 
+    cfg = imgui.ImFontConfig()
+    cfg.merge_mode = True
     if os.path.isfile(symbol_font):
-        cfg = imgui.ImFontConfig()
-        cfg.merge_mode = True
         io.fonts.add_font_from_file_ttf(symbol_font, font_size, cfg)
 
-    return font_obj
+    icon_font = io.fonts.add_font_from_file_ttf(text_font, 22)
+
+    return font_obj, icon_font
+
+ICONS = {
+    #dosya_ve_uygulama
+    "new":"📄",
+    "open":"📁",
+    "save":"💾",
+    "save_as":"▤",
+    "import":"⇩",
+    "export":"⇧",
+    "close":"✕",
+    "exit":"⏻",
+    "delete":"🗑",
+    "undo":"↶",
+    "redo":"↷",
+    "apply":"✔",
+
+    #görünüm_ve_navigasyon
+    "fit":"⊡",
+    "zoom_in":"⊕",
+    "zoom_out":"⊖",
+    "zoom":"⌕",
+    "refresh":"⟳",
+    "pan":"✥",
+    "home":"⌂",
+    "viewport":"▣",
+    "2d":"▱",
+    "3d":"◈",
+    "axes":"⊥",
+    "grid":"▦",
+    "plane":"▱",
+    "render":"◉",
+    "label":"t",
+
+    #modelleme_elemanları
+    "clear":"⎚",
+    "cancel":"×",
+    "auto":"✨",
+    "add":"➕",
+    "draw":"✎",
+    "line":"╱",
+    "polygon":"⬠",
+    "frame":"▯",
+    "node":"●",
+    "area":"▱",
+    "link":"⇄",
+    "restraint":"⊥",
+    "spring":"〰",
+    "plane":"◇",
+    "selection":"⌖",
+    "move":"✥",
+    "rotate":"↻",
+    "scale":"⤢",
+
+    #yükler_ve_mühendislik
+    "wind":"≋",
+    "snow":"❄",
+    "dead_load":"↓",
+    "live_load":"⇩",
+    "point_load":"↓",
+    "distributed_load":"⇊",
+    "moment":"↻",
+    "force":"➤",
+    "displacement":"⇢",
+    "support":"△",
+    "analysis":"∑",
+    "results":"▥",
+    "load_manager_panel":"📋",
+    "wind_zones_panel":"🌪",
+    "frame_assoc_panel":"🔗",
+
+    #arayüz_ve_yönetim
+    "command":"⌘",
+    "inspector":"☷",
+    "properties":"≡",
+    "settings":"⚙",
+    "tools":"⚒",
+    "layers":"▤",
+    "visibility":"◉",
+    "hidden":"◎",
+    "lock":"🔒",
+    "unlock":"🔓",
+    "help":"?",
+    "info":"ℹ",
+    "warning":"⚠",
+
+}
 
 def _apply_dark_theme() -> None:
     imgui.style_colors_dark()
@@ -146,3 +236,12 @@ def _apply_dark_theme() -> None:
     set_color(imgui.Col_.tab_selected_overline, 0x8CB4DC)
     set_color(imgui.Col_.tab_dimmed, 0x222831)
     set_color(imgui.Col_.tab_dimmed_selected, 0x343E4A)
+
+# temp = []
+# for key,ico in ICONS.items():
+#     if ico in temp:
+#         continue
+#     temp.append(ico)
+#     result = key.replace("_", " ").title()
+#     res= f"('{key}', ICONS['{key}'], '{result}', self._on_button),"
+#     print(res)

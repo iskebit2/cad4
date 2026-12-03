@@ -7,27 +7,49 @@ import pkgutil
 import re
 from typing import Any, Callable, get_args, get_origin, get_type_hints
 
-from app.commands.base import Command, CommandMeta
+from app.commands.base import CommandMeta, CommandResult
 
 
 _BOOL_TRUE = {"1", "true", "yes", "on", "evet", "e"}
 _BOOL_FALSE = {"0", "false", "no", "off", "hayir", "hayır", "h"}
 _SNAKE_RE = re.compile(r"(?<!^)(?=[A-Z])")
-_FACTORY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+CommandHandler = Callable[[Any, Any], CommandResult]
+CommandFactory = Callable[[list[str]], Any | None]
 
 
-# def _snake(name: str) -> str:
-#     return _SNAKE_RE.sub("_", name).lower()
+def _snake(name: str) -> str:
+    return _SNAKE_RE.sub("_", name).lower()
+
+
+def _can_parse_scalar(raw: str, target: Any) -> bool:
+    if target is bool:
+        return raw.lower() in _BOOL_TRUE or raw.lower() in _BOOL_FALSE
+    if target is int:
+        s = raw.strip()
+        if s.startswith(("+", "-")):
+            s = s[1:]
+        return s.isdigit()
+    if target is float:
+        s = raw.strip()
+        if s.startswith(("+", "-")):
+            s = s[1:]
+        parts = s.split(".")
+        return len(parts) <= 2 and any(p.isdigit() for p in parts) and all(p.isdigit() or p == "" for p in parts)
+    if target is str:
+        return True
+    origin = get_origin(target)
+    if origin is list:
+        args = get_args(target)
+        inner = args[0] if args else str
+        items = [x.strip() for x in raw.split(",") if x.strip()]
+        return all(_can_parse_scalar(x, inner) for x in items)
+    return True
 
 
 def _parse_scalar(raw: str, target: Any) -> Any:
     if target is bool:
-        low = raw.lower()
-        if low in _BOOL_TRUE:
-            return True
-        if low in _BOOL_FALSE:
-            return False
-        raise ValueError(raw)
+        return raw.lower() in _BOOL_TRUE
     if target is int:
         return int(raw)
     if target is float:
@@ -42,32 +64,14 @@ def _parse_scalar(raw: str, target: Any) -> Any:
     return raw
 
 
-def _build_auto_factory(cmd_type: type) -> Callable[[list[str]], Command | None]:
+def _build_auto_factory(cmd_type: type) -> CommandFactory:
     if not dataclasses.is_dataclass(cmd_type):
-        payload_type = getattr(cmd_type, "__payload_type__", None)
-        if payload_type is not None:
-            def build_payload(args: list[str]) -> Command | None:
-                if len(args) != 1:
-                    return None
-                try:
-                    payload = _parse_scalar(args[0], payload_type)
-                except (ValueError, TypeError):
-                    return None
-                if not isinstance(payload, payload_type):
-                    return None
-                return cmd_type(payload)
-
-            return build_payload
-
-        def no_args(args: list[str]) -> Command | None:
-            return None if args else cmd_type()
-
-        return no_args
+        return lambda args: None if args else cmd_type()
 
     fields = dataclasses.fields(cmd_type)
     hints = get_type_hints(cmd_type)
 
-    def build(args: list[str]) -> Command | None:
+    def build(args: list[str]) -> Any | None:
         if len(args) > len(fields):
             return None
         kwargs: dict[str, Any] = {}
@@ -76,14 +80,11 @@ def _build_auto_factory(cmd_type: type) -> Callable[[list[str]], Command | None]
                 if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
                     return None
                 break
-            try:
-                kwargs[f.name] = _parse_scalar(args[idx], hints.get(f.name, str))
-            except (ValueError, TypeError):
+            target_t = hints.get(f.name, str)
+            if not _can_parse_scalar(args[idx], target_t):
                 return None
-        try:
-            return cmd_type(**kwargs)
-        except TypeError:
-            return None
+            kwargs[f.name] = _parse_scalar(args[idx], target_t)
+        return cmd_type(**kwargs)
 
     return build
 
@@ -92,7 +93,7 @@ def _usage_for(cmd_type: type) -> str:
     if not dataclasses.is_dataclass(cmd_type):
         return ""
     hints = get_type_hints(cmd_type)
-    parts = []
+    parts: list[str] = []
     for f in dataclasses.fields(cmd_type):
         has_default = (
             f.default is not dataclasses.MISSING
@@ -106,49 +107,99 @@ def _usage_for(cmd_type: type) -> str:
 
 class CommandRegistry:
     def __init__(self) -> None:
-        self._factories: dict[str, Callable[[list[str]], Command | None]] = {}
-        self._types: dict[str, type] = {}
+        self._handlers: dict[type, CommandHandler] = {}
+        self._factories: dict[str, CommandFactory] = {}
+        self._types_by_class: dict[str, type] = {}
+        self._types_by_cli: dict[str, type] = {}
         self._metas: dict[type, CommandMeta] = {}
         self._usages: dict[str, str] = {}
+        self._conflicts: list[str] = []
 
-    def register(self, cmd_type: type, meta: CommandMeta | None = None) -> None:
-        # name = _snake(cmd_type.__name__)
-        name = cmd_type.__name__
-        if name.endswith("_command"):
-            name = name[: -len("_command")]
-        meta = meta or CommandMeta(label=cmd_type.__name__)
-        self._types[name] = cmd_type
-        self._factories[name] = (
-            meta.factory
-            if meta.factory is not None
-            else _build_auto_factory(cmd_type)
-        )
-        self._usages[name] = _usage_for(cmd_type)
+    def register(
+        self,
+        cmd_type: type,
+        handler: CommandHandler,
+        meta: CommandMeta | None = None,
+    ) -> None:
+        if cmd_type in self._handlers:
+            self._conflicts.append(
+                f"handler çakışması: {cmd_type.__name__} "
+                f"({self._handlers[cmd_type].__module__} vs {handler.__module__})"
+            )
+        self._handlers[cmd_type] = handler
+        class_name = cmd_type.__name__
+        cli_name = _snake(class_name)
+        meta = meta or CommandMeta(label=class_name)
+        self._types_by_class[class_name] = cmd_type
+        self._types_by_cli[cli_name] = cmd_type
+        if cli_name not in self._factories:
+            self._factories[cli_name] = (
+                meta.factory if meta.factory is not None else _build_auto_factory(cmd_type)
+            )
+            self._usages[cli_name] = _usage_for(cmd_type)
         self._metas[cmd_type] = meta
+
+    def register_factory(self, cli_name: str, fn: CommandFactory) -> None:
+        if cli_name in self._factories:
+            self._conflicts.append(f"factory çakışması: {cli_name}")
+        self._factories[cli_name] = fn
+
+    def dispatch(self, app: Any, cmd: Any) -> CommandResult:
+        handler = self._handlers.get(type(cmd))
+        if handler is None:
+            return CommandResult(
+                handled=False,
+                message=f"Handler bulunamadı: {type(cmd).__name__}",
+                level="error",
+            )
+        return handler(app, cmd)
+
+    def get_type(self, class_name: str) -> type | None:
+        return self._types_by_class.get(class_name)
+
+    def all_types(self) -> dict[str, type]:
+        return dict(self._types_by_class)
+
+    def has_handler(self, cmd_type: type) -> bool:
+        return cmd_type in self._handlers
+
+    def has_factory(self, cli_name: str) -> bool:
+        return cli_name in self._factories
+
+    def conflicts(self) -> list[str]:
+        return list(self._conflicts)
 
     def get_meta(self, cmd_type: type) -> CommandMeta | None:
         return self._metas.get(cmd_type)
 
     def get_meta_by_name(self, name: str) -> CommandMeta | None:
-        cmd_type = self._types.get(name)
+        cmd_type = self._types_by_class.get(name) or self._types_by_cli.get(name)
         return self._metas.get(cmd_type) if cmd_type else None
 
     def all_meta(self) -> list[tuple[str, type, CommandMeta]]:
         return sorted(
-            ((name, t, self._metas.get(t, CommandMeta(label=t.__name__)))
-             for name, t in self._types.items()),
+            (
+                (name, t, self._metas.get(t, CommandMeta(label=t.__name__)))
+                for name, t in self._types_by_class.items()
+            ),
             key=lambda x: x[0],
         )
 
-    def build(self, name: str, args: list[str]) -> Command | None:
-        factory = self._factories.get(name)
-        return factory(args) if factory else None
+    def build(self, name: str, args: list[str]) -> Any | None:
+        factory_fn = self._factories.get(name)
+        if factory_fn is None:
+            cli_name = _snake(name)
+            factory_fn = self._factories.get(cli_name)
+        return factory_fn(args) if factory_fn else None
 
-    def build_instance(self, name: str) -> Command | None:
+    def build_by_name(self, name: str, args: list[str]) -> Any | None:
+        return self.build(name, args)
+
+    def build_instance(self, name: str) -> Any | None:
         return self.build(name, [])
 
     def get_usage(self, name: str) -> str:
-        return self._usages.get(name, "")
+        return self._usages.get(name) or self._usages.get(_snake(name), "")
 
     def catalog(self) -> list[tuple[str, str]]:
         return [(n, self._usages.get(n, "")) for n in sorted(self._factories)]
@@ -157,88 +208,35 @@ class CommandRegistry:
         return sorted(self._factories)
 
     def has(self, name: str) -> bool:
-        return name in self._factories
+        return name in self._factories or _snake(name) in self._factories
 
-from app.commands.impl import *
 
-def _parse_unit(args: list[str]) -> SetUnitSystem | None:
-    if not args:
-        return None
-    from core.units import UnitSystem
-    raw = " ".join(args).strip()
-    key = raw.upper()
-    if key in UnitSystem.__members__:
-        return SetUnitSystem(UnitSystem[key])
-    return SetUnitSystem(UnitSystem.from_sap(raw))
+_PENDING_HANDLERS: list[tuple[type, CommandHandler, CommandMeta | None]] = []
+_PENDING_FACTORIES: list[tuple[str, CommandFactory]] = []
+_REGISTRY: CommandRegistry | None = None
 
-# ---------------------------------------------------------------------------
-# Meta kayıtları
-# ---------------------------------------------------------------------------
 
-_META: list[tuple[type, CommandMeta]] = [
-    (SetUnitSystem, CommandMeta(
-    label="Birim Sistemi",
-    icon="set_unit",
-    category="Settings",
-    tooltip="Birim sistemini değiştir",
-    visible_in_ui=True,
-    factory=_parse_unit,
-)),
-    (FitView, CommandMeta(label="Tüm Modeli Sığdır", icon="fit_view", category="View",
-                          default_shortcut="F", quick=True, tooltip="Modeli sığdır", visible_in_ui=True)),
-    (ZoomExtents, CommandMeta(label="Sınırlara Yaklaş", icon="zoom_extents", category="View",
-                              default_shortcut="Ctrl+Shift+F", tooltip="Sınırları yenile")),
-    (DeleteSelected, CommandMeta(label="Seçilileri Sil", icon="delete_selected", category="Edit",
-                                 default_shortcut="Delete", quick=True, visible_in_ui=True)),
-    (Undo, CommandMeta(label="Geri Al", icon="undo", category="Edit",
-                       default_shortcut="Ctrl+Z", quick=True, visible_in_ui=True)),
-    (Redo, CommandMeta(label="Yinele", icon="redo", category="Edit",
-                       default_shortcut="Ctrl+Y", quick=True, visible_in_ui=True)),
-    (NewProject, CommandMeta(label="Yeni Proje", icon="new_project", category="File",
-                             default_shortcut="Ctrl+N", quick=True, visible_in_ui=True)),
-    (OpenProject, CommandMeta(label="Proje Aç...", icon="open_project", category="File",
-                              default_shortcut="Ctrl+O", quick=True, visible_in_ui=True)),
-    (SaveProject, CommandMeta(label="Kaydet", icon="save_project", category="File",
-                              default_shortcut="Ctrl+S", quick=True, visible_in_ui=True)),
-    (SaveProjectAs, CommandMeta(label="Farklı Kaydet...", icon="save_project_as", category="File",
-                                default_shortcut="Ctrl+Shift+S", quick=False, visible_in_ui=True)),
-    (CloseProject, CommandMeta(label="Projeyi Kapat", icon="close_project", category="File",
-                               default_shortcut="Ctrl+W", visible_in_ui=True)),
-    (StartDrawLine, CommandMeta(
-        label="Draw Line",
-        icon="line",
-        category="Draw",
-        visible_in_ui=True,
-    )),
-    (StartDrawPoly, CommandMeta(
-        label="Draw Poly",
-        icon="poly",
-        category="Draw",
-        visible_in_ui=True,
-    )),
-    (StartPlane3pt, CommandMeta(
-        label="3 Nokta ile Düzlem",
-        icon="start_plane3pt",
-        category="Draw",
-        visible_in_ui=True
-        )
-        ),
-    (StartPlane2ptZ, CommandMeta(label="2 Nokta + Z Düzlem",
-                                    icon="start_plane2pt_z",
-                                    category="Draw",
-                                    visible_in_ui=True)),
-    (ConvertFramesToLinks, CommandMeta(label="Çubukları Link'e Dönüştür",
-                                       icon="convert_frames_to_links", category="Convert",
-                                       visible_in_ui=True)),
-    (ReplicateSelected, CommandMeta(
-            label="Replicate",
-            icon="rep",
-            category="Edit",
-            visible_in_ui=True,
-        )),
-]
+def command(cmd_type: type, meta: CommandMeta | None = None):
+    def decorator(fn: CommandHandler) -> CommandHandler:
+        _PENDING_HANDLERS.append((cmd_type, fn, meta))
+        if _REGISTRY is not None:
+            _REGISTRY.register(cmd_type, fn, meta)
+        return fn
 
-_SKIP_MODULES = {"__init__", "base", "registry"}
+    return decorator
+
+
+def factory(cli_name: str):
+    def decorator(fn: CommandFactory) -> CommandFactory:
+        _PENDING_FACTORIES.append((cli_name, fn))
+        if _REGISTRY is not None:
+            _REGISTRY.register_factory(cli_name, fn)
+        return fn
+
+    return decorator
+
+
+_SKIP_MODULES = {"__init__", "base", "registry", "edit_controller"}
 
 
 def _discover_package(pkg_name: str = "app.commands") -> None:
@@ -249,25 +247,21 @@ def _discover_package(pkg_name: str = "app.commands") -> None:
         importlib.import_module(f"{pkg_name}.{info.name}")
 
 
-_REGISTRY: CommandRegistry | None = None
+def build_registry() -> CommandRegistry:
+    reg = CommandRegistry()
+    _discover_package("app.commands")
+    for cli_name, fn in _PENDING_FACTORIES:
+        reg.register_factory(cli_name, fn)
+    for cmd_type, fn, meta in _PENDING_HANDLERS:
+        reg.register(cmd_type, fn, meta)
+    return reg
 
 
 def get_registry() -> CommandRegistry:
     global _REGISTRY
     if _REGISTRY is None:
-        _REGISTRY = CommandRegistry()
-        register_all(_REGISTRY)
+        _REGISTRY = build_registry()
     return _REGISTRY
 
-def register_all(registry) -> None:
-    from app.commands import polygon_commands
-    from app.commands import visibility
-    for cmd_type in _ALL_COMMAND_TYPES:
-        meta = next((m for t, m in _META if t is cmd_type), None)
-        registry.register(cmd_type, meta)
-    polygon_commands.register(registry)
-    visibility.register(registry)
-
-
-_ALL_COMMAND_TYPES = [t for t in globals().values()
-                      if isinstance(t, type) and issubclass(t, Command) and t is not Command]
+def dispatch(app: Any, cmd: Any) -> CommandResult:
+    return get_registry().dispatch(app, cmd)

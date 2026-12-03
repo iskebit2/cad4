@@ -7,7 +7,6 @@ import numpy as np
 from OpenGL.GL import *
 from pyglm import glm
 
-from plane.plane_policy import SectionFilterMode
 from render.base_renderer import (
     AreaRenderer,
     FrameRenderer,
@@ -69,15 +68,7 @@ class MathModelRenderer:
         self.lighting = LightingSystem()
         self.light_ubo = LightUBO()
 
-        self.show: dict[str, bool] = {
-            "area": True,
-            "frame": True,
-            "link": True,
-            "node": True,
-            "restraint": True,
-            "polygon": True,
-            "lines": True,
-        }
+        self.show: dict[str, bool] = {}
         self.assoc_preview = None
         self.use_lights = True
 
@@ -153,6 +144,7 @@ class MathModelRenderer:
         if self.pick_pass and hasattr(self.pick_pass, "clear_registry"):
             self.pick_pass.clear_registry()
 
+        print(f"nodes: {len(nodes)} frames: {len(frames)}")
         self.math_model = scene
 
         self.frame_r.update(frames)
@@ -278,34 +270,29 @@ class MathModelRenderer:
         self.render_mode = modes[(idx + 1) % len(modes)]
         return self.render_mode
 
-    def _apply_clip_uniforms(self, shader, plane):
+    def _apply_clip_uniforms(self, shader, clip_planes):
         if shader is None:
             return
-        active = (
-            plane is not None
-            and getattr(plane, "filter_mode", None) == SectionFilterMode.CLIP
-        )
+        planes = list(clip_planes) if clip_planes else []
+        count = min(len(planes), 6)
         shader.use()
-        shader.set_int("u_clip_active", 1 if active else 0)
-        if not active:
-            return
-        shader.set_vec3("u_plane_origin", *plane.origin)
-        shader.set_vec3("u_plane_normal", *plane.normal)
-        shader.set_vec3("u_plane_u", *plane.u)
-        shader.set_vec3("u_plane_v", *plane.v)
-        shader.set_float("u_u_min", plane.u_min if plane.u_min is not None else -1e30)
-        shader.set_float("u_u_max", plane.u_max if plane.u_max is not None else 1e30)
-        shader.set_float("u_v_min", plane.v_min if plane.v_min is not None else -1e30)
-        shader.set_float("u_v_max", plane.v_max if plane.v_max is not None else 1e30)
-        shader.set_float("u_depth_minus", plane.depth_minus)
-        shader.set_float("u_depth_plus", plane.depth_plus)
+        shader.set_int("u_clip_active", 1 if count > 0 else 0)
+        loc_cnt = shader.get_loc("u_clip_count")
+        if loc_cnt != -1:
+            glUniform1i(loc_cnt, count)
+        loc_arr = shader.get_loc("u_clip_planes[0]")
+        if loc_arr != -1 and count > 0:
+            data = np.zeros((6, 4), dtype=np.float32)
+            for i in range(count):
+                data[i] = planes[i]
+            glUniform4fv(loc_arr, 6, data)
 
-    def render(self, cam, target_fbo=0, force_id_pass=False, plane=None, visible_ids=None):
+    def render(self, cam, target_fbo=0, force_id_pass=False, clip_planes=None, visible_ids=None):
         if not cam:
             return
 
         for shader in (self.standard_shader, self.simple_shader, self.node_shader, self.pick_s):
-            self._apply_clip_uniforms(shader, plane)
+            self._apply_clip_uniforms(shader, clip_planes)
 
         v = cam.get_view_matrix()
         p = cam.get_projection_matrix()

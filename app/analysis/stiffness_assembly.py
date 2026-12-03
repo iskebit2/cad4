@@ -29,31 +29,16 @@ class StiffnessAssembly:
 
 def _apply_beam_releases(k: np.ndarray, ri: dict[str, bool], rj: dict[str, bool]) -> np.ndarray:
     rel_indices: list[int] = []
-    if ri.get("R1", False) or ri.get("u1", False):
-        rel_indices.append(0)
-    if ri.get("U2", False) or ri.get("u2", False):
-        rel_indices.append(1)
-    if ri.get("U3", False) or ri.get("u3", False):
-        rel_indices.append(2)
-    if ri.get("R4", False) or ri.get("r1", False):
-        rel_indices.append(3)
-    if ri.get("R2", False) or ri.get("r2", False):
-        rel_indices.append(4)
-    if ri.get("R3", False) or ri.get("r3", False):
-        rel_indices.append(5)
+    # 0: U1, 1: U2, 2: U3, 3: R1/R4 (burulma), 4: R2, 5: R3
+    mapping_i = ((0, ("U1", "u1")), (1, ("U2", "u2")), (2, ("U3", "u3")), (3, ("R1", "R4", "r1")), (4, ("R2", "r2")), (5, ("R3", "r3")))
+    for idx, keys in mapping_i:
+        if any(ri.get(k_name, False) for k_name in keys):
+            rel_indices.append(idx)
 
-    if rj.get("R1", False) or rj.get("u1", False):
-        rel_indices.append(6)
-    if rj.get("U2", False) or rj.get("u2", False):
-        rel_indices.append(7)
-    if rj.get("U3", False) or rj.get("u3", False):
-        rel_indices.append(8)
-    if rj.get("R4", False) or rj.get("r1", False):
-        rel_indices.append(9)
-    if rj.get("R2", False) or rj.get("r2", False):
-        rel_indices.append(10)
-    if rj.get("R3", False) or rj.get("r3", False):
-        rel_indices.append(11)
+    mapping_j = ((6, ("U1", "u1")), (7, ("U2", "u2")), (8, ("U3", "u3")), (9, ("R1", "R4", "r1")), (10, ("R2", "r2")), (11, ("R3", "r3")))
+    for idx, keys in mapping_j:
+        if any(rj.get(k_name, False) for k_name in keys):
+            rel_indices.append(idx)
 
     if not rel_indices:
         return k

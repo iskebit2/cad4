@@ -218,6 +218,7 @@ class S2KLoader:
         self._build_scene_into_builder(ctx, builder)
 
         # finalize_and_convert / _migrate_materials ÇAĞRILMAZ
+        builder.finalize_and_convert(UnitSystem.N_MM)
 
         logger.info("[Loader] Bitti — unit_system = %s", project.unit_system.value)
         return project
@@ -281,17 +282,29 @@ class S2KLoader:
     # BUILDER
     # ------------------------------------------------------------------
     def _apply_ctx_to_builder(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
+        logger.info("[Loader] _apply_materials")
         self._apply_materials(ctx, builder)
+        logger.info("[Loader] _apply_sections")
         self._apply_sections(ctx, builder)
+        logger.info("[Loader] _apply_area_sections")
         self._apply_area_sections(ctx, builder)
+        logger.info("[Loader] _apply_link_props")
         self._apply_link_props(ctx, builder)
+        logger.info("[Loader] _apply_load_patterns")
         self._apply_load_patterns(ctx, builder)
+        logger.info("[Loader] _apply_load_cases")
         self._apply_load_cases(ctx, builder)
+        logger.info("[Loader] _apply_combinations")
         self._apply_combinations(ctx, builder)
+        logger.info("[Loader] _apply_spectrum_functions")
         self._apply_spectrum_functions(ctx, builder)
+        logger.info("[Loader] _apply_response_spectrum_cases")
         self._apply_response_spectrum_cases(ctx, builder)
+        logger.info("[Loader] _apply_auto_seismics")
         self._apply_auto_seismics(ctx, builder)
+        logger.info("[Loader] _apply_constraint_definitions")
         self._apply_constraint_definitions(ctx, builder)
+        logger.info("[Loader] _apply_grid")
         self._apply_grid(ctx, builder)
 
     def _apply_link_props(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
@@ -303,13 +316,7 @@ class S2KLoader:
         for sf in ctx.spectrum_functions.values():
             builder.project.add_spectrum_function(sf)
 
-    def _apply_response_spectrum_cases(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
-        for rsc in ctx.response_spectrum_cases.values():
-            builder.project.add_response_spectrum_case(rsc)
-
-    def _apply_auto_seismics(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
-        for asec in ctx.auto_seismics.values():
-            builder.project.add_auto_seismic(asec)
+    
 
     # ------------------------------------------------------------------
     # MATERIALS
@@ -391,14 +398,19 @@ class S2KLoader:
         for combo in ctx.load_combos.values():
             builder.project.add_combination(combo)
 
+    def _apply_response_spectrum_cases(self, ctx, builder):
+        for rsc in ctx.response_spectrum_cases.values():
+            builder.project.add_load_case(rsc)   # add_response_spectrum_case → add_load_case
 
-    # ------------------------------------------------------------------
-    # CONSTRAINT DEFINITIONS
-    # ------------------------------------------------------------------
-    def _apply_constraint_definitions(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
+
+    def _apply_auto_seismics(self, ctx, builder):
+        for asec in ctx.auto_seismics.values():
+            builder.project.add_auto_seismic(asec)   # aşağıdaki #3 sonrası çalışır
+
+
+    def _apply_constraint_definitions(self, ctx, builder):
         for cd in ctx.constraint_definitions.values():
-            builder.project.add_constraint_definition(cd)
-
+            builder.project.add_constraint(cd)   # add_constraint_definition → add_constraint
 
     # ------------------------------------------------------------------
     # GRID / CONSTRAINTS

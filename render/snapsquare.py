@@ -1,3 +1,4 @@
+# render/snapsquare.py
 from __future__ import annotations
 
 import numpy as np
@@ -11,7 +12,7 @@ class SnapSquareRenderer:
     SNAP_RADIUS_PX = 6.5
 
     def find_snap(self, engine, x, y, magnetic=False, cam=None, viewport_size=None,
-                  plane=None, visible_ids=None):
+                  ucs=None, volume=None, visible_ids=None):
         if magnetic:
             finders = (
                 (self._find_node, "node"),
@@ -33,7 +34,8 @@ class SnapSquareRenderer:
                 engine, x, y,
                 cam=cam,
                 viewport_size=viewport_size,
-                plane=plane,
+                ucs=ucs,
+                volume=volume,
                 visible_ids=visible_ids,
                 default_kind=kind,
             )
@@ -77,7 +79,7 @@ class SnapSquareRenderer:
         return (px - cx) ** 2 + (py - cy) ** 2, t
 
     def _find_node(self, engine, x, y, cam=None, viewport_size=None,
-                   plane=None, visible_ids=None, default_kind="node"):
+                   ucs=None, volume=None, visible_ids=None, default_kind="node"):
         scene = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not scene or not target_cam:
@@ -103,7 +105,8 @@ class SnapSquareRenderer:
         return self._vertex_from_node(best_node), default_kind
 
     def _find_grid_snap(self, engine, x, y, cam=None, viewport_size=None,
-                        plane=None, visible_ids=None, default_kind="grid"):
+                        ucs=None, volume=None, visible_ids=None, default_kind="grid",
+                        is_2d: bool = False):
         target_cam = cam if cam is not None else engine.cam
         if target_cam is None:
             return None, default_kind
@@ -113,7 +116,7 @@ class SnapSquareRenderer:
         if grid is None:
             return None, default_kind
 
-        candidates = self._grid_candidates_for_plane(grid, plane)
+        candidates = self._grid_candidates_for_ucs(grid, ucs, volume, is_2d=is_2d)
         if not candidates:
             return None, default_kind
 
@@ -135,19 +138,18 @@ class SnapSquareRenderer:
         return Vertex(best[0], best[1], best[2]), default_kind
 
     @staticmethod
-    def _grid_candidates_for_plane(grid, plane) -> list:
-        if plane is None:
+    def _grid_candidates_for_ucs(grid, ucs, volume, is_2d: bool = False) -> list:
+        if not is_2d or ucs is None:
             return grid.snap_points() or []
 
-        n = np.asarray(plane.normal, dtype=float)
-        abs_n = np.abs(n)
-        max_ax = int(np.argmax(abs_n))
-        if abs_n[max_ax] > 0.999:
-            axis_name = ("x", "y", "z")[max_ax]
-            level = float(np.dot(n, plane.origin))
-            pts = grid.snap_points_on_plane(axis_name, level) or []
-            if pts:
-                return [p for p in pts if plane.bounds_contains_uv(*plane.to_2d(p))]
+        on_plane = grid.snap_points_on_ucs(ucs) or []
+        if on_plane:
+            if volume is None or volume.is_unbounded:
+                return on_plane
+            return [p for p in on_plane if volume.contains_local_point(ucs.world_to_local(p))]
+
+        if volume is None or volume.is_unbounded:
+            return grid.snap_points() or []
 
         xs = sorted(set(getattr(grid, "x_coords", []) or []))
         ys = sorted(set(getattr(grid, "y_coords", []) or []))
@@ -155,19 +157,22 @@ class SnapSquareRenderer:
         if not xs or not ys:
             return []
 
-        depth_tol = max(plane.depth_minus, plane.depth_plus, 1e-3)
+        d_minus = volume.depth_minus if volume.depth_minus is not None else 1e-3
+        d_plus = volume.depth_plus if volume.depth_plus is not None else 1e-3
         projected = []
         seen = set()
         for gx in xs:
             for gy in ys:
                 for gz in zs:
                     pt = (gx, gy, gz)
-                    if abs(plane.distance(pt)) > depth_tol:
+                    loc = ucs.world_to_local(pt)
+                    w_val = float(loc[2])
+                    if w_val < -d_minus - 1e-6 or w_val > d_plus + 1e-6:
                         continue
-                    p_on = plane.project(pt)
-                    u, v = plane.to_2d(p_on)
-                    if not plane.bounds_contains_uv(u, v):
+                    on_loc = np.array([float(loc[0]), float(loc[1]), 0.0], dtype=float)
+                    if not volume.contains_local_point(on_loc):
                         continue
+                    p_on = ucs.local_to_world(on_loc)
                     key = (round(float(p_on[0]), 4), round(float(p_on[1]), 4), round(float(p_on[2]), 4))
                     if key not in seen:
                         seen.add(key)
@@ -203,7 +208,7 @@ class SnapSquareRenderer:
         return best, best_kind
 
     def _find_frame(self, engine, x, y, cam=None, viewport_size=None,
-                    plane=None, visible_ids=None, default_kind="frame"):
+                    ucs=None, volume=None, visible_ids=None, default_kind="frame"):
         math_model = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not math_model or not target_cam:
@@ -217,7 +222,7 @@ class SnapSquareRenderer:
         )
 
     def _find_link(self, engine, x, y, cam=None, viewport_size=None,
-                   plane=None, visible_ids=None, default_kind="link"):
+                   ucs=None, volume=None, visible_ids=None, default_kind="link"):
         math_model = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not math_model or not target_cam:
@@ -231,7 +236,7 @@ class SnapSquareRenderer:
         )
 
     def _find_line(self, engine, x, y, cam=None, viewport_size=None,
-                   plane=None, visible_ids=None, default_kind="line"):
+                   ucs=None, volume=None, visible_ids=None, default_kind="line"):
         math_model = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not math_model or not target_cam:
@@ -245,7 +250,7 @@ class SnapSquareRenderer:
         )
 
     def _find_area(self, engine, x, y, cam=None, viewport_size=None,
-                   plane=None, visible_ids=None, default_kind="area"):
+                   ucs=None, volume=None, visible_ids=None, default_kind="area"):
         math_model = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not math_model or not target_cam:
@@ -273,7 +278,7 @@ class SnapSquareRenderer:
         return best, default_kind
 
     def _find_polygon(self, engine, x, y, cam=None, viewport_size=None,
-                      plane=None, visible_ids=None, default_kind="polygon"):
+                      ucs=None, volume=None, visible_ids=None, default_kind="polygon"):
         math_model = engine.math_model
         target_cam = cam if cam is not None else engine.cam
         if not math_model or not target_cam:

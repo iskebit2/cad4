@@ -1,13 +1,20 @@
+# app/services/toolbar_builder.py
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from app.commands.registry import CommandRegistry
 from app.services.panel_registry import PanelRegistry
 from app.settings.categories import FALLBACK_CATEGORY
 from app.settings.layout_store import LayoutStore, ToolbarLayout
 from app.settings.shortcut_store import ShortcutStore
+
+
+def _cat_str(category: Any) -> str:
+    if category is None:
+        return FALLBACK_CATEGORY.value if hasattr(FALLBACK_CATEGORY, "value") else str(FALLBACK_CATEGORY)
+    return category.value if hasattr(category, "value") else str(category)
 
 
 @dataclass
@@ -22,7 +29,7 @@ class UnifiedSpec:
     is_panel: bool
     panel_name: str | None = None
     cmd: Any = None
-    check_state: Callable[[Any], bool] | None = None
+    check_state: Any = None
 
 
 class ToolbarBuilder:
@@ -54,7 +61,7 @@ class ToolbarBuilder:
                 label=meta.label,
                 icon=meta.icon,
                 shortcut=self.shortcut_store.resolve(cmd_id, meta.default_shortcut),
-                category=meta.category or FALLBACK_CATEGORY,
+                category=_cat_str(meta.category),
                 quick=layout.quick_override.get(cmd_id, meta.quick),
                 tooltip=meta.tooltip or meta.label,
                 is_panel=False,
@@ -73,7 +80,7 @@ class ToolbarBuilder:
                 label=entry.menu_label or entry.title,
                 icon=entry.icon or "",
                 shortcut=self.shortcut_store.resolve(entry.name, entry.shortcut or ""),
-                category=str(entry.category) or FALLBACK_CATEGORY,
+                category=_cat_str(entry.category),
                 quick=layout.quick_override.get(entry.name, entry.quick),
                 tooltip=entry.title,
                 is_panel=True,
@@ -82,14 +89,14 @@ class ToolbarBuilder:
         return out
 
     def _sort(self, specs: list[UnifiedSpec], layout: ToolbarLayout) -> list[UnifiedSpec]:
-        order_index = {c: i for i, c in enumerate(layout.category_order)}
+        order_index = {_cat_str(c): i for i, c in enumerate(layout.category_order)}
         by_category: dict[str, list[UnifiedSpec]] = {}
         for s in specs:
-            cat = s.category.value if hasattr(s.category, "value") else str(s.category)
-            by_category.setdefault(cat, []).append(s)
+            by_category.setdefault(s.category, []).append(s)
 
         ordered: list[UnifiedSpec] = []
-        for category in layout.category_order:
+        for raw_cat in layout.category_order:
+            category = _cat_str(raw_cat)
             items = by_category.pop(category, [])
             if not items:
                 continue

@@ -1,6 +1,4 @@
-
 # app/settings/categories.py
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -12,48 +10,51 @@ class Category(StrEnum):
     VIEW = "View"
     DRAW = "Draw"
     LOADS = "Loads"
+    ANALYSIS = "Analysis"
     MANAGEMENT = "Management"
+    SETTINGS = "Settings"
     TOOLS = "Tools"
     DEBUG = "Debug"
     CONVERT = "Convert"
 
 
-# Merkezi kategori sıralaması
 CATEGORY_ORDER: tuple[Category, ...] = tuple(Category)
 
-
-# Kullanıcı arayüzünde gösterilecek etiketler
 CATEGORY_LABELS: dict[Category, str] = {
     Category.FILE: "File",
     Category.EDIT: "Edit",
     Category.VIEW: "View",
     Category.DRAW: "Draw",
     Category.LOADS: "Loads",
+    Category.ANALYSIS: "Analysis",
     Category.MANAGEMENT: "Management",
+    Category.SETTINGS: "Settings",
     Category.TOOLS: "Tools",
     Category.DEBUG: "Debug",
     Category.CONVERT: "Convert",
 }
 
-
-# Varsayılan kategori
 FALLBACK_CATEGORY: Category = Category.TOOLS
 
 
-# Yardımcı fonksiyonlar
-def category_label(category: Category | str) -> str:
-    try:
-        category = Category(category)
-    except ValueError:
-        return str(category)
+def resolve_category(category: Category | str | None) -> Category:
+    if isinstance(category, Category):
+        return category
+    if isinstance(category, str):
+        key = category.strip()
+        if key in Category._value2member_map_:
+            return Category(key)
+        upper = key.upper()
+        if upper in Category.__members__:
+            return Category[upper]
+    return FALLBACK_CATEGORY
 
-    return CATEGORY_LABELS.get(category, category.value)
+
+def category_label(category: Category | str | None) -> str:
+    resolved = resolve_category(category)
+    return CATEGORY_LABELS.get(resolved, resolved.value)
 
 
-def category_order(category: Category | str) -> int:
-    try:
-        category = Category(category)
-    except ValueError:
-        return len(CATEGORY_ORDER)
-
-    return CATEGORY_ORDER.index(category)
+def category_order(category: Category | str | None) -> int:
+    resolved = resolve_category(category)
+    return CATEGORY_ORDER.index(resolved)

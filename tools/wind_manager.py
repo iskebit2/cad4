@@ -132,5 +132,4 @@ class WindManager:
             if eng is not None:
                 eng.update_geo(project)
             self._wind_status = f"{len(zones)} rüzgar bölgesi hesaplandı."
-            if self.app.ui:
-                self.app.ui.on_wind_analysis_done(key)
+            self.app.wind_service.notify_done(key)

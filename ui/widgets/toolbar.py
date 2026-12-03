@@ -11,6 +11,15 @@ from app.settings.categories import category_label
 from core.units import UnitSystem
 from ui.widgets.icon_manager import IconManager
 
+KEY_MAP = {
+    "NewProject": "new_project",
+    "OpenProject": "open_project",
+    "SaveProject": "save_project",
+    "SaveProjectAs": "save_project_as",
+    "CloseProject": "close_project",
+    "QuitApp": "quit_app",
+}
+
 
 def _v4(r: float, g: float, b: float, a: float = 1.0) -> imgui.ImVec4:
     return imgui.ImVec4(r, g, b, a)
@@ -38,14 +47,34 @@ class Toolbar:
         self._by_category: dict[str, list[UnifiedSpec]] = {}
         self._tex_cache: dict[str, int | None] = {}
         self._menu_bar_height: float = 0.0
-        self._quick_bar_height: float = 34.0
+        self._quick_bar_height: float = 0.0
+        self._ordered_categories = {}
         self._rebuild()
+        layout = self._builder.layout_store.load()
+        self._rebuild_ordered_items(layout)
 
     @property
     def total_height(self) -> float:
         return self._menu_bar_height + self._quick_bar_height
 
+    def _rebuild_ordered_items(self, layout):
+        self._ordered_categories = {}
+        
+
+        for category, items in self._by_category.items():
+            order = layout.item_order.get(category, [])
+            order_map = {name: i for i, name in enumerate(order)}
+
+            self._ordered_categories[category] = sorted(
+                items,
+                key=lambda spec: order_map.get(
+                    KEY_MAP.get(spec.key, spec.key),
+                    len(order_map)
+                )
+            )
+            
     def _rebuild(self) -> None:
+        
         self._specs = self._builder.build()
         self._by_key = {s.key: s for s in self._specs}
         self._by_category = {}
@@ -73,8 +102,17 @@ class Toolbar:
             self._put(spec.cmd)
 
     def draw(self, model_text: str = "", current_unit=None, project=None) -> None:
+        s = imgui.get_style()
+        s.window_padding = imgui.ImVec2(9, 8)
+        s.frame_padding = imgui.ImVec2(6, 3)
+        s.item_spacing = imgui.ImVec2(6, 5)
+        s.item_inner_spacing = imgui.ImVec2(5, 4)
         self._draw_main_menu_bar(model_text=model_text, current_unit=current_unit)
-        self._draw_quick_bar()
+        # self._draw_quick_bar()
+        s.window_padding = imgui.ImVec2(0, 0)
+        s.frame_padding = imgui.ImVec2(0, 0)
+        s.item_spacing = imgui.ImVec2(4, 4)
+        s.item_inner_spacing = imgui.ImVec2(4, 4)
 
     def _draw_main_menu_bar(self, model_text: str = "", current_unit=None) -> None:
         if not imgui.begin_main_menu_bar():
@@ -94,7 +132,7 @@ class Toolbar:
             rendered_categories.add(category)
             title = layout.category_labels.get(category, category_label(category))
             if imgui.begin_menu(f"{title}##cat_{category}"):
-                for spec in items:
+                for spec in self._ordered_categories.get(category, []):
                     self._draw_menu_item(spec)
                 if items and extra_drawer is not None:
                     imgui.separator()
@@ -107,7 +145,7 @@ class Toolbar:
                 continue
             title = layout.category_labels.get(category, category_label(category))
             if imgui.begin_menu(f"{title}##cat_{category}"):
-                for spec in items:
+                for spec in self._ordered_categories.get(category, []):
                     self._draw_menu_item(spec)
                 imgui.end_menu()
 
@@ -119,6 +157,18 @@ class Toolbar:
 
         self._draw_right_status(model_text=model_text, current_unit=current_unit)
         imgui.end_main_menu_bar()
+
+    def _ordered_items(self, category, items, layout):
+        order = layout.item_order.get(category, [])
+        order_map = {name: i for i, name in enumerate(order)}
+
+        return sorted(
+            items,
+            key=lambda spec: order_map.get(
+                KEY_MAP.get(spec.key, spec.key),
+                len(order_map)
+            )
+        )
 
     def _draw_menu_item(self, spec: UnifiedSpec) -> None:
         active = self._is_active(spec)

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from plane.plane_policy import SectionFilterMode
+
+from data.enums import SectionFilterMode
 from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 

@@ -81,13 +81,13 @@ class SceneRenderer:
         )
 
     def render(self, camera, target_fbo=0, force_id_pass=False,
-               viewport_name=None, plane=None, visible_ids=None,
-               viewport_size=None):
+               viewport_name=None, ucs=None, clip_planes=None,
+               visible_ids=None, viewport_size=None):
         if not self.engine:
             if self.math_model_renderer:
                 self.math_model_renderer.render(
                     camera, target_fbo, force_id_pass=force_id_pass,
-                    plane=plane, visible_ids=visible_ids,
+                    clip_planes=clip_planes, visible_ids=visible_ids,
                 )
             return
 
@@ -113,7 +113,7 @@ class SceneRenderer:
         if show.get("scene", False):
             base.render(
                 camera, target_fbo, force_id_pass=force_id_pass,
-                plane=plane, visible_ids=visible_ids,
+                clip_planes=clip_planes, visible_ids=visible_ids,
             )
 
     def render_scene_visuals(self, *args, **kwargs):

@@ -1,8 +1,8 @@
 # app/services/panel_registry.py
-
 from __future__ import annotations
 
-from typing import Any, Callable
+import inspect
+from typing import Any
 
 from app.settings.categories import Category
 from logging_config import CadLogger
@@ -20,31 +20,37 @@ class PanelRegistry:
         self._broken: dict[str, str] = {}
         if app is not None:
             self.load_from_specs(PANELS)
-
-    # ------------------------------------------------------------------
+            self._register_builtin_panels()
     @staticmethod
     def _create_instance(cls: type, app) -> Any:
-        params = cls.__init__.__annotations__
-        _ = params
-        signature_names = cls.__init__.__code__.co_varnames[: cls.__init__.__code__.co_argcount]
-        if "app" in signature_names:
+        sig = inspect.signature(cls.__init__)
+        if "app" in sig.parameters:
             return cls(app=app)
         return cls()
 
+    def _register_builtin_panels(self):
+        from ui.panels.polygon_tabs_panels import (
+                FrameAssocPanel, AssignLoadPanel, LoadManagerPanel,
+                WindZonesPanel, FrameTransferPanelTab, GeometryPanel,
+            )
+        spec = PanelSpec(
+                cls=FrameAssocPanel,
+                name="frame_assoc_panel",
+                title="Frame Assoc Panel",
+                category=Category.MANAGEMENT,
+                icon="area_to_frame",
+                context=("project", "engine"),
+                order=80,
+            )
+        instance = self._create_instance(spec.cls, self.app)
+        self.register(spec, instance)
+        
+        
     def load_from_specs(self, specs: list[PanelSpec]) -> None:
         for spec in sorted(specs, key=lambda s: s.order):
-            try:
-                instance = self._create_instance(spec.cls, self.app)
-            except Exception as exc:
-                self._broken[spec.name] = f"{type(exc).__name__}: {exc}"
-                logger.warning(
-                    "[PanelRegistry] %s oluşturulamadı (%s): %s",
-                    spec.name, spec.cls.__qualname__, exc,
-                )
-                continue
+            instance = self._create_instance(spec.cls, self.app)
             self.register(spec, instance)
 
-    # ------------------------------------------------------------------
     def register(self, spec: PanelSpec, instance: Any | None = None) -> None:
         name = spec.name
         previous = self._by_name.get(name)
@@ -63,12 +69,37 @@ class PanelRegistry:
         if instance is not None:
             self._instances[name] = instance
 
-    # ------------------------------------------------------------------
     def get(self, name: str) -> PanelSpec | None:
         return self._by_name.get(name)
 
     def instance(self, name: str) -> Any | None:
         return self._instances.get(name)
+
+    def open(self, name: str, **kwargs: Any) -> bool:
+        inst = self._instances.get(name)
+        if inst is None:
+            return False
+        if self.app is not None and getattr(self.app, "ui", None) is not None and hasattr(self.app.ui, "prepare_panel"):
+            self.app.ui.prepare_panel(name, inst)
+        inst.open(**kwargs)
+        return True
+
+    def close(self, name: str) -> bool:
+        inst = self._instances.get(name)
+        if inst is None:
+            return False
+        inst.close()
+        return True
+
+    def toggle(self, name: str) -> bool | None:
+        inst = self._instances.get(name)
+        if inst is None:
+            return None
+        if getattr(inst, "visible", False):
+            self.close(name)
+            return False
+        self.open(name)
+        return True
 
     def all(self) -> list[PanelSpec]:
         return sorted(self._by_name.values(), key=lambda s: s.order)
@@ -83,7 +114,6 @@ class PanelRegistry:
     def broken(self) -> dict[str, str]:
         return dict(self._broken)
 
-    # ------------------------------------------------------------------
     def is_visible(self, name: str) -> bool:
         instance = self._instances.get(name)
         return bool(getattr(instance, "visible", False)) if instance is not None else False
@@ -98,7 +128,6 @@ class PanelRegistry:
             if getattr(instance, "visible", False)
         ]
 
-    # ------------------------------------------------------------------
     def categories(self) -> dict[Category, list[str]]:
         return {category: list(names) for category, names in self._by_category.items()}
 

@@ -1,4 +1,4 @@
-# ui/frame_load_panel.py
+# ui/panels/frame_load_panel.py
 
 import math
 from collections.abc import Callable

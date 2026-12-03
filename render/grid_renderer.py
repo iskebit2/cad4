@@ -9,10 +9,11 @@ from OpenGL.GL import *
 
 from render.gl_utils import mat4_data
 
+MAX_DASH_DOT_STEPS = 2000
 
 class _GLBuffer:
     STRIDE = 24
-
+    
     def __init__(self):
         self.vao = glGenVertexArrays(1)
         self.vbo = glGenBuffers(1)
@@ -47,17 +48,21 @@ class _GLBuffer:
 def _line(out, a, b, color):
     out += [a[0], a[1], a[2], *color, b[0], b[1], b[2], *color]
 
-
-def _dash_dot(out, a, b, color):
+def _dash_dot(out, a, b, color, max_steps: int = MAX_DASH_DOT_STEPS):
     a = np.asarray(a, float)
     b = np.asarray(b, float)
     v = b - a
     L = float(np.linalg.norm(v))
-    if L < 1e-6:
+    if not np.isfinite(L) or L < 1e-6:
         _line(out, a, b, color)
         return
-    u = v / L
+
     step = 300.0 + 80.0 + 40.0 + 80.0
+    if step <= 0.0 or (L / step) > max_steps:
+        _line(out, a, b, color)
+        return
+
+    u = v / L
     t = 0.0
     while t < L:
         for seg, off in ((300.0, 0.0), (40.0, 380.0)):

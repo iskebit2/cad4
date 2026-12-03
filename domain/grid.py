@@ -366,7 +366,68 @@ class Grid:
                 seen.add(k)
                 out.append(pt)
         return out
+    
+    def snap_points_on_ucs(self, ucs, tol: float = 1e-3):
+        all_pts = self.snap_points()
+        if ucs is None:
+            return all_pts
 
+        ox, oy, oz = np.asarray(ucs.origin, dtype=float)
+        nx, ny, nz = np.asarray(
+            getattr(ucs, "normal", getattr(ucs, "w", (0.0, 0.0, 1.0))),
+            dtype=float,
+        )
+        n_norm = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if n_norm > 1e-12:
+            nx, ny, nz = nx / n_norm, ny / n_norm, nz / n_norm
+
+        pts = [
+            p for p in all_pts
+            if abs((p[0] - ox) * nx + (p[1] - oy) * ny + (p[2] - oz) * nz) < tol
+        ]
+
+        # Grid eksenleri ile UCS düzlemi kesişimleri
+        xs = sorted(set(self.x_coords or []))
+        ys = sorted(set(self.y_coords or []))
+        zs = sorted(set(self.z_coords or [0.0]))
+
+        def _intersect_ray(px, py, pz, dx, dy, dz):
+            denom = dx * nx + dy * ny + dz * nz
+            if abs(denom) < 1e-9:
+                return None
+            t = ((ox - px) * nx + (oy - py) * ny + (oz - pz) * nz) / denom
+            ix, iy, iz = px + t * dx, py + t * dy, pz + t * dz
+            if self._in_boundary(ix, iy):
+                return (float(ix), float(iy), float(iz))
+            return None
+
+        if abs(nx) > 1e-9:
+            for y in ys:
+                for z in zs:
+                    hit = _intersect_ray(0.0, y, z, 1.0, 0.0, 0.0)
+                    if hit:
+                        pts.append(hit)
+        if abs(ny) > 1e-9:
+            for x in xs:
+                for z in zs:
+                    hit = _intersect_ray(x, 0.0, z, 0.0, 1.0, 0.0)
+                    if hit:
+                        pts.append(hit)
+        if abs(nz) > 1e-9:
+            for x in xs:
+                for y in ys:
+                    hit = _intersect_ray(x, y, 0.0, 0.0, 0.0, 1.0)
+                    if hit:
+                        pts.append(hit)
+
+        seen, out = set(), []
+        for p in pts:
+            k = (round(p[0], 5), round(p[1], 5), round(p[2], 5))
+            if k not in seen:
+                seen.add(k)
+                out.append(p)
+        return out
+    
     def snap_points_on_plane(self, plane_axis, level):
         all_pts = self.snap_points()
         axis = plane_axis.lower()

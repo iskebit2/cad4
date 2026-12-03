@@ -1,26 +1,26 @@
-# domain/project.py
+#domain/project.py
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.units import UnitSystem
+from core.units import Dimension, UnitSystem, convert_value
 from data.enums import SectionCutDefinedBy, SectionCutResultType
 from data.serializer import load_project_file, save_project_file
 from domain.definition import (
     AnalysisManager, AreaSection, AutoSeismicTSC2018, ConstraintDefinition,
     GeneralProjectInfo, LinkProp, LoadCase, LoadCombination, LoadManager,
-    LoadPattern, Material, ModalCase, ProjectConfig, ProjectInfo, QuadDefinition,
-    ReportManager, ResponseSpectrumCase, Section, SectionCut,
-    SiteInformation, SpectrumFunction, SteelMemberSpec, StoryDefinition, TimberFloorSpec,
+    LoadPattern, Material, ModalCase, ProjectConfig, ProjectInfo,
+    QuadDefinition, ReportManager, ResponseSpectrumCase, ResponseSpectrumLoadAssignment, Section, SectionCut,
+    SiteInformation, SpectrumFunction, SpectrumSourceType, SteelMemberSpec,
+    StoryDefinition, TimberFloorSpec, get_tsc2018_site_coefficients,
 )
 from domain.grid import Grid
 from domain.line import Line
 from domain.math_model import MathModel, PolygonAnalysisData
 from domain.polygon import Polygon
 from domain.scene import Scene
-from plane.plane import Plane
 
 
 @dataclass
@@ -36,39 +36,28 @@ class Project:
     report: ReportManager = field(default_factory=ReportManager)
     unit_system: UnitSystem = UnitSystem.N_MM
 
-    custom_planes: dict[str, Plane] = field(default_factory=dict)
-    stories: dict[str, StoryDefinition] = field(default_factory=dict)
-    
+    analysis_results_path: str | None = None
+
     materials: dict[str, Material] = field(default_factory=dict)
     sections: dict[str, Section] = field(default_factory=dict)
     area_sections: dict[str, AreaSection] = field(default_factory=dict)
     link_props: dict[str, LinkProp] = field(default_factory=dict)
+    constraints: dict[str, ConstraintDefinition] = field(default_factory=dict)
+    section_cuts: dict[str, SectionCut] = field(default_factory=dict)
+    stories: dict[str, StoryDefinition] = field(default_factory=dict)
+
     load_patterns: dict[str, LoadPattern] = field(default_factory=dict)
     load_cases: dict[str, LoadCase] = field(default_factory=dict)
-    modal_cases: dict[str, ModalCase] = field(default_factory=dict)
     combinations: dict[str, LoadCombination] = field(default_factory=dict)
     spectrum_functions: dict[str, SpectrumFunction] = field(default_factory=dict)
+
+    modal_cases: dict[str, ModalCase] = field(default_factory=dict)
     response_spectrum_cases: dict[str, ResponseSpectrumCase] = field(default_factory=dict)
     auto_seismics: dict[str, AutoSeismicTSC2018] = field(default_factory=dict)
-    mass_source_map: dict[str, float] = field(default_factory=dict)
-    constraint_definitions: dict[str, ConstraintDefinition] = field(default_factory=dict)
-    section_cuts: dict[str, SectionCut] = field(default_factory=dict)
-    diaphragms: dict[str, dict] = field(default_factory=dict)
     joint_constraints: dict[str, str] = field(default_factory=dict)
-    frame_modifiers: dict[str, dict] = field(default_factory=dict)
-    frame_design_procs: dict[str, str] = field(default_factory=dict)
-    frame_auto_mesh: dict[str, dict] = field(default_factory=dict)
-    catalog_sections: dict[str, Section] = field(default_factory=dict)
-    transfer_grid_step: float = 0.0
-    transfer_grid_bins: int = 12
-    analysis_results: Any = None  # StructuralAnalysisResult
-    analysis_results_path: str | None = None
-    analysis_results_warning: str | None = field(
-        default=None, init=False, repr=False, compare=False,
-    )
-    frame_forces: dict[str, dict[int, Any]] = field(default_factory=dict)
-    _active_plane_id: str | None = field(default=None, init=False, repr=False, compare=False)
-    _grid_planes_cache: dict[str, Plane] = field(default_factory=dict, init=False, repr=False, compare=False)
+    mass_source_map: dict[str, float] = field(default_factory=dict)
+    grid_lines: list[dict] = field(default_factory=list)
+
     timber_floors: list[TimberFloorSpec] = field(default_factory=list)
     steel_specs: dict[int, SteelMemberSpec] = field(default_factory=dict)
     steel_design_results: dict[int, Any] = field(default_factory=dict)
@@ -76,14 +65,14 @@ class Project:
     steel_design_warning: str | None = None
     steel_design_hash: str | None = None
 
-    def __post_init__(self) -> None:
-        self.scene.project = self
-        if self.scene.grid:
-            self.scene.grid.scene = self.scene
+    transfer_grid_step: float = 0.0
+    transfer_grid_bins: int = 12
+    ui_dirty: bool = field(default=False, repr=False, compare=False)
 
-    # ------------------------------------------------------------------
-    # Grid / polygon / line
-    # ------------------------------------------------------------------
+    def __post_init__(self):
+        if self.scene.grid is not None:
+            self.scene.grid.scene = self.scene
+        self.math_model.units = self.unit_system.value
 
     @property
     def grid(self) -> Grid:
@@ -94,7 +83,6 @@ class Project:
         value.scene = self.scene
         self.scene.grid = value
         self.scene.mark_dirty()
-        self.invalidate_grid_planes()
 
     @property
     def polygons(self) -> dict[int, Polygon]:
@@ -116,23 +104,21 @@ class Project:
 
     def add_polygon(self, polygon: Polygon) -> None:
         self.math_model.add_polygon(polygon)
-        self.math_model.mark_dirty()
 
-    def remove_polygon(self, polygon: Polygon | int) -> bool:
-        pid = polygon if isinstance(polygon, int) else polygon.unique_id
-        if self.math_model.polygons.pop(pid, None) is None:
+    def remove_polygon(self, polygon_id: int) -> bool:
+        polygon = self.math_model.polygons.pop(polygon_id, None)
+        if polygon is None:
             return False
-        self.math_model.polygon_analysis.pop(pid, None)
         self.math_model.mark_dirty()
+        if self.math_model.polygon_analysis.pop(polygon_id, None) is not None:
+            self.math_model.mark_dirty()
         return True
 
     def add_line(self, line: Line) -> None:
         self.math_model.add_line(line)
-        self.math_model.mark_dirty()
 
-    def remove_line(self, line: Line | int) -> bool:
-        lid = line if isinstance(line, int) else line.unique_id
-        if self.math_model.lines.pop(lid, None) is None:
+    def remove_line(self, line_id: int) -> bool:
+        if self.math_model.lines.pop(line_id, None) is None:
             return False
         self.math_model.mark_dirty()
         return True
@@ -146,18 +132,48 @@ class Project:
             data = PolygonAnalysisData()
             self.math_model.polygon_analysis[polygon_id] = data
             self.math_model.mark_dirty()
-        if data is not None and not isinstance(polygon, int):
-            dist_type = getattr(polygon, "dist_type", None)
-            if dist_type is not None:
-                data.transfer_dist_type = dist_type.value
-        return data
 
-    # ------------------------------------------------------------------
-    # Tanım container'ları
-    # ------------------------------------------------------------------
+        if data is not None and not isinstance(polygon, int):
+            data.transfer_dist_type = polygon.dist_type.value
+
+        return data
 
     def _add(self, registry: dict, obj, key: str = "name") -> None:
         registry[getattr(obj, key)] = obj
+
+    def add_material(self, m: Material) -> None:
+        self._add(self.materials, m)
+
+    def add_section(self, s: Section) -> None:
+        self._add(self.sections, s)
+
+    def add_area_section(self, a: AreaSection) -> None:
+        self._add(self.area_sections, a)
+
+    def add_link_prop(self, lp: LinkProp) -> None:
+        self._add(self.link_props, lp)
+
+    def add_constraint(self, c: ConstraintDefinition) -> None:
+        self._add(self.constraints, c)
+
+    def add_section_cut(self, sc: SectionCut) -> None:
+        self._add(self.section_cuts, sc)
+
+    def add_load_pattern(self, lp: LoadPattern) -> None:
+        self._add(self.load_patterns, lp)
+
+    def add_load_case(self, lc: LoadCase) -> None:
+        self._add(self.load_cases, lc)
+
+    def add_combination(self, comb: LoadCombination) -> None:
+        self._add(self.combinations, comb)
+
+    def add_spectrum_function(self, fn: SpectrumFunction) -> None:
+        self._add(self.spectrum_functions, fn)
+
+    def add_auto_seismic(self, a: AutoSeismicTSC2018) -> None:
+        self.loads.auto_seismic[a.load_pattern] = a
+
     def add_story(self, story: StoryDefinition) -> None:
         self._add(self.stories, story)
 
@@ -166,6 +182,15 @@ class Project:
 
     def get_story(self, name: str) -> StoryDefinition | None:
         return self.stories.get(name)
+
+    def get_section_by_name(self, name: str) -> Section | None:
+        return self.sections.get(name)
+
+    def get_material_by_name(self, name: str) -> Material | None:
+        return self.materials.get(name)
+
+    def get_link_prop_by_name(self, name: str) -> LinkProp | None:
+        return self.link_props.get(name)
 
     def ordered_stories(self) -> list[StoryDefinition]:
         return sorted(self.stories.values(), key=lambda s: float(s.elevation))
@@ -210,25 +235,6 @@ class Project:
             self.add_section_cut(scut)
             created.append(scut)
         return created
-    
-    def add_material(self, m): self._add(self.materials, m)
-    def add_section(self, s): self._add(self.sections, s)
-    def add_area_section(self, s): self._add(self.area_sections, s)
-    def add_link_prop(self, p): self._add(self.link_props, p)
-    def add_load_pattern(self, p): self._add(self.load_patterns, p)
-    def add_load_case(self, c): self._add(self.load_cases, c)
-    def add_modal_case(self, c): self._add(self.modal_cases, c)
-    def add_combination(self, c): self._add(self.combinations, c)
-    def add_spectrum_function(self, s): self._add(self.spectrum_functions, s)
-    def add_response_spectrum_case(self, r): self._add(self.response_spectrum_cases, r)
-    def add_auto_seismic(self, a): self._add(self.auto_seismics, a, "load_pattern")
-    def add_section_cut(self, s): self._add(self.section_cuts, s)
-    def add_constraint_definition(self, c): self._add(self.constraint_definitions, c)
-
-    def get_section_cut(self, name): return self.section_cuts.get(name)
-    def get_section_by_name(self, name): return self.sections.get(name)
-    def get_material_by_name(self, name): return self.materials.get(name)
-    def get_link_prop_by_name(self, name): return self.link_props.get(name)
 
     def add_timber_floor(self, spec: TimberFloorSpec) -> None:
         self.timber_floors.append(spec)
@@ -247,130 +253,67 @@ class Project:
             spec = SteelMemberSpec(frame_id=frame_id, lbx=length, lby=length)
             self.steel_specs[frame_id] = spec
         return spec
-    
-    # ------------------------------------------------------------------
-    # Plane yönetimi
-    # ------------------------------------------------------------------
 
-    def invalidate_grid_planes(self) -> None:
-        self._grid_planes_cache.clear()
+    def grid_levels(self) -> list[float]:
+        return sorted(set(self.grid.z_coords))
 
-    def grid_planes(self) -> list[Plane]:
-        if not self._grid_planes_cache:
-            xs = sorted(set(self.grid.x_coords)) or [0.0]
-            ys = sorted(set(self.grid.y_coords)) or [0.0]
-            zs = sorted(set(self.grid.z_coords)) or [0.0]
-            depth = Plane.default_grid_plane_depth(self.unit_system)
-
-            for z in zs:
-                p = Plane.from_axis_offset("z", z, name=f"XY_Z{z:g}",
-                                           depth_minus=depth, depth_plus=depth)
-                p.u_min, p.u_max = xs[0], xs[-1]
-                p.v_min, p.v_max = ys[0], ys[-1]
-                self._grid_planes_cache[p.name] = p
-            for y in ys:
-                p = Plane.from_axis_offset("y", y, name=f"XZ_Y{y:g}",
-                                           depth_minus=depth, depth_plus=depth)
-                p.u_min, p.u_max = xs[0], xs[-1]
-                p.v_min, p.v_max = zs[0], zs[-1]
-                self._grid_planes_cache[p.name] = p
-            for x in xs:
-                p = Plane.from_axis_offset("x", x, name=f"YZ_X{x:g}",
-                                           depth_minus=depth, depth_plus=depth)
-                p.u_min, p.u_max = ys[0], ys[-1]
-                p.v_min, p.v_max = zs[0], zs[-1]
-                self._grid_planes_cache[p.name] = p
-        return list(self._grid_planes_cache.values())
-
-    def all_planes(self) -> dict[str, Plane]:
-        result = {p.name: p for p in self.grid_planes()}
-        result.update(self.custom_planes)
-        return result
-
-    def get_plane(self, name: str) -> Plane | None:
-        return self.all_planes().get(name)
-
-    def get_plane_by_id(self, plane_id: str) -> Plane | None:
-        for p in self.all_planes().values():
-            if p.plane_id == plane_id:
-                return p
-        return None
-
-    def plane_names(self) -> list[str]:
-        return sorted(self.all_planes())
-
-    def add_plane(self, plane: Plane) -> Plane:
-        self.custom_planes[plane.name] = plane
-        self.math_model.invalidate_plane_associations()
-        return plane
-
-    def remove_plane(self, name: str) -> bool:
-        if name not in self.custom_planes:
-            return False
-        plane = self.custom_planes.pop(name)
-        if self._active_plane_id == getattr(plane, "plane_id", None):
-            self._active_plane_id = None
-        return True
-
-    @property
-    def active_plane_id(self) -> str | None:
-        if self._active_plane_id and self.get_plane_by_id(self._active_plane_id) is None:
-            self._active_plane_id = None
-        return self._active_plane_id
-
-    @property
-    def active_plane(self) -> Plane | None:
-        pid = self.active_plane_id
-        return self.get_plane_by_id(pid) if pid else None
-
-    def activate_plane(self, plane: str | Plane) -> Plane:
-        if isinstance(plane, Plane):
-            registered = self.get_plane_by_id(plane.plane_id)
-        else:
-            registered = self.get_plane(plane) or self.get_plane_by_id(plane)
-        if registered is None:
-            raise KeyError(f"Plane bulunamadı: {plane}")
-        self._active_plane_id = registered.plane_id
-        return registered
-
-    def deactivate_plane(self) -> Plane | None:
-        active = self.active_plane
-        self._active_plane_id = None
-        return active
-
-    def planes_containing(self, pt) -> list[Plane]:
-        return [p for p in self.all_planes().values() if p.contains_pt(pt)]
-
-    # ------------------------------------------------------------------
-    # Grid plane üretimi (saf hesap)
-    # ------------------------------------------------------------------
-
-    def grid_levels(self, orientation: str) -> list[float]:
-        m = {"XY": self.grid.z_coords, "XZ": self.grid.y_coords, "YZ": self.grid.x_coords}
-        return sorted(set(m.get(orientation.upper(), [])))
-
-    def create_grid_plane(self, orientation: str, level: float,
-                          depth_minus: float = 0.0, depth_plus: float = 0.0,
-                          name: str = "") -> Plane | None:
-        axis_map = {"XY": "z", "XZ": "y", "YZ": "x"}
-        axis = axis_map.get(orientation.upper())
-        if axis is None:
-            return None
-        plane = Plane.from_axis_offset(
-            axis, float(level),
-            depth_minus=float(depth_minus), depth_plus=float(depth_plus),
-            name=name or f"Grid_{orientation}_{level:g}",
+    def build_tsc2018_spectrum(
+        self, name="TSC2018_DD2", ss=1.0, s1=0.3, soil_class="ZC",
+    ) -> SpectrumFunction:
+        fn = SpectrumFunction.from_tsc2018(
+            name=name, ss=ss, s1=s1, site_class=soil_class,
         )
-        xs, ys, zs = self.grid.x_coords, self.grid.y_coords, self.grid.z_coords
-        bounds = {"XY": (xs, ys), "XZ": (xs, zs), "YZ": (ys, zs)}.get(orientation.upper())
-        if bounds and bounds[0] and bounds[1]:
-            plane.set_bounds(min(bounds[0]), max(bounds[0]),
-                             min(bounds[1]), max(bounds[1]))
-        return plane
+        self.add_spectrum_function(fn)
+        return fn
 
-    # ------------------------------------------------------------------
-    # Kalıcılık
-    # ------------------------------------------------------------------
+    def build_tsc2018_seismic_loads(
+        self, ss=1.0, s1=0.3, soil_class="ZC",
+        rx=8.0, ry=8.0, importance=1.0,
+    ) -> list[AutoSeismicTSC2018]:
+        created = []
+        for dir_label, r_val in (("EX", rx), ("EY", ry)):
+            lp = LoadPattern(name=dir_label, design_type="Quake", self_wt_mult=0.0)
+            self.add_load_pattern(lp)
+            auto = AutoSeismicTSC2018(
+                load_pattern=dir_label,
+                direction=dir_label,
+                ss=ss,
+                s1=s1,
+                r_coeff=r_val,
+                i_coeff=importance,
+                site_class=soil_class,
+            )
+            self.add_auto_seismic(auto)
+            created.append(auto)
+        return created
+
+    def ensure_modal_case(self, name: str = "MODAL", max_modes: int = 12) -> ModalCase:
+        existing = self.load_cases.get(name)
+        if isinstance(existing, ModalCase):
+            return existing
+        mc = ModalCase(name=name, max_modes=max_modes)
+        self.add_load_case(mc)
+        return mc
+
+    def build_response_spectrum_case(
+        self, name, direction, function_name,
+        scale_factor=9806.65, modal_case="MODAL",
+    ) -> ResponseSpectrumCase:
+        self.ensure_modal_case(modal_case)
+        rs = ResponseSpectrumCase(
+            name=name,
+            modal_combo=modal_case,
+            assignments=[
+                ResponseSpectrumLoadAssignment(
+                    load_name=direction,
+                    function_name=function_name,
+                    angle=0.0,
+                    sf=scale_factor,
+                )
+            ],
+        )
+        self.add_load_case(rs)
+        return rs
 
     def save(self, filepath: str) -> None:
         path = Path(filepath)
@@ -385,7 +328,16 @@ class Project:
             return cls()
         return load_project_file(path)
 
-    # ------------------------------------------------------------------
+    def sync_grid_from_s2k_lines(self, grid_lines: list[dict]) -> None:
+        from tools.grid_tools import sync_grid_from_s2k_lines as _sync
+        _sync(self, grid_lines)
+
+    def invalidate_grid_planes(self) -> None:
+        pass
+
+    def _migrate_materials(self):
+        pass
+
     def __repr__(self) -> str:
         return (f"<Project unit={self.unit_system.value} "
                 f"materials={len(self.materials)} sections={len(self.sections)} "
@@ -404,3 +356,14 @@ class Project:
             f"{self.math_model.summary()}\n"
             f"{self.scene.summary()}"
         )
+
+
+class ProjectCatalog:
+    def __init__(self, project: Project):
+        self.project = project
+
+    def list_sections(self) -> list[str]:
+        return sorted(self.project.sections.keys())
+
+    def get_section(self, name: str) -> Section | None:
+        return self.project.sections.get(name)

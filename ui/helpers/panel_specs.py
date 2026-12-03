@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from app.settings.categories import Category
+from ui.inspector.polygon.frame_assoc_tab import FrameAssocTab
 from ui.panels.analysis_panel import AnalysisManagerPanel
 # from ui.panels.area_to_frame_panel import AreaToFramePanel
 from ui.panels.command_panel import CommandPanel
@@ -13,8 +14,9 @@ from ui.panels.joint_load_panel import JointLoadPanel
 from ui.panels.load_assign_panel import LoadAssignPanel
 from ui.panels.load_display_panel import LoadDisplayPanel
 from ui.panels.load_manager_panel import LoadManagerPanel
-from ui.panels.polygon.frame_transfer_panel import FrameTransferPanel
-from ui.panels.polygon.polygon_panel import PolygonPanel
+from ui.inspector.polygon.frame_transfer_panel import FrameTransferPanel
+from ui.inspector.polygon.polygon_panel import PolygonPanel
+from ui.panels.plane_manager_panel import PlaneManagerPanel
 from ui.panels.report_panel import ReportPanel
 from ui.panels.s2k_panel import S2KPanel
 from ui.panels.selection_panel import SelectionPanel
@@ -25,6 +27,8 @@ from ui.panels.wind_analysis_panel import WindAnalysisPanel
 from ui.panels.project_panels import ProjectConfigPanel, ProjectInfoPanel
 from ui.panels.slab_analysis_panel import SlabAnalysisPanel
 from ui.panels.timber_design_panel import TimberDesignPanel
+from ui.panels.sap2000_compare_panel import Sap2000ComparePanel
+from ui.inspector.window import InspectorWindow
 
 @dataclass
 class PanelSpec:
@@ -51,6 +55,18 @@ PANELS: list[PanelSpec] = [
         icon="command_panel",
         shortcut="F1",
         order=10,
+    ),
+    PanelSpec(
+        cls=InspectorWindow,
+        name="inspector_panel",
+        title="Inspector",
+        category=Category.MANAGEMENT,
+        quick=True,
+        menu_label="Inspector",
+        icon="log-in",
+        shortcut="F10",
+        context=("app",),
+        order=15,
     ),
     PanelSpec(
         cls=GridPanel,
@@ -117,8 +133,8 @@ PANELS: list[PanelSpec] = [
         order=70,
     ),
     # PanelSpec(
-    #     cls=AreaToFramePanel,
-    #     name="area_to_frame",
+    #     cls=FrameAssocTab,
+    #     name="frame_assoc_tab",
     #     title="Area to Frame",
     #     category=Category.LOADS,
     #     icon="area_to_frame",
@@ -265,4 +281,20 @@ PANELS: list[PanelSpec] = [
                     icon="command_panel",
                     order = 250
                 ),
+    PanelSpec(
+                    cls=Sap2000ComparePanel,
+                    name="sap2000_compare",
+                    title="Sap2000 Compare Panel",
+                    category=Category.MANAGEMENT,
+                    icon="command_panel",
+                    order = 260
+                ),
+    PanelSpec(
+                        cls=PlaneManagerPanel,
+                        name="plane_manager",
+                        title="PlaneM anager Panel",
+                        category=Category.MANAGEMENT,
+                        icon="command_panel",
+                        order = 270
+                    ),
 ]

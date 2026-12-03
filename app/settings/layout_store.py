@@ -171,6 +171,7 @@ class LayoutStore:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path is not None else toolbar_layout_file()
+        print("self.path:", self.path)
         self._layout: ToolbarLayout | None = None
 
     @property
@@ -185,6 +186,7 @@ class LayoutStore:
 
         if not self.path.exists():
             self._layout = ToolbarLayout.defaults()
+            logger.info("Toolbar Layout defaults loaded")
             return self._layout
 
         try:

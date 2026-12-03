@@ -112,63 +112,59 @@ class GridSystem:
         ox, oy, oz = self.origin.x, self.origin.y, self.origin.z
         xs = [ox + x for x in self.x_coords]
         ys = [oy + y for y in self.y_coords]
-        zs = [oz + z for z in self.z_coords]
-
-        if len(xs) < 2 or len(ys) < 2 or len(zs) < 2:
-            self._clear_plane(plane)
-            return
+        zs = [oz + z for z in self.z_coords] if self.z_coords else [oz]
 
         vertices = []
 
         if plane == GridPlane.XY:
-            # Sadece z=0 kotunda (origin z ile birlikte zs[0])
+            if len(xs) < 2 or len(ys) < 2:
+                self._clear_plane(plane)
+                return
             z = zs[0]
             min_x, max_x = xs[0], xs[-1]
             min_y, max_y = ys[0], ys[-1]
 
-            # X eksenine paralel çizgiler (her y için bir çizgi, X boyunca)
             for i, y in enumerate(ys):
                 color = COLOR_X_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([min_x, y, z, *color])
                 vertices.extend([max_x, y, z, *color])
 
-            # Y eksenine paralel çizgiler (her x için bir çizgi, Y boyunca)
             for i, x in enumerate(xs):
                 color = COLOR_Y_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([x, min_y, z, *color])
                 vertices.extend([x, max_y, z, *color])
 
         elif plane == GridPlane.XZ:
-            # Sadece y=0 düzleminde
-            y = ys[0]
+            if len(xs) < 2 or len(zs) < 2:
+                self._clear_plane(plane)
+                return
+            y = ys[0] if ys else oy
             min_x, max_x = xs[0], xs[-1]
             min_z, max_z = zs[0], zs[-1]
 
-            # X eksenine paralel (her z için)
             for i, z in enumerate(zs):
                 color = COLOR_X_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([min_x, y, z, *color])
                 vertices.extend([max_x, y, z, *color])
 
-            # Z eksenine paralel (her x için)
             for i, x in enumerate(xs):
                 color = COLOR_Z_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([x, y, min_z, *color])
                 vertices.extend([x, y, max_z, *color])
 
         elif plane == GridPlane.YZ:
-            # Sadece x=0 düzleminde
-            x = xs[0]
+            if len(ys) < 2 or len(zs) < 2:
+                self._clear_plane(plane)
+                return
+            x = xs[0] if xs else ox
             min_y, max_y = ys[0], ys[-1]
             min_z, max_z = zs[0], zs[-1]
 
-            # Y eksenine paralel (her z için)
             for i, z in enumerate(zs):
                 color = COLOR_Y_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([x, min_y, z, *color])
                 vertices.extend([x, max_y, z, *color])
 
-            # Z eksenine paralel (her y için)
             for i, y in enumerate(ys):
                 color = COLOR_Z_AXIS if i == 0 else COLOR_MAJOR
                 vertices.extend([x, y, min_z, *color])
@@ -206,16 +202,12 @@ class GridSystem:
 
     def _delete_plane_gpu(self, plane: GridPlane):
         gpu = self._gpu[plane]
-        try:
-            if gpu["vao"] and glIsVertexArray(gpu["vao"]):
-                glDeleteVertexArrays(1, [int(gpu["vao"])])
-        except Exception:
-            pass
-        try:
-            if gpu["vbo"] and glIsBuffer(gpu["vbo"]):
-                glDeleteBuffers(1, [int(gpu["vbo"])])
-        except Exception:
-            pass
+        vao = gpu["vao"]
+        vbo = gpu["vbo"]
+        if vao and glIsVertexArray(vao):
+            glDeleteVertexArrays(1, [int(vao)])
+        if vbo and glIsBuffer(vbo):
+            glDeleteBuffers(1, [int(vbo)])
         gpu["vao"] = None
         gpu["vbo"] = None
         gpu["count"] = 0
@@ -469,13 +461,9 @@ class GridSystem:
         gpu = self._gpu.pop(key, None)
         if not gpu:
             return
-        try:
-            if gpu.get("vao") and glIsVertexArray(gpu["vao"]):
-                glDeleteVertexArrays(1, [int(gpu["vao"])])
-        except Exception:
-            pass
-        try:
-            if gpu.get("vbo") and glIsBuffer(gpu["vbo"]):
-                glDeleteBuffers(1, [int(gpu["vbo"])])
-        except Exception:
-            pass
+        vao = gpu.get("vao")
+        vbo = gpu.get("vbo")
+        if vao and glIsVertexArray(vao):
+            glDeleteVertexArrays(1, [int(vao)])
+        if vbo and glIsBuffer(vbo):
+            glDeleteBuffers(1, [int(vbo)])

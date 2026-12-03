@@ -1,3 +1,4 @@
+# ui/panels/analysis_panel.py
 from __future__ import annotations
 
 import threading
@@ -368,6 +369,11 @@ class AnalysisManagerPanel(PanelBase):
             imgui.same_line()
             if imgui.button("Sonuçları Kaydet (.cd4res)", imgui.ImVec2(210, 32)):
                 self._save_results_to_disk()
+
+        if not self._is_running:
+            imgui.same_line()
+            if imgui.button("SAP2000 Import Result...", imgui.ImVec2(210, 32)):
+                self._open_sap2000_result_dialog()
 
     def _draw_error_banner(self):
         if self._bundle is None or not self._bundle.errors:
@@ -951,3 +957,34 @@ class AnalysisManagerPanel(PanelBase):
                     imgui.table_set_column_index(j)
                     imgui.text(v)
             imgui.end_table()
+
+    def _open_sap2000_result_dialog(self) -> None:
+        ui = getattr(self.app, "ui", None) if self.app else None
+        dlg = getattr(ui, "file_dialog", None) if ui is not None else None
+        if dlg is None:
+            self._status_msg = "Dosya diyaloğu kullanılamıyor."
+            return
+
+        def _on_selected(path_str: str) -> None:
+            try:
+                panel = ui.get_panel("sap2000_compare") if hasattr(ui, "get_panel") else None
+                if panel is None:
+                    from ui.panels.sap2000_compare_panel import Sap2000ComparePanel
+                    panel = getattr(self, "_sap_compare_panel", None) or Sap2000ComparePanel(self.app)
+                    self._sap_compare_panel = panel
+                panel.load_sap2000_file(
+                    path_str,
+                    bundle=self._bundle,
+                    frame_forces=self._frame_forces,
+                )
+                self._status_msg = f"✓ SAP2000 sonuçları yüklendi: {path_str}"
+            except Exception as exc:
+                self._status_msg = f"Hata (SAP2000 Import): {exc}"
+
+        dlg.open(
+            mode="open",
+            filters=[".txt", ".s2k"],
+            title="SAP2000 Analiz Sonuç Dosyası Seç",
+            initial_dir=".",
+            on_select=_on_selected,
+        )

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from imgui_bundle import imgui
-from plane.plane_policy import SectionFilterMode
+from data.enums import SectionFilterMode
 from tools.filter_query import ElementFilterQuery
 
 if TYPE_CHECKING:
@@ -12,10 +12,6 @@ if TYPE_CHECKING:
 
 
 class ViewPlanePropertiesDialog:
-    """
-    Her yerden (Sağ Tık Menüsü, PlaneManager, Komut Satırı) aynı şekilde
-    çağrılabilen Tekla tarzı View Plane + Depth + Filter düzenleyici.
-    """
 
     def __init__(self, app: "CadApp") -> None:
         self.app = app
@@ -54,9 +50,6 @@ class ViewPlanePropertiesDialog:
 
         if plane is None and vp is not None:
             plane = getattr(vp, "plane", None)
-
-        if plane is None and self.app.current_project is not None:
-            plane = self.app.current_project.active_plane
 
         if plane is None:
             return

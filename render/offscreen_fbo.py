@@ -9,7 +9,7 @@ from OpenGL.GL import *
 class OffscreenFBO:
     """Renk (+ opsiyonel ID) + depth render target. Texture olarak okunabilir."""
 
-    def __init__(self, width: int = 640, height: int = 480,
+    def __init__(self, width: int = 800, height: int = 600,
                  with_id: bool = False):
         self.w = max(1, int(width))
         self.h = max(1, int(height))

@@ -1,6 +1,8 @@
+# viewport/viewport_manager.py
 from __future__ import annotations
 
-from viewport.viewport import ViewUCS, ViewVolume, Viewport
+from domain.ucs import UCS
+from viewport.viewport import ViewVolume, Viewport
 
 
 class ViewportManager:
@@ -10,42 +12,36 @@ class ViewportManager:
         self.active_name: str | None = None
         self._counter = 0
 
-    def create_viewport(
-        self,
-        name: str | None = None,
-        width: int = 640,
-        height: int = 480,
-        preset: str | None = None,
-        ucs: ViewUCS | None = None,
-        volume: ViewVolume | None = None,
-        element_filter=None,
-        is_2d: bool = False,
-    ) -> Viewport:
+    def create_viewport(self, name=None, width=800, height=600, preset=None,
+                        ucs=None, volume=None, element_filter=None, is_2d=False) -> Viewport:
         if name is None:
             self._counter += 1
             name = f"Viewport {self._counter}"
         if name in self.viewports:
             raise ValueError(f"Viewport zaten var: {name}")
 
+        user_ucs = ucs is not None
+        if preset and ucs is None:
+            ucs = UCS.from_preset(preset)
+            if (preset or "").strip().lower() in (
+                "xy", "xz", "yz", "top", "front", "right", "side", "plan",
+            ):
+                is_2d = True
+
         vp = Viewport(
-            name=name,
-            width=width,
-            height=height,
-            ucs=ucs,
-            volume=volume,
-            element_filter=element_filter,
-            is_2d=is_2d,
+            name=name, width=width, height=height,
+            ucs=ucs, volume=volume,
+            element_filter=element_filter, is_2d=is_2d,
         )
         if preset:
             vp.camera.set_view_preset(preset)
 
         self.viewports[name] = vp
-        if self.active_name is None:
-            self.active_name = name
+        self.active_name = name
 
         eng = self.engine
         b = eng._combined_bounds() if eng else None
-        if ucs is not None or volume is not None:
+        if ucs is not None or volume is not None or preset:
             vp.focus_on_volume(
                 fallback_center=b.center if b is not None else None,
                 fallback_radius=float(b.size) if b is not None else 2000.0,
@@ -55,6 +51,21 @@ class ViewportManager:
             vp.camera.focus_on_model()
 
         return vp
+
+    def create_grid_viewport(self, axis, ordinate, label=None,
+                             depth_minus=100.0, depth_plus=100.0, is_2d=True) -> Viewport:
+        ax = axis.strip().lower()
+        if ax == "x":
+            ucs = UCS.from_axes((ordinate, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        elif ax == "y":
+            ucs = UCS.from_axes((0.0, ordinate, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        else:
+            ucs = UCS.from_axes((0.0, 0.0, ordinate), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+
+        volume = ViewVolume(depth_minus=depth_minus, depth_plus=depth_plus)
+        base = label or f"{ax.upper()}={ordinate:g}"
+        name = self.next_name(base)
+        return self.create_viewport(name=name, ucs=ucs, volume=volume, is_2d=is_2d)
 
     def next_name(self, base: str) -> str:
         if base not in self.viewports:

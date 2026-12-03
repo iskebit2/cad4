@@ -6,11 +6,39 @@ import numpy as np
 from typing import Optional, List, Dict, Any
 
 from data.enums import PolygonType, UnitSystem
-from plane.plane import Plane
 from domain.definition import FrameDistributedLoad, LoadSegment
 from logging_config import CadLogger
 
 logger = CadLogger.get(__name__)
+class Plane:
+    @classmethod
+    def from_polygon(cls, poly, **kw):
+        nodes = poly.nodes
+        if len(nodes) < 3: raise ValueError("En az 3 node")
+        pts = np.array([(n.x, n.y, n.z) for n in nodes], float)
+        n = np.zeros(3)
+        m = len(nodes)
+        for i in range(m):
+            a, b = pts[i], pts[(i + 1) % m]
+            n += np.array(((a[1] - b[1]) * (a[2] + b[2]),
+                           (a[2] - b[2]) * (a[0] + b[0]),
+                           (a[0] - b[0]) * (a[1] + b[1])))
+        n_len = float(np.linalg.norm(n))
+        if n_len < 1e-12: raise ValueError("Poly dejenere")
+        origin = pts[0]
+        unit_n = n / n_len
+        scale = max(float(np.linalg.norm(p - origin)) for p in pts)
+        if any(abs(float(np.dot(p - origin, unit_n))) > max(1e-8, scale * 1e-9) for p in pts[1:]):
+            raise ValueError("Poly düzlemsel değil")
+        u = None
+        for p in pts[1:]:
+            c = p - origin
+            c -= unit_n * float(np.dot(c, unit_n))
+            if np.linalg.norm(c) > 1e-12:
+                u = c / np.linalg.norm(c)
+                break
+        if u is None: raise ValueError("Poly dejenere")
+        return cls(origin, n, u=u, **kw)
 
 
 class WindZoneDistributionService:

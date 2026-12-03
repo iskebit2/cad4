@@ -336,8 +336,8 @@ class GridPanel(PanelBase):
         if r is not None:
             r.mark_dirty()
         p = getattr(self.app, "current_project", None)
-        if p is not None:
-            p.invalidate_grid_planes()
+        if p is not None and getattr(p, "scene", None) is not None:
+            p.scene.mark_dirty()
 
     @staticmethod
     def _f(v: float) -> str:

@@ -51,42 +51,6 @@ class MassAssembly:
     def total_ton(self) -> float:
         return self.total_kg / MEGAGRAM
 
-def _frame_consistent_mass_local(
-    mass_per_len: float,
-    A: float,
-    I22: float,
-    I33: float,
-    J: float,
-    kin,
-) -> np.ndarray:
-    L = kin.L_clear
-    m_tot = mass_per_len * L
-    m = np.zeros((12, 12), dtype=float)
-
-    m[0, 0] = m[6, 6] = m_tot / 3.0
-    m[0, 6] = m[6, 0] = m_tot / 6.0
-
-    Ip = (I22 + I33) if (I22 + I33) > 0.0 else J
-    rx_sq = (Ip / A) if A > 0.0 else 0.0
-    m_rot = m_tot * rx_sq
-    m[3, 3] = m[9, 9] = m_rot / 3.0
-    m[3, 9] = m[9, 3] = m_rot / 6.0
-
-    c_b = m_tot / 420.0
-    for idx_u, idx_r, sgn in ((1, 5, 1.0), (2, 4, -1.0)):
-        iu, ir, ju, jr = idx_u, idx_r, 6 + idx_u, 6 + idx_r
-        m[iu, iu] = m[ju, ju] = 156.0 * c_b
-        m[iu, ju] = m[ju, iu] = 54.0 * c_b
-        m[iu, ir] = m[ir, iu] = sgn * 22.0 * L * c_b
-        m[ju, jr] = m[jr, ju] = -sgn * 22.0 * L * c_b
-        m[iu, jr] = m[jr, iu] = -sgn * 13.0 * L * c_b
-        m[ju, ir] = m[ir, ju] = sgn * 13.0 * L * c_b
-        m[ir, ir] = m[jr, jr] = 4.0 * (L * L) * c_b
-        m[ir, jr] = m[jr, ir] = -3.0 * (L * L) * c_b
-
-    m_node_loc = kin.T_ecc.T @ (kin.H.T @ m @ kin.H) @ kin.T_ecc
-    return 0.5 * (m_node_loc + m_node_loc.T)
-
 def _is_vertical_load_set(load) -> bool:
     ld = str(getattr(load, "load_dir", "") or "").strip()
     if ld:
@@ -549,11 +513,13 @@ def build_mass(
 
     total_self = sum(c.mass_kg for c in contributions if c.source_type.endswith("_self"))
     total_dead = sum(
-        c.mass_kg for c in contributions
+        c.mass_kg * pattern_factor.get(c.pattern, 0.0)
+        for c in contributions
         if c.pattern and pattern_kind.get(c.pattern) == "dead"
     )
     total_live = sum(
-        c.mass_kg for c in contributions
+        c.mass_kg * pattern_factor.get(c.pattern, 0.0)
+        for c in contributions
         if c.pattern and pattern_kind.get(c.pattern) == "live"
     )
 

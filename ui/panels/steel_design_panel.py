@@ -27,8 +27,8 @@ class SteelDesignPanel(PanelBase):
     icon = "check"
     uses_draft = False
     show_apply_bar = False
-    width = 1040
-    height = 760
+    width = 740
+    height = 460
     pos_first_use = (180, 90)
     context = ("app",)
 
@@ -37,6 +37,16 @@ class SteelDesignPanel(PanelBase):
         self._selected_combo_name: str = ""
         self._diagram_kind: int = 0
         self._status_msg: str = ""
+        self._combo_forces_cache: dict = {}
+        self._combo_forces_key = None
+        self._steel_list_cache: list = []
+        self._steel_list_key = None
+        self._station_cache = None
+        self._station_cache_key = None
+        self._filtered_cache = []
+        self._filtered_key = None
+        self._geo_hash_cache = ""
+        self._geo_hash_key = None
         super().__init__(app=app, **overrides)
 
     def _project(self):
@@ -56,10 +66,13 @@ class SteelDesignPanel(PanelBase):
                 out.append((fid, frame))
         return out
 
-    def _resolve_frame_forces(self, project) -> dict[str, dict[int, FrameForceResult]]:
+    def _resolve_frame_forces(self, project):
         ff = getattr(project, "frame_forces", None)
         if ff:
             return ff
+        if getattr(project, "_frame_forces_loaded", False):
+            return {}
+        project._frame_forces_loaded = True
         project_service = getattr(self.app, "project_service", None)
         proj_path = getattr(project_service, "file_path", None)
         res_ref = getattr(project, "analysis_results_path", None)
@@ -72,9 +85,8 @@ class SteelDesignPanel(PanelBase):
         if candidate is not None and candidate.is_file():
             loaded = load_analysis_results(candidate)
             ff_loaded = loaded.get("frame_forces") or {}
-            if ff_loaded:
-                project.frame_forces = ff_loaded
-                return ff_loaded
+            project.frame_forces = ff_loaded
+            return ff_loaded
         return {}
 
     def _sync_viewport_selection(self, steel_ids: list[int]) -> None:
@@ -123,23 +135,79 @@ class SteelDesignPanel(PanelBase):
             project_service.save_current()
         self._status_msg = f"✓ Tahkik kaydedildi: {saved_path}"
 
+    def _get_combo_forces(self, project):
+        forces = self._resolve_frame_forces(project)
+        if not forces:
+            return {}
+        key = (
+            len(forces),
+            sum(len(v) for v in forces.values()),
+            id(project.config.steel),
+            project.config.steel.design_method,
+        )
+        if self._combo_forces_key == key:
+            return self._combo_forces_cache
+        self._combo_forces_cache = build_combination_frame_forces(
+            project, forces, project.config.steel
+        )
+        self._combo_forces_key = key
+        return self._combo_forces_cache
+
+    def _get_steel_list(self, project):
+        key = (id(project.math_model), len(project.math_model.frames))
+        if self._steel_list_key == key:
+            return self._steel_list_cache
+        self._steel_list_cache = self._steel_frames(project)
+        self._steel_list_key = key
+        return self._steel_list_cache
+
+    def _get_station_arrays(self, ff, kind):
+        key = (id(ff), kind)
+        if self._station_cache_key == key:
+            return self._station_cache
+        xs = np.array([s.x for s in ff.stations], dtype=float)
+        if kind == 0:
+            vals, unit = np.array([s.M3 for s in ff.stations], dtype=float), "N·mm"
+        elif kind == 1:
+            vals, unit = np.array([s.V2 for s in ff.stations], dtype=float), "N"
+        elif kind == 2:
+            vals, unit = np.array([s.N for s in ff.stations], dtype=float), "N"
+        else:
+            vals, unit = None, "DCR"
+        self._station_cache = (xs, vals, unit)
+        self._station_cache_key = key
+        return self._station_cache
+
+    def _get_filtered_stations(self, mres, combo_name):
+        key = (id(mres), combo_name)
+        if self._filtered_key == key:
+            return self._filtered_cache
+        self._filtered_cache = [s for s in mres.stations if s.combo_name == combo_name] or mres.stations
+        self._filtered_key = key
+        return self._filtered_cache
+
+    def _get_geometry_hash(self, project):
+        key = (id(project.math_model), len(project.math_model.frames))
+        if self._geo_hash_key == key:
+            return self._geo_hash_cache
+        self._geo_hash_cache = compute_model_geometry_hash(project)
+        self._geo_hash_key = key
+        return self._geo_hash_cache
+    
     def draw_content(self):
         project = self._project()
         if project is None:
             imgui.text("Aktif proje yok.")
             return
-
-        steel_list = self._steel_frames(project)
+        steel_list = self._get_steel_list(project)
         if not steel_list:
             imgui.text_colored(imgui.ImVec4(0.9, 0.7, 0.4, 1.0), "Modelde çelik çerçeve elemanı bulunmuyor.")
             return
-
         steel_ids = [fid for fid, _ in steel_list]
         self._sync_viewport_selection(steel_ids)
         if self._selected_frame_id not in steel_ids:
             self._selected_frame_id = steel_ids[0]
-
-        current_hash = compute_model_geometry_hash(project)
+        current_hash = self._get_geometry_hash(project)
         saved_hash = getattr(project, "steel_design_hash", None)
         if saved_hash and saved_hash != current_hash:
             imgui.text_colored(
@@ -259,15 +327,13 @@ class SteelDesignPanel(PanelBase):
         _, spec.deflection_limit_ratio = imgui.input_float("Sehim sınırı L/", spec.deflection_limit_ratio, step=50.0, format="%.0f")
         imgui.pop_item_width()
 
-    def _draw_member_details(self, project) -> None:
+    def _draw_member_details(self, project):
         fid = self._selected_frame_id
         if fid is None:
             return
-
-        results: dict[int, SteelMemberResult] = getattr(project, "steel_design_results", None) or {}
+        results = getattr(project, "steel_design_results", None) or {}
         mres = results.get(fid)
-        forces = self._resolve_frame_forces(project)
-        combo_forces = build_combination_frame_forces(project, forces, project.config.steel) if forces else {}
+        combo_forces = self._get_combo_forces(project)    # ← cache
 
         if mres is not None:
             status_col = imgui.ImVec4(0.35, 0.95, 0.45, 1.0) if mres.ok else imgui.ImVec4(1.0, 0.35, 0.35, 1.0)
@@ -302,24 +368,19 @@ class SteelDesignPanel(PanelBase):
 
             ff = combo_forces[self._selected_combo_name][fid]
             xs = np.array([s.x for s in ff.stations], dtype=float)
-            if self._diagram_kind == 0:
-                vals = np.array([s.M3 for s in ff.stations], dtype=float)
-                unit_lbl = "N·mm"
-            elif self._diagram_kind == 1:
-                vals = np.array([s.V2 for s in ff.stations], dtype=float)
-                unit_lbl = "N"
-            elif self._diagram_kind == 2:
-                vals = np.array([s.N for s in ff.stations], dtype=float)
-                unit_lbl = "N"
+            # diyagram
+            if self._diagram_kind in (0, 1, 2):
+                xs, vals, unit_lbl = self._get_station_arrays(ff, self._diagram_kind)
             else:
+                xs, _, _ = self._get_station_arrays(ff, 0)
                 st_checks = [s for s in (mres.stations if mres else []) if s.combo_name == self._selected_combo_name]
                 vals = np.array([s.dcr_interaction for s in st_checks], dtype=float) if st_checks else np.zeros_like(xs)
                 unit_lbl = "DCR"
 
             self._draw_diagram_canvas(xs, vals, ff.length, unit_lbl, limit_line=(1.0 if self._diagram_kind == 3 else None))
-
+        # tablo
         if mres is not None and mres.stations:
-            filtered = [s for s in mres.stations if s.combo_name == self._selected_combo_name] or mres.stations
+            filtered = self._get_filtered_stations(mres, self._selected_combo_name)    # ← cache
             cols = ["Kombinasyon", "x (mm)", "N (kN)", "V2 (kN)", "M3 (kN·m)", "M2 (kN·m)", "N/Nc", "M3/Mcx", "DCR", "Denklem", "Durum"]
             if imgui.begin_table(
                 "##steel_station_chk",

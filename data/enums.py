@@ -432,6 +432,14 @@ class PolygonType(Enum):
     SECTION_CUT = auto()
     LOAD_AREA = auto()
 
+class SectionFilterMode(str, Enum):
+    """
+    Düzlem (Plane) filtresinin elemanları nasıl süzeceğini belirleyen politika.
+    """
+    INTERSECT = "intersect"  # Herhangi bir noktası değen/giren
+    STRICT = "strict"        # Tamamı sınır/bant içinde olan
+    CLIP = "clip"            # Sınır dışına taşan kısımları kırpılan (Clip/Crop - Görsel Şölen)
+
 # Yük aktaran tipler (helper)
 LOAD_TRANSFER_POLYGON_TYPES = frozenset({
     PolygonType.SURFACE, PolygonType.ZONE, PolygonType.LOAD_AREA,
@@ -458,4 +466,5 @@ ENUM_REGISTRY: dict[str, type[Enum]] = {
     "LoadDirection": LoadDirection,
     "DistType": DistType,
     "PolygonType": PolygonType,
+    "SectionFilterMode": SectionFilterMode
 }

@@ -145,7 +145,7 @@ class Polygon(Element):
 
     def assoc_plane(self, *, depth: float | None = None):
         """Polygon düzleminde, polygon uv bbox'ı ve assoc_depth bandı ile Plane."""
-        from plane.plane import Plane
+        from domain.plane import Plane
         pl = Plane.from_polygon(self)
         d = self.assoc_depth if depth is None else float(depth)
         pl.depth_minus = pl.depth_plus = d

@@ -1,3 +1,4 @@
+# viewport/viewport.py
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,75 +17,12 @@ from OpenGL.GL import (
 from core.camera import Camera
 from render.offscreen_fbo import OffscreenFBO
 from tools.filter_query import ElementFilterQuery, ModelFilterEngine
-
+from domain.ucs import UCS as ViewUCS
 
 class VolumeClipMode(str, Enum):
     INTERSECT = "intersect"
     STRICT = "strict"
     CLIP = "clip"
-
-
-@dataclass(frozen=True)
-class ViewUCS:
-    origin: np.ndarray
-    u: np.ndarray
-    v: np.ndarray
-    normal: np.ndarray
-
-    @classmethod
-    def global_xy(cls, z: float = 0.0) -> ViewUCS:
-        return cls(
-            origin=np.array([0.0, 0.0, float(z)], dtype=float),
-            u=np.array([1.0, 0.0, 0.0], dtype=float),
-            v=np.array([0.0, 1.0, 0.0], dtype=float),
-            normal=np.array([0.0, 0.0, 1.0], dtype=float),
-        )
-
-    @classmethod
-    def from_axes(cls, origin, u, v) -> ViewUCS:
-        o = np.asarray(origin, dtype=float)
-        u_vec = np.asarray(u, dtype=float)
-        u_vec = u_vec / np.linalg.norm(u_vec)
-        v_raw = np.asarray(v, dtype=float)
-        n_vec = np.cross(u_vec, v_raw)
-        n_vec = n_vec / np.linalg.norm(n_vec)
-        v_vec = np.cross(n_vec, u_vec)
-        return cls(origin=o, u=u_vec, v=v_vec, normal=n_vec)
-
-    @classmethod
-    def from_3_points(cls, p0, p1, p2) -> ViewUCS:
-        o = np.asarray(p0, dtype=float)
-        u = np.asarray(p1, dtype=float) - o
-        v = np.asarray(p2, dtype=float) - o
-        return cls.from_axes(o, u, v)
-
-    @classmethod
-    def from_2_points_z_up(cls, p0, p1) -> ViewUCS:
-        o = np.asarray(p0, dtype=float)
-        u = np.asarray(p1, dtype=float) - o
-        z_up = np.array([0.0, 0.0, 1.0], dtype=float)
-        return cls.from_axes(o, u, z_up)
-
-    def world_to_local(self, point) -> np.ndarray:
-        d = np.asarray(point, dtype=float) - self.origin
-        return np.array([
-            float(np.dot(d, self.u)),
-            float(np.dot(d, self.v)),
-            float(np.dot(d, self.normal)),
-        ], dtype=float)
-
-    def local_to_world(self, uvw) -> np.ndarray:
-        u_val, v_val, w_val = float(uvw[0]), float(uvw[1]), float(uvw[2])
-        return self.origin + u_val * self.u + v_val * self.v + w_val * self.normal
-
-    def matrix_4x4(self) -> np.ndarray:
-        m = np.eye(4, dtype=float)
-        m[:3, 0] = self.u
-        m[:3, 1] = self.v
-        m[:3, 2] = self.normal
-        m[:3, 3] = self.origin
-        return m
-
 
 @dataclass
 class ViewVolume:
@@ -194,13 +132,29 @@ class ViewVolume:
             return None
         return max(max(spans) * 0.5, 100.0)
 
+    def clip_planes_4d(self, ucs: ViewUCS) -> list[tuple[float, float, float, float]]:
+        planes: list[tuple[float, float, float, float]] = []
+        if self.u_min is not None:
+            planes.append((float(ucs.u[0]), float(ucs.u[1]), float(ucs.u[2]), -float(np.dot(ucs.origin, ucs.u) + self.u_min)))
+        if self.u_max is not None:
+            planes.append((-float(ucs.u[0]), -float(ucs.u[1]), -float(ucs.u[2]), float(np.dot(ucs.origin, ucs.u) + self.u_max)))
+        if self.v_min is not None:
+            planes.append((float(ucs.v[0]), float(ucs.v[1]), float(ucs.v[2]), -float(np.dot(ucs.origin, ucs.v) + self.v_min)))
+        if self.v_max is not None:
+            planes.append((-float(ucs.v[0]), -float(ucs.v[1]), -float(ucs.v[2]), float(np.dot(ucs.origin, ucs.v) + self.v_max)))
+        if self.depth_minus is not None:
+            planes.append((float(ucs.normal[0]), float(ucs.normal[1]), float(ucs.normal[2]), -float(np.dot(ucs.origin, ucs.normal) - self.depth_minus)))
+        if self.depth_plus is not None:
+            planes.append((-float(ucs.normal[0]), -float(ucs.normal[1]), -float(ucs.normal[2]), float(np.dot(ucs.origin, ucs.normal) + self.depth_plus)))
+        return planes
+
 
 class Viewport:
     def __init__(
         self,
         name: str,
-        width: int = 640,
-        height: int = 480,
+        width: int = 800,
+        height: int = 600,
         camera: Camera | None = None,
         ucs: ViewUCS | None = None,
         volume: ViewVolume | None = None,
@@ -261,6 +215,14 @@ class Viewport:
         self.volume.clear()
         self.invalidate()
 
+    def apply_story(self, story, fit_xy: bool = True, math_model=None, margin_ratio: float = 0.05) -> None:
+        self.ucs = story.to_ucs()
+        self.volume = story.to_view_volume(mode=self.volume.mode)
+        if fit_xy and math_model is not None:
+            self.fit_volume_to_model(math_model, margin_ratio=margin_ratio, include_depth=False)
+        else:
+            self.invalidate()
+
     def fit_volume_to_model(self, math_model, margin_ratio: float = 0.05, min_margin: float = 100.0, include_depth: bool = True) -> None:
         nodes = list(math_model.nodes.values()) if math_model is not None else []
         if not nodes:
@@ -290,6 +252,7 @@ class Viewport:
 
     def set_2d_mode(self, enabled: bool, refocus: bool = True) -> None:
         self.is_2d = bool(enabled)
+        self.invalidate()
         if refocus:
             self.focus_on_volume()
 
@@ -316,6 +279,11 @@ class Viewport:
                 n=self.ucs.normal,
                 fit_radius=fit_radius,
             )
+
+    def clip_planes_4d(self) -> list[tuple[float, float, float, float]]:
+        if self.volume.is_unbounded or self.volume.mode != VolumeClipMode.CLIP:
+            return []
+        return self.volume.clip_planes_4d(self.ucs)
 
     def invalidate(self) -> None:
         self._dirty = True
@@ -353,6 +321,9 @@ class Viewport:
             self.visible_ids = flt_ids
 
         self._dirty = False
+        print(f"[diag] vp={self.name} is_2d={self.is_2d} "
+              f"vol={not self.volume.is_unbounded} "
+              f"ids={'None' if self.visible_ids is None else len(self.visible_ids)}")
         return self.visible_ids
 
     def _compute_volume_ids(self, math_model) -> set[int]:
@@ -401,6 +372,35 @@ class Viewport:
             if ok:
                 ids.add(ar.unique_id)
 
+        for poly in getattr(math_model, "polygons", {}).values():
+            raw_pts = getattr(poly, "points", ())
+            if not raw_pts:
+                continue
+            pts = [self.ucs.world_to_local(p) for p in raw_pts]
+            checks = [self.volume.contains_local_point(p) for p in pts]
+            ok = all(checks) if strict else any(checks)
+            if ok:
+                ids.add(poly.unique_id)
+
+        for ln in getattr(math_model, "lines", {}).values():
+            p1_raw = getattr(ln, "p1", None)
+            p2_raw = getattr(ln, "p2", None)
+            if p1_raw is None or p2_raw is None:
+                continue
+            p0 = self.ucs.world_to_local(p1_raw)
+            p1 = self.ucs.world_to_local(p2_raw)
+            ok = (
+                (self.volume.contains_local_point(p0) and self.volume.contains_local_point(p1))
+                if strict
+                else self.volume.intersects_local_segment(p0, p1)
+            )
+            if ok:
+                ids.add(ln.unique_id)
+            else:
+                print(f"[diag] line {ln.unique_id} elendi: "
+                      f"p0={p0} p1={p1} mode={self.volume.mode} "
+                      f"bounds={self.volume.bounds_min_max()}")
+
         return ids
 
     def resize(self, w: int, h: int) -> None:
@@ -419,9 +419,8 @@ class Viewport:
 
     def texture_id(self) -> int:
         return self.fbo.texture_id()
-    
+
     def pick_at_neighborhood(self, pick_pass, x_px: int, y_px: int, radius: int = 3):
-        """Merkez piksel etrafındaki en yakın elementi döndür."""
         if pick_pass is None or self.fbo.id_tex is None:
             return None
         xa = max(0, int(x_px) - radius)
@@ -433,15 +432,12 @@ class Viewport:
         )
         if not ids:
             return None
-        # Merkeze en yakın ID — basit yaklaşım: ilk bulunan
-        # (daha iyi: her ID'nin piksel mesafesi hesaplanabilir, ama pick_rect
-        #  unique ID'ler döndürüyor, konum bilgisi yok)
         for pid in ids:
             el = pick_pass.get_element(pid)
             if el is not None:
                 return el
         return None
-    
+
     def pick_at(self, pick_pass, x_px: int, y_px: int):
         if pick_pass is None or self.fbo.id_tex is None:
             return None

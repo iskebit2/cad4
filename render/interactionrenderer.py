@@ -7,7 +7,6 @@ from pyglm import glm
 
 from domain.element import Area, Frame, Node
 from domain.polygon import Polygon
-from plane.plane import Plane
 from render.snapsquare import SnapSquareRenderer
 
 
@@ -33,10 +32,17 @@ class InteractionRenderer:
 
         self._dyn_vao = None
         self._dyn_vbo = None
-        self.preview_plane = None
+
+    @staticmethod
+    def _get_draw_service(engine):
+        app = getattr(engine, "app", None)
+        svc = getattr(app, "draw_service", None) if app is not None else None
+        if svc is not None:
+            return svc
+        return getattr(engine, "draw_mgr", None)
 
     def render(self, engine, w, h, camera=None, viewport_name=None,
-               mouse_pos=None, plane=None, visible_ids=None):
+               mouse_pos=None, ucs=None, visible_ids=None):
         if not engine:
             return
         show = getattr(engine, "show", None) or {}
@@ -50,40 +56,120 @@ class InteractionRenderer:
                 engine.input.state.mouse_pos.y,
             )
 
+        draw_svc = self._get_draw_service(engine)
+
         if show.get("snap", False) and engine.snap and getattr(engine, "hover_visual_enabled", True):
-            self._draw_snap(engine, w, h, camera, mouse_pos, visible_ids=visible_ids)
+            self._draw_snap(engine, draw_svc, w, h, camera, mouse_pos, visible_ids=visible_ids)
 
-        if show.get("tool_preview", False) and engine.draw_mgr and engine.draw_mgr.is_active:
+        if show.get("tool_preview", False):
             mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
-            engine.draw_mgr.render_preview(mvp, engine.preview_s)
+            if draw_svc is not None and draw_svc.is_active:
+                self._draw_draw_service_preview(draw_svc, mvp, engine.preview_s)
+            vp_tool = getattr(engine, "viewport_create_tool", None)
+            if vp_tool is not None and vp_tool.is_active:
+                vp_tool.render_preview(mvp, engine.preview_s)
 
-        tool = getattr(engine, "plane_draw_mgr", None)
-        if show.get("tool_preview", False) and tool is not None and tool.is_active:
-            mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
-            tool.render(mvp)
+    def _draw_draw_service_preview(self, draw_svc, mvp, shader) -> None:
+        if shader is None or not draw_svc.points:
+            return
+        self._ensure_dynamic_buffers()
 
-        if show.get("plane_preview", False) and self.preview_plane is not None and camera is not None:
-            mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
-            self._draw_plane_preview(self.preview_plane, mvp)
+        glDisable(GL_DEPTH_TEST)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-        pfe = getattr(engine, "_plane_from_element", None)
-        if show.get("plane_preview", False) and pfe is not None and pfe.active and pfe.hover_element is not None:
-            el = pfe.hover_element
-            self._draw_element_outline(el, camera, color=(0.3, 0.9, 0.3, 1.0))
-            cand_plane = Plane.from_element(el, frame_local_12=pfe.frame_axis_12)
-            mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
-            self._draw_plane_preview(cand_plane, mvp)
+        shader.use()
+        mvp_loc = shader.get_loc("mvp")
+        if mvp_loc != -1:
+            glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, glm.value_ptr(mvp))
+        color_loc = shader.get_loc("uColor")
+        if color_loc == -1:
+            glEnable(GL_DEPTH_TEST)
+            return
 
-    def _draw_snap(self, engine, w, h, camera, mouse_pos, visible_ids=None):
+        marker_sz = draw_svc.marker_world_size()
+        endpoint = draw_svc.preview_endpoint()
+
+        if draw_svc.mode == "line":
+            last = draw_svc.points[-1]
+            if endpoint is not None:
+                verts = np.array(
+                    [last.x, last.y, last.z, endpoint.x, endpoint.y, endpoint.z],
+                    np.float32,
+                )
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, verts, GL_LINES, 2, (1.0, 1.0, 0.0, 0.9), color_loc
+                )
+            p0 = draw_svc.points[0]
+            ch = np.array(draw_svc.crosshair_verts((p0.x, p0.y, p0.z), marker_sz), np.float32)
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo, ch, GL_LINES, 4, (0.5, 1.0, 0.5, 1.0), color_loc
+            )
+        else:
+            n = len(draw_svc.points)
+            if n >= 3:
+                pts_v = np.array([(p.x, p.y, p.z) for p in draw_svc.points], np.float32).reshape(-1)
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, pts_v, GL_TRIANGLE_FAN, n, (0.8, 0.3, 0.8, 0.35), color_loc
+                )
+            if n >= 2:
+                pts_v = np.array([(p.x, p.y, p.z) for p in draw_svc.points], np.float32).reshape(-1)
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, pts_v, GL_LINE_STRIP, n, (1.0, 1.0, 0.0, 1.0), color_loc
+                )
+            if endpoint is not None and n >= 1:
+                last = draw_svc.points[-1]
+                verts = np.array(
+                    [last.x, last.y, last.z, endpoint.x, endpoint.y, endpoint.z],
+                    np.float32,
+                )
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, verts, GL_LINES, 2, (1.0, 1.0, 1.0, 0.85), color_loc
+                )
+            if n >= 3:
+                first = draw_svc.points[0]
+                last = draw_svc.points[-1]
+                verts = np.array(
+                    [last.x, last.y, last.z, first.x, first.y, first.z],
+                    np.float32,
+                )
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, verts, GL_LINES, 2, (0.5, 1.0, 0.5, 0.7), color_loc
+                )
+            if draw_svc.mode == "rectangle" and n == 1 and endpoint is not None:
+                c0, c1, c2, c3 = draw_svc.ucs_rectangle_corners(draw_svc.points[0], endpoint)
+                fill = np.array([*c0, *c1, *c2, *c0, *c2, *c3], np.float32)
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, fill, GL_TRIANGLES, 6, (0.8, 0.5, 0.9, 0.25), color_loc
+                )
+                edges = np.array([*c0, *c1, *c1, *c2, *c2, *c3, *c3, *c0], np.float32)
+                self._upload_and_draw(
+                    self._dyn_vao, self._dyn_vbo, edges, GL_LINES, 8, (1.0, 0.9, 0.4, 0.9), color_loc
+                )
+
+        if draw_svc.hover_is_snap and draw_svc.hover_node is not None:
+            hn = draw_svc.hover_node
+            ch_snap = np.array(
+                draw_svc.crosshair_verts((hn.x, hn.y, hn.z), marker_sz * 1.4),
+                np.float32,
+            )
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo, ch_snap, GL_LINES, 4, (0.2, 1.0, 0.2, 1.0), color_loc
+            )
+
+        glBindVertexArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glEnable(GL_DEPTH_TEST)
+
+    def _draw_snap(self, engine, draw_svc, w, h, camera, mouse_pos, visible_ids=None):
         if not getattr(engine, "hover_visual_enabled", True):
             return
-        if self._draw_tool_snap(engine, w, h, camera):
+        if self._draw_tool_snap(engine, draw_svc, w, h, camera):
             return
         self._draw_hover_snap(engine, w, h, camera, mouse_pos, visible_ids=visible_ids)
 
-    def _draw_tool_snap(self, engine, w, h, camera) -> bool:
-        for tool in (getattr(engine, "plane_draw_mgr", None),
-                     getattr(engine, "draw_mgr", None)):
+    def _draw_tool_snap(self, engine, draw_svc, w, h, camera) -> bool:
+        for tool in (getattr(engine, "viewport_create_tool", None), draw_svc):
             if tool is None or not tool.is_active or tool.hover_node is None:
                 continue
             node = tool.hover_node
@@ -239,72 +325,6 @@ class InteractionRenderer:
         if self._dyn_vao is None:
             self._dyn_vao = glGenVertexArrays(1)
             self._dyn_vbo = glGenBuffers(1)
-
-    def _draw_plane_preview(self, plane, mvp):
-        if self.overlay_shader is None:
-            return
-        self._ensure_dynamic_buffers()
-        self.overlay_shader.use()
-        if self._overlay_mvp_loc != -1:
-            glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(mvp))
-        if self._overlay_color_loc == -1:
-            return
-
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glEnable(GL_DEPTH_TEST)
-        glDepthMask(GL_FALSE)
-
-        corners = plane.corners_3d()
-        if len(corners) < 4:
-            center = plane.origin
-            normal_tip = center + plane.normal * 500.0
-            arrow = np.array([*center, *normal_tip], dtype=np.float32)
-            glLineWidth(3.0)
-            self._upload_and_draw(
-                self._dyn_vao, self._dyn_vbo, arrow,
-                GL_LINES, 2, (1.0, 0.6, 0.2, 1.0), self._overlay_color_loc,
-            )
-            glLineWidth(1.0)
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
-            glDepthMask(GL_TRUE)
-            return
-
-        c0, c1, c2, c3 = corners[0], corners[1], corners[2], corners[3]
-        tris = np.array([*c0, *c1, *c2, *c0, *c2, *c3], dtype=np.float32)
-        self._upload_and_draw(
-            self._dyn_vao, self._dyn_vbo, tris,
-            GL_TRIANGLES, 6, (0.4, 0.7, 1.0, 0.18), self._overlay_color_loc,
-        )
-
-        edges = np.array([*c0, *c1, *c1, *c2, *c2, *c3, *c3, *c0], dtype=np.float32)
-        glLineWidth(2.0)
-        self._upload_and_draw(
-            self._dyn_vao, self._dyn_vbo, edges,
-            GL_LINES, 8, (0.5, 0.85, 1.0, 1.0), self._overlay_color_loc,
-        )
-
-        center = plane.origin
-        normal_tip = center + plane.normal * max(plane.depth_plus, 500.0)
-        arrow = np.array([*center, *normal_tip], dtype=np.float32)
-        self._upload_and_draw(
-            self._dyn_vao, self._dyn_vbo, arrow,
-            GL_LINES, 2, (1.0, 0.6, 0.2, 1.0), self._overlay_color_loc,
-        )
-        glLineWidth(1.0)
-
-        depth_minus = center - plane.normal * plane.depth_minus
-        depth_plus = center + plane.normal * plane.depth_plus
-        depth_line = np.array([*depth_minus, *depth_plus], dtype=np.float32)
-        self._upload_and_draw(
-            self._dyn_vao, self._dyn_vbo, depth_line,
-            GL_LINES, 2, (0.9, 0.4, 0.9, 0.7), self._overlay_color_loc,
-        )
-
-        glBindVertexArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
-        glDepthMask(GL_TRUE)
 
     def _upload_and_draw(self, vao, vbo, verts, mode, count, color, loc_color):
         glBindVertexArray(vao)
