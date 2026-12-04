@@ -8,7 +8,7 @@ from core.units import Dimension
 
 
 @dataclass
-class Vertex:
+class Point:
     __unit_schema__ = {
         "x": Dimension.LENGTH,
         "y": Dimension.LENGTH,
@@ -26,11 +26,11 @@ class Vertex:
     def coords(self) -> tuple[float, float, float]:
         return (self.x, self.y, self.z)
 
-    def distance_to(self, other: "Vertex") -> float:
+    def distance_to(self, other: "Point") -> float:
         return math.dist(self.coords, other.coords)
 
-    def copy(self) -> "Vertex":
-        return Vertex(
+    def copy(self) -> "Point":
+        return Point(
             x=self.x, y=self.y, z=self.z,
             label=self.label, source_node_id=self.source_node_id,
         )

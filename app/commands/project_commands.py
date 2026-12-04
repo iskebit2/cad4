@@ -87,7 +87,7 @@ def _resolve_unit_system(raw: Any) -> UnitSystem | None:
 )
 def _new_project(app, cmd: NewProject) -> CommandResult:
     app.project_service.replace(Project(), path=None, model_text="MODEL: YENİ SAHNE")
-    return CommandResult(handled=True, project_dirty=True, message="Yeni proje oluşturuldu.")
+    return CommandResult(handled=True, project_dirty=False, message="Yeni proje oluşturuldu.")
 
 
 @command(
@@ -109,8 +109,11 @@ def _open_project(app, cmd: OpenProject) -> CommandResult:
             ui.open_open_dialog(lambda p: app.put_command(OpenProject(p)))
             return CommandResult(handled=True)
         return CommandResult(handled=False, message="Dosya yolu belirtilmedi.", level="warn")
-    app.project_service.load(cmd.path)
-    return CommandResult(handled=True, project_dirty=True, message=f"Proje açıldı: {cmd.path}")
+    try:
+        app.project_service.load(cmd.path)
+    except (OSError, ValueError, KeyError) as exc:
+        return CommandResult(handled=False, message=f"Proje açılamadı: {exc}", level="error")
+    return CommandResult(handled=True, project_dirty=False, message=f"Proje açıldı: {cmd.path}")
 
 
 @command(
@@ -128,10 +131,10 @@ def _open_project(app, cmd: OpenProject) -> CommandResult:
 def _save_project(app, cmd: SaveProject) -> CommandResult:
     svc = app.project_service
     if cmd.path:
-        svc.save(cmd.path)
-        return CommandResult(handled=True, project_dirty=True, message=f"Kaydedildi: {cmd.path}")
+        saved = svc.save(cmd.path)
+        return CommandResult(handled=True, project_dirty=False, message=f"Kaydedildi: {saved}")
     if svc.save_current():
-        return CommandResult(handled=True, project_dirty=True, message="Proje kaydedildi.")
+        return CommandResult(handled=True, project_dirty=False, message="Proje kaydedildi.")
     ui = getattr(app, "ui", None)
     if ui is not None and hasattr(ui, "open_save_dialog"):
         ui.open_save_dialog(lambda p: app.put_command(SaveProjectAs(p)))
@@ -158,8 +161,8 @@ def _save_project_as(app, cmd: SaveProjectAs) -> CommandResult:
             ui.open_save_dialog(lambda p: app.put_command(SaveProjectAs(p)))
             return CommandResult(handled=True)
         return CommandResult(handled=False, message="Kayıt yolu yok.", level="warn")
-    app.project_service.save(cmd.path)
-    return CommandResult(handled=True, project_dirty=True, message=f"Farklı kaydedildi: {cmd.path}")
+    saved = app.project_service.save(cmd.path)
+    return CommandResult(handled=True, project_dirty=False, message=f"Farklı kaydedildi: {saved}")
 
 
 @command(
@@ -176,7 +179,7 @@ def _save_project_as(app, cmd: SaveProjectAs) -> CommandResult:
 )
 def _close_project(app, cmd: CloseProject) -> CommandResult:
     app.project_service.replace(Project(), path=None, model_text="MODEL: BOŞ SAHNE")
-    return CommandResult(handled=True, project_dirty=True, message="Proje kapatıldı.")
+    return CommandResult(handled=True, project_dirty=False, message="Proje kapatıldı.")
 
 
 @command(
@@ -192,12 +195,20 @@ def _close_project(app, cmd: CloseProject) -> CommandResult:
     ),
 )
 def _quit_app(app, cmd: QuitApp) -> CommandResult:
-    app.request_quit()
+    if hasattr(app, "request_quit") and callable(app.request_quit):
+        app.request_quit()
+    else:
+        app.running = False
+        on_quit = getattr(app, "on_quit", None)
+        if callable(on_quit):
+            on_quit()
     return CommandResult(handled=True)
 
 
 @command(ReplaceProject)
 def _replace_project(app, cmd: ReplaceProject) -> CommandResult:
+    if cmd.project is None:
+        return CommandResult(handled=False, message="Proje nesnesi yok.", level="warn")
     if cmd.label:
         app.project_service.replace(cmd.project, path=cmd.path or None, model_text=cmd.label)
     else:
@@ -219,8 +230,12 @@ def _set_unit_system(app, cmd: SetUnitSystem) -> CommandResult:
     resolved = _resolve_unit_system(cmd.unit_system)
     if resolved is None:
         return CommandResult(handled=False, message=f"Geçersiz birim: {cmd.unit_system}", level="warn")
-    app.project_service.set_unit_system(resolved, reason=cmd.reason)
-    return CommandResult(handled=True, project_dirty=True, message=f"Birim: {resolved.value}")
+    changed = app.project_service.set_unit_system(resolved, reason=cmd.reason)
+    return CommandResult(
+        handled=True,
+        project_dirty=changed,
+        message=f"Birim: {resolved.value}" if changed else f"Birim zaten {resolved.value}",
+    )
 
 
 @factory("set_unit")

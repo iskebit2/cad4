@@ -52,7 +52,7 @@ def frame_to_link(
 
 
 def convert_frames_to_links(
-    scene,
+    math_model,
     project,
     frames: list[Frame],
     link_prop_name: str = DEFAULT_LINK_PROP_NAME,
@@ -80,12 +80,12 @@ def convert_frames_to_links(
             continue
 
         # Önce Link'i ekle
-        scene.add_link(link)
+        math_model.add_link(link)
         report["new_links"].append(link)
 
         # Sonra Frame'i sil / gizle
         if delete_original:
-            ok = scene.remove_element(frame)
+            ok = math_model.remove_element(frame)
             if not ok:
                 logger.info(f"[Frame→Link] Frame '{frame.label}' silinemedi")
         else:
@@ -94,7 +94,7 @@ def convert_frames_to_links(
 
         report["converted"] += 1
 
-    scene.mark_dirty()
+    math_model.mark_dirty()
     logger.info(
         f"[Frame→Link] converted={report['converted']}, "
         f"failed={report['failed']}"

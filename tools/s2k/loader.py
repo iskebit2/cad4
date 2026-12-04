@@ -12,7 +12,6 @@ import pandas as pd
 from core.units import UnitSystem
 from domain.project import Project
 from geometry.project_builder import ProjectBuilder
-from logging_config import CadLogger
 from tools.s2k.context import LoadContext
 from tools.s2k.handlers import build_router, build_sorted_router
 from tools.s2k.s2k_scene_builder import (
@@ -24,6 +23,7 @@ from tools.s2k.s2k_scene_builder import (
     create_nodes,
 )
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 @dataclass
@@ -163,7 +163,15 @@ class S2KParser:
     def get_all_tables(self) -> dict[str, pd.DataFrame]:
         return self.tables
 
+import inspect
 
+def get_callers():
+    stack = inspect.stack()
+
+    return [
+        f"{frame.function} ({frame.filename}:{frame.lineno})"
+        for frame in stack[1:]
+    ]
 # ============================================================================
 # LOADER
 # ============================================================================
@@ -189,6 +197,8 @@ class S2KLoader:
         return project
 
     def load_with_metadata(self, project=None, *, ctx=None) -> tuple[Project, S2KMetadata]:
+        for caller in get_callers():
+            print(caller)
         if project is None:
             project = Project()
         if ctx is None:
@@ -218,6 +228,7 @@ class S2KLoader:
         self._build_scene_into_builder(ctx, builder)
 
         # finalize_and_convert / _migrate_materials ÇAĞRILMAZ
+        logger.info("[Loader] finalize_and_convert")
         builder.finalize_and_convert(UnitSystem.N_MM)
 
         logger.info("[Loader] Bitti — unit_system = %s", project.unit_system.value)
@@ -422,12 +433,18 @@ class S2KLoader:
             builder.set_joint_constraints(ctx.joint_constraints)
 
     def _build_scene_into_builder(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
+        logger.info("[Loader] create_nodes")
         node_map = create_nodes(builder, ctx)
+        logger.info("[Loader] create_frames")
         frame_map, n_frames = create_frames(builder, ctx, node_map)
+        logger.info("[Loader] create_areas")
         area_map, n_areas = create_areas(builder, ctx, node_map)
+        logger.info("[Loader] create_links")
         n_links = create_links(builder, ctx, node_map)
 
+        logger.info("[Loader] assign_loads")
         assign_loads(ctx, node_map, frame_map, area_map)
+        logger.info("[Loader] assign_joint_loads")
         assign_joint_loads(ctx, node_map)
 
         logger.info(

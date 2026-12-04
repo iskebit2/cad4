@@ -289,9 +289,7 @@ class ViewService:
         if mm is None:
             return None
         if kind == "poly":
-            return project.polygons.get(int(element_id)) or (
-                mm.polygons.get(int(element_id)) if hasattr(mm, "polygons") else None
-            )
+            return mm.polygons.get(int(element_id)) if hasattr(mm, "polygons") else None
         if kind == "area":
             return mm.areas.get(int(element_id)) if hasattr(mm, "areas") else None
         if kind == "frame":

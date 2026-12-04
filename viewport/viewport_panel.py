@@ -103,13 +103,16 @@ class ViewportPanel:
             imgui.WindowFlags_.no_scrollbar
             | imgui.WindowFlags_.no_scroll_with_mouse
         )
+        # Sadece bu viewport penceresinin iç boşluğunu sıfırla (begin öncesi push, hemen sonrası pop)
+        imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0.0, 0.0))
         expanded, p_open = imgui.begin(
             f"{self.title}###vp_{self.viewport_name}", True, flags
         )
+        imgui.pop_style_var(1)
+
         try:
-            # begin'den SONRA oku (asıl hata buydu)
-            avail_w = imgui.get_content_region_avail().x
-            content_h = imgui.get_content_region_avail().y
+            avail = imgui.get_content_region_avail()
+            avail_w, content_h = avail.x, avail.y
 
             if imgui.is_window_hovered() or imgui.is_window_focused():
                 self._make_active()
@@ -120,7 +123,8 @@ class ViewportPanel:
                 self._is_hovered = False
                 return
 
-            self._push_style()
+            # Lokal stil yalnızca toolbar child penceresine uygulanır
+            self._push_toolbar_style()
             try:
                 if imgui.begin_child(
                     f"##vp_toolbar_{self.viewport_name}",
@@ -130,9 +134,15 @@ class ViewportPanel:
                 ):
                     self._draw_toolbar()
                 imgui.end_child()
+            finally:
+                self._pop_toolbar_style()
 
-                imgui.same_line(spacing=0)
-                content_w = max(self._MIN_W, int(avail_w - self._TOOLBAR_W))
+            imgui.same_line(spacing=0.0)
+            content_w = max(self._MIN_W, int(avail_w - self._TOOLBAR_W))
+
+            # Render görüntüsü child penceresi kendi izole stiliyle çizilir
+            imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0.0, 0.0))
+            try:
                 if imgui.begin_child(
                     f"##vp_content_{self.viewport_name}",
                     imgui.ImVec2(content_w, content_h),
@@ -141,9 +151,23 @@ class ViewportPanel:
                     self._draw_image(vp)
                 imgui.end_child()
             finally:
-                self._pop_style()
+                imgui.pop_style_var(1)
         finally:
             imgui.end()
+
+    # ------------------------------------------------------------------
+    def _push_toolbar_style(self) -> None:
+        imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0.0, 0.0))
+        imgui.push_style_var(imgui.StyleVar_.frame_padding, _vec2(0.0, 0.0))
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, _vec2(0.0, self._SPACING))
+        imgui.push_style_var(imgui.StyleVar_.child_border_size, 0.0)
+        # Tema'daki window_bg rengini okuyarak senkron kal
+        win_bg = imgui.get_style_color_vec4(imgui.Col_.window_bg)
+        imgui.push_style_color(imgui.Col_.child_bg, win_bg)
+
+    def _pop_toolbar_style(self) -> None:
+        imgui.pop_style_color(1)
+        imgui.pop_style_var(4)
 
     # ------------------------------------------------------------------
     def _push_style(self) -> None:
@@ -167,12 +191,12 @@ class ViewportPanel:
                 is_active = False
 
             if is_active:
-                imgui.push_style_color(imgui.Col_.button, _v4(0.22, 0.42, 0.72, 1.0))
-                imgui.push_style_color(imgui.Col_.button_hovered, _v4(0.28, 0.50, 0.82, 1.0))
-                imgui.push_style_color(imgui.Col_.button_active, _v4(0.32, 0.56, 0.90, 1.0))
+                imgui.push_style_color(imgui.Col_.button, imgui.get_style_color_vec4(imgui.Col_.button_active))
+                imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_style_color_vec4(imgui.Col_.button_hovered))
+                imgui.push_style_color(imgui.Col_.button_active, imgui.get_style_color_vec4(imgui.Col_.button_active))
                 pushed = 3
             else:
-                imgui.push_style_color(imgui.Col_.button, _rgb(0x20242B, 1.0))
+                imgui.push_style_color(imgui.Col_.button, imgui.get_style_color_vec4(imgui.Col_.window_bg))
                 pushed = 1
 
             clicked = imgui.button(

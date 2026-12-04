@@ -15,8 +15,10 @@ logger = CadLogger.get(__name__)
 @dataclass(slots=True)
 class ProcessedGeometry:
     grid_axes: list
+    points: list
     lines: list
     polygons: list
+    solids: list
     frames: list
     nodes: list
     areas: list
@@ -24,19 +26,22 @@ class ProcessedGeometry:
 
 
 class GeometryProcessor:
-    """Prepare renderer-compatible geometry without depending on rendering code."""
-
     @classmethod
     def process(cls, scene, plane=None, math_model=None) -> ProcessedGeometry:
         grid_axes = cls.process_grid_axes(scene.grid, plane)
-        lines = cls.process_lines(
-            list(math_model.lines.values()) if math_model is not None else [],
-            plane,
-        )
-        polygons = cls.process_polygons(
-            list(math_model.polygons.values()) if math_model is not None else [],
-            plane,
-        )
+
+        # All drawable elements are owned by MathModel.
+        raw_points = list(getattr(math_model, "points", {}).values())
+        raw_lines = list(getattr(math_model, "lines", {}).values())
+        raw_polygons = list(getattr(math_model, "polygons", {}).values())
+        raw_solids = list(getattr(math_model, "solids", {}).values())
+
+        points = cls.process_nodes(raw_points, plane)
+        lines = cls.process_lines(raw_lines, plane)
+        polygons = cls.process_polygons(raw_polygons, plane)
+        solids = raw_solids  # İstenirse plane filtresi eklenir
+
+        # Structural elements are stored in the same model.
         frames, nodes, areas, links = [], [], [], []
         if math_model is not None:
             frames = cls.process_lines(list(math_model.frames.values()), plane)
@@ -44,10 +49,16 @@ class GeometryProcessor:
             areas = cls.process_polygons(list(math_model.areas.values()), plane)
             links = cls.process_lines(list(math_model.links.values()), plane)
 
-        
         return ProcessedGeometry(
-            grid_axes=grid_axes, lines=lines, polygons=polygons,
-            frames=frames, nodes=nodes, areas=areas, links=links,
+            grid_axes=grid_axes,
+            points=points,
+            lines=lines,
+            polygons=polygons,
+            solids=solids,
+            frames=frames,
+            nodes=nodes,
+            areas=areas,
+            links=links,
         )
 
     @classmethod
@@ -144,7 +155,9 @@ class GeometryProcessor:
         is_clip = cls._mode(plane) == SectionFilterMode.CLIP
         
         first = lines[0]
-        if hasattr(first, "v1") and hasattr(first, "v2"):
+        if hasattr(first, "p1") and hasattr(first, "p2"):
+            endpoint_names = ("p1", "p2")
+        elif hasattr(first, "v1") and hasattr(first, "v2"):
             endpoint_names = ("v1", "v2")
         elif hasattr(first, "node_i") and hasattr(first, "node_j"):
             endpoint_names = ("node_i", "node_j")

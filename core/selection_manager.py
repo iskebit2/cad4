@@ -3,6 +3,8 @@ from dataclasses import field
 
 from app.commands import CommandManager
 from core.selection_policy import SelectionMode
+from logging_config import CadLogger
+logger = CadLogger.get(__name__)
 
 
 class SelectionManager:
@@ -151,6 +153,7 @@ class SelectionManager:
         self.select_multiple(elements, mode=SelectionMode.REPLACE)
 
     def clear(self):
+        logger.debug("[Selection] clear")
         for e in self.get_selected():
             e.is_selected = False
         self.selected.clear()

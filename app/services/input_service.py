@@ -15,12 +15,6 @@ logger = CadLogger.get(__name__)
 
 
 class InputService:
-    """ImGui girdisini engine input sistemine köprüler.
-
-    UIHost yalnızca `forward_viewport_pointer(panels, last_active_name)` çağırır;
-    dispatch mantığı burada. Dönen değer güncel aktif viewport adıdır.
-    """
-
     def __init__(self, app: "CadApp") -> None:
         self.app = app
 

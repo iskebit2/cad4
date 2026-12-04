@@ -5,7 +5,7 @@ from imgui_bundle import imgui
 
 from app.settings.categories import Category
 from domain.element import Frame, Link
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame
 from ui.base.inspector_panel import InspectorPanel
 from ui.inspector.polygon.assign_load_tab import AssignLoadTab

@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING, Any
 from imgui_bundle import imgui
 import app.commands as cmd
 from domain.element import Area, Frame, Link, Node
-from domain.line import Line
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp

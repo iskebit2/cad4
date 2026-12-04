@@ -137,22 +137,22 @@ class LoadRenderer:
         self._pattern_color_cache[name] = color
         return color
 
-    def update(self, scene, camera_scale: float = 1.0, scene_size: float = 1.0):
+    def update(self, math_model, camera_scale: float = 1.0, scene_size: float = 1.0):
         if not self._initialized:
             self.init_gl()
 
-        if not self.enabled or not scene:
+        if not self.enabled or not math_model:
             self.line_count = 0
             self.tri_count = 0
             return
 
-        self.available_patterns = self._scan_patterns(scene)
+        self.available_patterns = self._scan_patterns(math_model)
 
         lines: list[float] = []
         tris: list[float] = []
 
-        if self.show_frame_loads and hasattr(scene, "frames"):
-            for frame in scene.frames.values():
+        if self.show_frame_loads and hasattr(math_model, "frames"):
+            for frame in math_model.frames.values():
                 if not getattr(frame, "is_visible", True):
                     continue
                 load_sets = getattr(frame, "dist_load_sets", None)
@@ -165,9 +165,9 @@ class LoadRenderer:
                         continue
                     self._emit_load_set(frame, ls, lines, tris, camera_scale)
 
-        if self.show_point_loads and hasattr(scene, "nodes"):
+        if self.show_point_loads and hasattr(math_model, "nodes"):
             point_load_max = 1.0
-            for node in scene.nodes.values():
+            for node in math_model.nodes.values():
                 if not getattr(node, "is_visible", True):
                     continue
                 for pl in getattr(node, "loads", None) or []:
@@ -180,7 +180,7 @@ class LoadRenderer:
             target_arrow_len = max(scene_size, 1.0) * 0.05
             self._point_force_scale = target_arrow_len / point_load_max
 
-            for node in scene.nodes.values():
+            for node in math_model.nodes.values():
                 if not getattr(node, "is_visible", True):
                     continue
                 for pl in getattr(node, "loads", None) or []:
@@ -189,12 +189,12 @@ class LoadRenderer:
                         continue
                     self._emit_point_load(node, pl, lines, tris)
 
-        if self.show_area_loads and hasattr(scene, "polygons") and hasattr(scene, "polygon_analysis"):
+        if self.show_area_loads and hasattr(math_model, "polygons") and hasattr(math_model, "polygon_analysis"):
             arrow_len = max(scene_size, 1.0) * 0.04 * self.profile_scale
-            for polygon in scene.polygons.values():
+            for polygon in math_model.polygons.values():
                 if not getattr(polygon, "is_visible", True):
                     continue
-                analysis = scene.polygon_analysis.get(polygon.unique_id)
+                analysis = math_model.polygon_analysis.get(polygon.unique_id)
                 if analysis and analysis.assigned_loads:
                     for load in analysis.assigned_loads:
                         if self.active_pattern and load.pattern_name != self.active_pattern:
@@ -203,12 +203,12 @@ class LoadRenderer:
                 if self.show_wind_zones:
                     self._emit_wind_zones(polygon, lines, tris, arrow_len)
 
-        if self.show_area_loads and hasattr(scene, "areas") and hasattr(scene, "polygon_analysis"):
+        if self.show_area_loads and hasattr(math_model, "areas") and hasattr(math_model, "polygon_analysis"):
             arrow_len = max(scene_size, 1.0) * 0.04 * self.profile_scale
-            for area in scene.areas.values():
+            for area in math_model.areas.values():
                 if not getattr(area, "is_visible", True):
                     continue
-                analysis = scene.polygon_analysis.get(area.unique_id)
+                analysis = math_model.polygon_analysis.get(area.unique_id)
                 if analysis and analysis.assigned_loads:
                     for load in analysis.assigned_loads:
                         if self.active_pattern and load.pattern_name != self.active_pattern:
@@ -233,10 +233,10 @@ class LoadRenderer:
 
         glBindBuffer(GL_ARRAY_BUFFER, 0)
 
-    def _scan_patterns(self, scene) -> list[str]:
+    def _scan_patterns(self, math_model) -> list[str]:
         pats = set()
-        if hasattr(scene, "frames"):
-            for frame in scene.frames.values():
+        if hasattr(math_model, "frames"):
+            for frame in math_model.frames.values():
                 load_sets = getattr(frame, "dist_load_sets", None)
                 if load_sets:
                     for k in load_sets.keys():
@@ -248,25 +248,25 @@ class LoadRenderer:
                     if p:
                         pats.add(p)
 
-        if hasattr(scene, "nodes"):
-            for node in scene.nodes.values():
+        if hasattr(math_model, "nodes"):
+            for node in math_model.nodes.values():
                 for pl in getattr(node, "loads", None) or []:
                     p = getattr(pl, "pattern_name", None)
                     if p:
                         pats.add(p)
 
-        if hasattr(scene, "polygons") and hasattr(scene, "polygon_analysis"):
-            for polygon in scene.polygons.values():
-                analysis = scene.polygon_analysis.get(polygon.unique_id)
+        if hasattr(math_model, "polygons") and hasattr(math_model, "polygon_analysis"):
+            for polygon in math_model.polygons.values():
+                analysis = math_model.polygon_analysis.get(polygon.unique_id)
                 if analysis and analysis.assigned_loads:
                     for load in analysis.assigned_loads:
                         p = getattr(load, "pattern_name", None)
                         if p:
                             pats.add(p)
 
-        if hasattr(scene, "areas") and hasattr(scene, "polygon_analysis"):
-            for area in scene.areas.values():
-                analysis = scene.polygon_analysis.get(area.unique_id)
+        if hasattr(math_model, "areas") and hasattr(math_model, "polygon_analysis"):
+            for area in math_model.areas.values():
+                analysis = math_model.polygon_analysis.get(area.unique_id)
                 if analysis and analysis.assigned_loads:
                     for load in analysis.assigned_loads:
                         p = getattr(load, "pattern_name", None)

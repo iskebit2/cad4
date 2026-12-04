@@ -4,7 +4,7 @@ from __future__ import annotations
 from imgui_bundle import imgui
 
 from app.settings.categories import Category
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame
 from ui.base.inspector_panel import InspectorPanel
 from ui.inspector.polygon.assign_load_tab import AssignLoadTab
@@ -38,7 +38,7 @@ class _PolygonTabPanelBase(InspectorPanel):
     def _polygon(self) -> Polygon | None:
         if not self.project or not self._polygon_id:
             return None
-        return self.project.polygons.get(self._polygon_id)
+        return self.project.math_model.polygons.get(self._polygon_id)
 
     def _service(self) -> AreaToFrame | None:
         if self.project is None:

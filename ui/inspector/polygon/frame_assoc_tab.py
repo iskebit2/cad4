@@ -4,7 +4,7 @@ from __future__ import annotations
 from imgui_bundle import imgui
 import app.commands as cmd
 from app.commands import polygon as PLC
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame, AssocDraft, AssocPreview
 from ui.base.inspector_panel import InspectorContext
 from assets.themes import ICONS

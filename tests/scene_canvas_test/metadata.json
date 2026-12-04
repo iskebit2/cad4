@@ -1,0 +1,6 @@
+{
+  "name": "StructCAD Inspector",
+  "description": "Material 3 Android CAD Inspector interface adapted from desktop ImGui architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

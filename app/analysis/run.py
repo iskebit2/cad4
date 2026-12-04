@@ -36,7 +36,7 @@ class AnalysisBundle:
 
 class AnalysisService:
     @staticmethod
-    def run(scene, project, options: AnalysisOptions) -> AnalysisBundle:
+    def run(math_model, project, options: AnalysisOptions) -> AnalysisBundle:
         bundle = AnalysisBundle(options=options)
 
         spectrum = None
@@ -50,7 +50,7 @@ class AnalysisService:
 
         bundle.result = run_analysis(
             project,
-            scene=scene,
+            math_model=math_model,
             n_live=options.n_live,
             n_modes=options.n_modes,
             run_static=options.run_static,
@@ -67,6 +67,6 @@ class AnalysisService:
             bundle.spectral = bundle.result.spectral
 
         if options.run_takeoff:
-            bundle.takeoff = compute_takeoff(scene)
+            bundle.takeoff = compute_takeoff(math_model)
 
         return bundle

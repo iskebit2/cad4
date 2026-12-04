@@ -53,20 +53,21 @@ class ProjectService:
         path: str | None = None,
         model_text: str | None = None,
     ) -> None:
-        
-        if self.app.ui is not None:
-            self.app.ui.reset_all()
-        
+        logger.debug(f"[Project Service] replace {model_text}")
         self.state.project = project
         self.catalog = ProjectCatalog(project)
         self.state.file_path = path or None
         if model_text is not None:
             self.state.model_text = model_text
 
+        if getattr(self.app, "ui", None) is not None:
+            logger.debug(f"[Project Service] ui reset_all:")
+            self.app.ui.reset_all()
+
+        logger.debug(f"[Project Service] _bind_engine_project:")
         self._bind_engine_project(project)
-        
+        logger.debug(f"[Project Service] _notify_ui:")
         self._notify_ui()
-        
 
     def new(self) -> None:
         self.replace(Project(), path=None, model_text="MODEL: YENİ SAHNE")
@@ -115,7 +116,7 @@ class ProjectService:
 
     def _save_sidecar_results(self, target: Path) -> None:
         proj = self.state.project
-        if not proj.steel_design_results:
+        if not getattr(proj, "steel_design_results", None):
             return
         des_target = target.with_suffix(".cd4des")
         current_hash = proj.steel_design_hash or compute_model_geometry_hash(proj)
@@ -129,9 +130,10 @@ class ProjectService:
         proj.steel_design_hash = current_hash
 
     def _restore_sidecar_results(self, proj: Project, project_path: Path) -> None:
+        proj.steel_design_warning = None
         base_dir = project_path.parent
         des_candidate: Path | None = None
-        if proj.steel_design_path:
+        if getattr(proj, "steel_design_path", None):
             ref = Path(proj.steel_design_path)
             des_candidate = ref if ref.is_absolute() else (base_dir / ref)
         if des_candidate is None or not des_candidate.is_file():
@@ -147,39 +149,58 @@ class ProjectService:
             proj.steel_design_hash = saved_hash
             current_hash = compute_model_geometry_hash(proj)
             if saved_hash and saved_hash != current_hash:
-                proj.steel_design_warning = "Geometri veya kombinasyonlar değişti; çelik tahkik sonuçları güncel değil."
-            else:
-                proj.steel_design_warning = None
-        elif proj.steel_design_path:
-            proj.steel_design_warning = f"Tahkik dosyası diskte bulunamadı: {proj.steel_design_path}"
+                proj.steel_design_warning = (
+                    "Geometri veya kombinasyonlar değişti; çelik tahkik sonuçları güncel değil."
+                )
+        elif getattr(proj, "steel_design_path", None):
+            proj.steel_design_warning = (
+                f"Tahkik dosyası diskte bulunamadı: {proj.steel_design_path}"
+            )
+
+    def _sync_grid_and_selection(self, project: Project) -> None:
+        eng = getattr(self.app, "engine", None)
+        if eng is None:
+            return
+
+        grid_r = getattr(eng, "grid", None)
+        if grid_r is not None and project.scene is not None and getattr(project.scene, "grid", None):
+            if hasattr(grid_r, "set_grid"):
+                grid_r.set_grid(project.scene.grid)
+            if hasattr(grid_r, "mark_dirty"):
+                grid_r.mark_dirty()
+
+        sel_mgr = getattr(eng, "sel_mgr", None)
+        if sel_mgr is not None:
+            sel_mgr.clear()
+
+        if hasattr(eng, "clear_hover"):
+            eng.clear_hover()
 
     def _bind_engine_project(self, project: Project) -> None:
-        eng = self.app.engine
+        eng = getattr(self.app, "engine", None)
         if eng is None or project.scene is None:
             return
 
         project.math_model.refresh_bounds()
         project.scene.refresh_bounds()
         eng.set_scene(project)
-        eng.update_geo(project)
 
-        ctrl = self.app.edit_controller
+        ctrl = getattr(self.app, "edit_controller", None) or getattr(eng, "edit", None)
         if ctrl is not None and getattr(ctrl, "commands", None) is not None:
             ctrl.commands.clear()
 
-        if eng.grid and project.scene.grid:
-            eng.grid.set_grid(project.scene.grid)
-            eng.grid.mark_dirty()
+        self._sync_grid_and_selection(project)
 
-        if eng.sel_mgr:
-            eng.sel_mgr.clear()
+        vm = getattr(self.app, "viewport_manager", None)
+        if vm is not None:
+            vm.invalidate_all()
 
         self._fit_viewports()
         eng.fit_view()
 
     def _fit_viewports(self) -> None:
-        eng = self.app.engine
-        vm = self.app.viewport_manager
+        eng = getattr(self.app, "engine", None)
+        vm = getattr(self.app, "viewport_manager", None)
         if eng is None or vm is None:
             return
         get_bounds = getattr(eng, "combined_bounds", None) or getattr(eng, "_combined_bounds", None)
@@ -188,12 +209,13 @@ class ProjectService:
         bounds = get_bounds()
         if bounds is None:
             return
-        for vp in vm.viewports.values():
+        vp_iter = vm.viewports.values() if isinstance(vm.viewports, dict) else vm.viewports
+        for vp in vp_iter:
             vp.camera.update_bounds(bounds.center, bounds.size)
             vp.camera.focus_on_model()
 
     def _refresh_engine_after_unit_change(self) -> None:
-        eng = self.app.engine
+        eng = getattr(self.app, "engine", None)
         if eng is None:
             return
         p = self.state.project
@@ -203,9 +225,14 @@ class ProjectService:
         for el in p.math_model.all_elements.values():
             if hasattr(el, "mark_dirty"):
                 el.mark_dirty()
-        if eng.grid and p.scene is not None and p.scene.grid:
-            eng.grid.set_grid(p.scene.grid)
-            eng.grid.mark_dirty()
+
+        grid_r = getattr(eng, "grid", None)
+        if grid_r is not None and p.scene is not None and getattr(p.scene, "grid", None):
+            if hasattr(grid_r, "set_grid"):
+                grid_r.set_grid(p.scene.grid)
+            if hasattr(grid_r, "mark_dirty"):
+                grid_r.mark_dirty()
+
         p.math_model.mark_dirty()
         p.math_model.refresh_bounds()
         if p.scene is not None:
@@ -213,13 +240,15 @@ class ProjectService:
             p.scene.refresh_bounds()
         eng.update_geo(p)
         p.math_model.clear_dirty()
-        if self.app.viewport_manager is not None:
-            self.app.viewport_manager.invalidate_all()
+
+        vm = getattr(self.app, "viewport_manager", None)
+        if vm is not None:
+            vm.invalidate_all()
         self._fit_viewports()
         eng.fit_view()
 
     def _notify_ui(self, unit_changed: bool = False) -> None:
-        ui = self.app.ui
+        ui = getattr(self.app, "ui", None)
         if ui is None:
             return
         ui.on_project_changed()

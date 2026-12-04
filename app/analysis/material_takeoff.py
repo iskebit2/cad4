@@ -147,15 +147,15 @@ def _area_weight(area: Area) -> ElementWeight | None:
     )
 
 
-def compute_takeoff(scene: MathModel) -> TakeoffResult:
+def compute_takeoff(math_model: MathModel) -> TakeoffResult:
     result = TakeoffResult()
 
-    for f in scene.frames.values():
+    for f in math_model.frames.values():
         w = _frame_weight(f)
         if w:
             result.elements.append(w)
 
-    for a in scene.areas.values():
+    for a in math_model.areas.values():
         w = _area_weight(a)
         if w:
             result.elements.append(w)

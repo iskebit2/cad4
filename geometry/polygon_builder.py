@@ -3,7 +3,7 @@
 import mapbox_earcut as earcut
 import numpy as np
 
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from logging_config import CadLogger
 
 logger = CadLogger.get(__name__)
@@ -23,7 +23,7 @@ class PolygonBuilder:
     """
 
     def build(self, polygon: Polygon) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        points = np.array([[n.x, n.y, n.z] for n in polygon.nodes], dtype=np.float32)
+        points = np.array([[n.x, n.y, n.z] for n in self._poly_points(polygon)], dtype=np.float32)
         if len(points) < 3:
             return np.array([]), np.array([]), np.array([])
 
@@ -78,7 +78,7 @@ class PolygonBuilder:
 
     def build_simple_lines(self, polygon: Polygon) -> np.ndarray:
         """Sınır çizgileri için (Beyaz renkli kenar telleri)"""
-        points = np.array([[n.x, n.y, n.z] for n in polygon.nodes], dtype=np.float32)
+        points = np.array([[n.x, n.y, n.z] for n in self._poly_points(polygon)], dtype=np.float32)
         if len(points) < 2:
             return np.array([], dtype=np.float32)
 
@@ -102,7 +102,7 @@ class PolygonBuilder:
         Wireframe mod için — sadece kenar çizgileri.
         Her kenar için 2 index (kenarın iki ucu).
         """
-        N = len(polygon.nodes)
+        N = len(self._poly_points(polygon))
         if N < 3:
             return np.array([], dtype=np.uint32)
 
@@ -115,7 +115,7 @@ class PolygonBuilder:
 
     def build_simple_points(self, polygon: Polygon) -> np.ndarray:
         """Simple mod için sadece köşe noktaları (6 float per nokta)."""
-        points = np.array([[n.x, n.y, n.z] for n in polygon.nodes], dtype=np.float32)
+        points = np.array([[n.x, n.y, n.z] for n in self._poly_points(polygon)], dtype=np.float32)
         if len(points) == 0:
             return np.array([], dtype=np.float32)
 
@@ -141,3 +141,10 @@ class PolygonBuilder:
             tri_verts.extend(verts[start_i : start_i + stride])
 
         return np.array(tri_verts, dtype=np.float32)
+
+    @staticmethod
+    def _poly_points(polygon: Polygon):
+        pts = getattr(polygon, "points", None)
+        if pts is not None:
+            return pts
+        return getattr(polygon, "nodes", []) or []

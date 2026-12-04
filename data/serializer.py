@@ -1,6 +1,7 @@
 # data/serializer.py
 import dataclasses
 import json
+import weakref
 import zipfile
 from enum import Enum
 from pathlib import Path
@@ -26,13 +27,11 @@ from domain.definition import (
     WindDirectionResult, WindResult, ConstraintDefinition,
     MassAssembly, MassContribution, SDPolygonPoint, SDShape, SDSection,
 )
-from domain.element import Area, Frame, Link, Node
+from domain.element import Area, Frame, Link, Node, Solid, SolidElement
 from domain.lighting import Light, LightingSettings
 from domain.math_model import MathModel, PolygonAnalysisData
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from domain.scene import Scene
-from domain.vertex import Vertex
-from domain.line import Line
 
 from logging_config import CadLogger
 
@@ -41,7 +40,8 @@ logger = CadLogger.get(__name__)
 
 DATACLASS_REGISTRY: dict[str, type] = {
     cls.__name__: cls for cls in (
-        Grid, ObliqueAxis, Axis, Vertex, Line, Polygon, Light, LightingSettings,
+        Grid, ObliqueAxis, Axis, Point, Line, Polygon, Solid, SolidElement,
+        Light, LightingSettings,
         PolygonAnalysisData,
         ProjectInfo, GeneralProjectInfo, SiteInformation, ProjectConfig,
         WindConfig, SnowConfig, SeismicConfig, TimberConfig, SteelConfig,
@@ -61,8 +61,11 @@ DATACLASS_REGISTRY: dict[str, type] = {
 }
 
 CLASS_REGISTRY: dict[str, type] = {
-    "Node": Node, "Frame": Frame, "Area": Area, "Link": Link, "Polygon": Polygon,
+    "Point": Point, "Line": Line, "Polygon": Polygon, "Solid": Solid,
+    "SolidElement": SolidElement, "Node": Node, "Frame": Frame,
+    "Area": Area, "Link": Link,
 }
+DATACLASS_REGISTRY["Vertex"] = Point
 POLYGON_ANALYSIS_FIELDS = (
     "windplane", "uniform_to_frame_loads", "associated_frame_ids",
     "assigned_loads", "transfer_target", "transfer_dist_type",
@@ -100,12 +103,144 @@ def _encode(obj: Any) -> Any:
     if hasattr(obj, "__dict__"):
         data = {"__object__": type(obj).__name__}
         for k, v in obj.__dict__.items():
-            if k in ("project", "_plane_associations_dirty", "is_selected"):
+            if k in (
+                "project", "_plane_associations_dirty", "is_selected",
+                "_dependents", "structural_node", "structural_elem",
+            ):
                 continue
             data[k] = _encode(v)
         return data
     return str(obj)
 
+def _hydrate_node(instance: Node, decoded: dict[str, Any]) -> Node:
+    pt = decoded.get("point")
+    if pt is None:
+        x = decoded.pop("_x", decoded.pop("x", None))
+        y = decoded.pop("_y", decoded.pop("y", None))
+        z = decoded.pop("_z", decoded.pop("z", None))
+        if x is None or y is None or z is None:
+            raise ValueError("Node kaydında 'point' veya (x, y, z) koordinatları eksik.")
+        decoded["point"] = Point(float(x), float(y), float(z))
+    elif isinstance(pt, dict):
+        decoded["point"] = _to_point(pt)
+    elif isinstance(pt, (list, tuple)) and len(pt) >= 3:
+        decoded["point"] = Point(float(pt[0]), float(pt[1]), float(pt[2]))
+    else:
+        # Vertex veya Point benzeri bir nesne geldiyse Point'e normalize et
+        if not isinstance(pt, Point) and hasattr(pt, "x"):
+            decoded["point"] = Point(float(pt.x), float(pt.y), float(pt.z))
+
+    # Eski kalıntı anahtarları temizle
+    for k in ("_x", "_y", "_z", "x", "y", "z"):
+        decoded.pop(k, None)
+
+    instance.__dict__.update(decoded)
+    if isinstance(instance.point, Point):
+        instance.point.structural_node = instance
+    return instance
+
+def _to_point(raw: Any) -> Point:
+    if isinstance(raw, Point):
+        return raw
+    if isinstance(raw, Node):
+        return raw.point
+    if isinstance(raw, dict):
+        x = raw.get("_x", raw.get("x", 0.0))
+        y = raw.get("_y", raw.get("y", 0.0))
+        z = raw.get("_z", raw.get("z", 0.0))
+        data = {
+            key: raw[key]
+            for key in (
+                "is_visible", "needs_update", "color", "show_axes_override",
+                "unique_id", "pick_id", "element_type",
+            )
+            if key in raw
+        }
+        return Point(
+            float(x), float(y), float(z),
+            label=str(raw.get("label", "")),
+            **data,
+        )
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        return Point(float(raw[0]), float(raw[1]), float(raw[2]))
+    if hasattr(raw, "x"):
+        return Point(float(raw.x), float(raw.y), float(raw.z))
+    raise ValueError(f"Point'e dönüştürülemeyen veri: {raw!r}")
+
+def _hydrate_point(instance: Point, decoded: dict[str, Any]) -> Point:
+    x = decoded.pop("_x", decoded.pop("x", 0.0))
+    y = decoded.pop("_y", decoded.pop("y", 0.0))
+    z = decoded.pop("_z", decoded.pop("z", 0.0))
+    decoded.pop("_dependents", None)
+    decoded.pop("structural_node", None)
+    label = decoded.pop("label", "")
+    point = Point(float(x), float(y), float(z), label=label, **decoded)
+    point._dependents = weakref.WeakSet()
+    point.structural_node = None
+    return point
+
+
+def _hydrate_polygon(instance: Polygon, decoded: dict[str, Any]) -> Polygon:
+    pts = decoded.pop("points", None)
+    if pts is None:
+        pts = decoded.pop("nodes", None)
+    else:
+        decoded.pop("nodes", None)
+
+    decoded["points"] = [_to_point(point) for point in (pts or [])]
+    decoded.setdefault("zone_children_by_direction", {})
+    decoded.setdefault("associated", set())
+    decoded.setdefault("excluded", set())
+    decoded.setdefault("structural_elem", None)
+
+    instance.__dict__.update(decoded)
+    if hasattr(instance, "_bind_points"):
+        instance._bind_points()
+    return instance
+
+
+def _hydrate_line(instance: Line, decoded: dict[str, Any]) -> Line:
+    if "p1" not in decoded and "v1" in decoded:
+        decoded["p1"] = decoded.pop("v1")
+    else:
+        decoded.pop("v1", None)
+
+    if "p2" not in decoded and "v2" in decoded:
+        decoded["p2"] = decoded.pop("v2")
+    else:
+        decoded.pop("v2", None)
+
+    decoded["p1"] = _to_point(decoded.get("p1", (0.0, 0.0, 0.0)))
+    decoded["p2"] = _to_point(decoded.get("p2", (0.0, 0.0, 0.0)))
+    decoded.setdefault("structural_elem", None)
+    instance.__dict__.update(decoded)
+    if hasattr(instance, "_bind_points"):
+        instance._bind_points()
+    return instance
+
+def _hydrate_solid(instance: Solid, decoded: dict[str, Any]) -> Solid:
+    decoded["points"] = [_to_point(point) for point in decoded.get("points", ())]
+    decoded.setdefault("faces", [])
+    decoded.setdefault("structural_elem", None)
+    instance.__dict__.update(decoded)
+    for point in instance.points:
+        point.register_dependent(instance)
+    return instance
+
+
+def _hydrate_object(cls, instance, decoded: dict[str, Any]):
+    if cls is Point:
+        return _hydrate_point(instance, decoded)
+    if cls is Node:
+        return _hydrate_node(instance, decoded)
+    if cls is Polygon:
+        return _hydrate_polygon(instance, decoded)
+    if cls is Line:
+        return _hydrate_line(instance, decoded)
+    if cls is Solid:
+        return _hydrate_solid(instance, decoded)
+    instance.__dict__.update(decoded)
+    return instance
 
 def _decode(obj: Any) -> Any:
     if isinstance(obj, list):
@@ -124,33 +259,24 @@ def _decode(obj: Any) -> Any:
         return [_decode(v) for v in obj["__list__"]]
     if "__dict__" in obj:
         return {k: _decode(v) for k, v in obj["__dict__"].items()}
+
     if "__dataclass__" in obj:
-        cls = DATACLASS_REGISTRY.get(obj["__dataclass__"])
-        if not cls:
-            cls = CLASS_REGISTRY.get(obj["__dataclass__"])
-            if cls is None:
-                return obj
+        class_name = obj["__dataclass__"]
+        cls = DATACLASS_REGISTRY.get(class_name) or CLASS_REGISTRY.get(class_name)
+        if cls is None:
+            return obj
+        decoded = {
+            key: _decode(value)
+            for key, value in obj.items()
+            if key not in ("__dataclass__", "is_selected")
+        }
+        if cls in CLASS_REGISTRY.values():
             instance = cls.__new__(cls)
             instance.is_selected = False
-            decoded = {
-                key: _decode(value)
-                for key, value in obj.items()
-                if key not in ("__dataclass__", "is_selected")
-            }
-            if cls is Node:
-                for axis in ("x", "y", "z"):
-                    legacy_key = axis
-                    storage_key = f"_{axis}"
-                    if storage_key not in decoded:
-                        if legacy_key not in decoded:
-                            raise ValueError(
-                                f"Legacy Node record is missing coordinate {axis!r}"
-                            )
-                        decoded[storage_key] = decoded.pop(legacy_key)
-            instance.__dict__.update(decoded)
-            return instance
+            return _hydrate_object(cls, instance, decoded)
         fields = {f.name for f in dataclasses.fields(cls)}
-        return cls(**{k: _decode(v) for k, v in obj.items() if k in fields})
+        return cls(**{k: v for k, v in decoded.items() if k in fields})
+
     if "__object__" in obj:
         cls = CLASS_REGISTRY.get(obj["__object__"])
         if not cls:
@@ -169,8 +295,7 @@ def _decode(obj: Any) -> Any:
                 ) if cls is Polygon else decoded_value
             else:
                 decoded[k] = _decode(v)
-        instance.__dict__.update(decoded)
-        return instance
+        return _hydrate_object(cls, instance, decoded)
     return obj
 
 
@@ -199,12 +324,14 @@ def save_project_file(project, path: Path) -> None:
     }
     math_model_payload = {
         "units": math_model.units,
+        "points": {str(k): _encode(v) for k, v in math_model.points.items()},
         "nodes": [_encode(n) for n in math_model.nodes.values()],
         "frames": [_encode(f) for f in math_model.frames.values()],
         "areas": [_encode(a) for a in math_model.areas.values()],
         "links": [_encode(l) for l in math_model.links.values()],
         "polygons": {str(k): _encode(v) for k, v in math_model.polygons.items()},
         "lines": {str(k): _encode(v) for k, v in math_model.lines.items()},
+        "solids": {str(k): _encode(v) for k, v in math_model.solids.items()},
         "polygon_analysis": {
             str(k): _encode(v)
             for k, v in math_model.polygon_analysis.items()
@@ -297,6 +424,13 @@ def load_project_file(path: Path):
     if isinstance(decoded_lighting, LightingSettings):
         proj.scene.lighting = decoded_lighting
 
+    encoded_points = (
+        math_model_data.get(
+            "points",
+            scene_data.get("points", payload.get("points", {})),
+        )
+        if isinstance(scene_data, dict) else payload.get("points", {})
+    )
     encoded_polygons = (
         math_model_data.get(
             "polygons",
@@ -310,6 +444,13 @@ def load_project_file(path: Path):
             scene_data.get("lines", payload.get("lines", {})),
         )
         if isinstance(scene_data, dict) else payload.get("lines", {})
+    )
+    encoded_solids = (
+        math_model_data.get(
+            "solids",
+            scene_data.get("solids", payload.get("solids", {})),
+        )
+        if isinstance(scene_data, dict) else payload.get("solids", {})
     )
 
     raw_unit = payload.get("unit_system", UnitSystem.N_MM)
@@ -328,9 +469,16 @@ def load_project_file(path: Path):
         ("spectrum_functions", "spectrum_functions"),
         ("response_spectrum_cases", "response_spectrum_cases"),
         ("auto_seismics", "auto_seismics"), ("section_cuts", "section_cuts"),
-        ("constraint_definitions", "constraints"),
     ):
         setattr(proj, attr, {k: _decode(v) for k, v in payload.get(key, {}).items()})
+
+    decoded_constraints = {
+        k: _decode(v) for k, v in payload.get("constraint_definitions", {}).items()
+    }
+    if hasattr(proj, "constraint_definitions"):
+        proj.constraint_definitions = decoded_constraints
+    else:
+        proj.constraints = decoded_constraints
 
     proj.mass_source_map = payload.get("mass_source_map", {})
     proj.diaphragms = payload.get("diaphragms", {})
@@ -341,21 +489,44 @@ def load_project_file(path: Path):
 
     math_model = MathModel()
     math_model.units = math_model_data.get("units", "N, mm, C")
-    for key, raw_polygon in encoded_polygons.items():
-        polygon = _decode(raw_polygon)
-        if isinstance(polygon, Polygon):
-            math_model.add_polygon(polygon)
-    for key, raw_line in encoded_lines.items():
-        line = _decode(raw_line)
-        if isinstance(line, Line):
-            math_model.add_line(line)
+
+    def _records(collection):
+        if isinstance(collection, dict):
+            return collection.values()
+        if isinstance(collection, (list, tuple)):
+            return collection
+        return ()
+
+    point_map: dict[int, Point] = {}
+
+    def _resolve_point(raw, *, add_to_model: bool = True) -> Point:
+        point = _to_point(raw)
+        canonical = point_map.get(point.unique_id)
+        if canonical is not None:
+            return canonical
+        point_map[point.unique_id] = point
+        if add_to_model:
+            math_model.add_point(point)
+        return point
+
+    for raw_point in _records(encoded_points):
+        _resolve_point(_decode(raw_point))
+
     for key, value in math_model_data.get("polygon_analysis", {}).items():
         decoded = _decode(value)
         if isinstance(decoded, PolygonAnalysisData):
             math_model.polygon_analysis[int(key)] = decoded
-    for key, raw_polygon in encoded_polygons.items():
-        polygon_id = int(key) if key.isdigit() else key
+    polygon_entries = (
+        encoded_polygons.items()
+        if isinstance(encoded_polygons, dict)
+        else enumerate(_records(encoded_polygons))
+    )
+    for key, raw_polygon in polygon_entries:
+        key_text = str(key)
+        polygon_id = int(key_text) if key_text.isdigit() else key
         if polygon_id in math_model.polygon_analysis:
+            continue
+        if not isinstance(raw_polygon, dict):
             continue
         legacy = {
             name: _decode(raw_polygon[name])
@@ -365,10 +536,6 @@ def load_project_file(path: Path):
             math_model.polygon_analysis[int(polygon_id)] = PolygonAnalysisData(
                 **legacy,
             )
-    for polygon in math_model.polygons.values():
-        if isinstance(polygon, Polygon):
-            for name in POLYGON_ANALYSIS_FIELDS:
-                polygon.__dict__.pop(name, None)
     if isinstance(scene_data, dict):
         proj.scene.show_local_axes = bool(scene_data.get("show_local_axes", False))
         proj.scene.show_local_axes_for_selected = bool(
@@ -378,44 +545,113 @@ def load_project_file(path: Path):
             scene_data.get("show_local_axes_scale", 1.0)
         )
 
-        node_map: dict[int, Node] = {}
-        for n_data in math_model_data.get("nodes", []):
-            node = _decode(n_data)
-            if isinstance(node, Node) and node.unique_id not in node_map:
-                node.connected = []
-                math_model.add_node(node)
-                node_map[node.unique_id] = node
+    node_map: dict[int, Node] = {}
+    for n_data in _records(math_model_data.get("nodes", [])):
+        node = _decode(n_data)
+        if isinstance(node, Node) and node.unique_id not in node_map:
+            node.point = _resolve_point(node.point, add_to_model=False)
+            node.point.structural_node = node
+            node.connected = []
+            math_model.add_node(node)
+            node_map[node.unique_id] = node
 
-        def _resolve(ref):
-            if isinstance(ref, Node):
-                return node_map.get(ref.unique_id, ref)
-            uid = ref.get("unique_id") if isinstance(ref, dict) else ref
-            return node_map.get(int(uid)) if uid is not None else None
+    def _resolve(ref):
+        if isinstance(ref, Node):
+            return node_map.get(ref.unique_id, ref)
+        uid = ref.get("unique_id") if isinstance(ref, dict) else ref
+        return node_map.get(int(uid)) if uid is not None else None
 
-        for f_data in math_model_data.get("frames", []):
-            frame = _decode(f_data)
-            if isinstance(frame, Frame):
-                frame.node_i = _resolve(frame.node_i) or frame.node_i
-                frame.node_j = _resolve(frame.node_j) or frame.node_j
-                if isinstance(frame.section, str):
-                    frame.section = proj.get_section_by_name(frame.section)
-                if frame.node_i and frame.node_j:
-                    math_model.add_frame(frame)
+    for f_data in _records(math_model_data.get("frames", [])):
+        frame = _decode(f_data)
+        if isinstance(frame, Frame):
+            frame.node_i = _resolve(frame.node_i) or frame.node_i
+            frame.node_j = _resolve(frame.node_j) or frame.node_j
+            if frame.line is not None and frame.node_i and frame.node_j:
+                frame.line.set_endpoints(frame.node_i.point, frame.node_j.point)
+                frame.line.structural_elem = frame
+            if isinstance(frame.section, str):
+                frame.section = proj.get_section_by_name(frame.section)
+            if frame.node_i and frame.node_j:
+                math_model.add_frame(frame)
 
-        for a_data in math_model_data.get("areas", []):
-            area = _decode(a_data)
-            if isinstance(area, Area):
-                area.nodes = [n for n in (_resolve(x) for x in area.nodes) if n]
-                if area.nodes:
-                    math_model.add_area(area)
+    for a_data in _records(math_model_data.get("areas", [])):
+        area = _decode(a_data)
+        if isinstance(area, Area):
+            area.nodes = [n for n in (_resolve(x) for x in area.nodes) if n]
+            if area.nodes:
+                math_model.add_area(area)
 
-        for l_data in math_model_data.get("links", []):
-            link = _decode(l_data)
-            if isinstance(link, Link):
-                link.node_i = _resolve(link.node_i) or link.node_i
-                link.node_j = _resolve(link.node_j) or link.node_j
-                if link.node_i and link.node_j:
-                    math_model.add_link(link)
+    for l_data in _records(math_model_data.get("links", [])):
+        link = _decode(l_data)
+        if isinstance(link, Link):
+            link.node_i = _resolve(link.node_i) or link.node_i
+            link.node_j = _resolve(link.node_j) or link.node_j
+            if link.node_i and link.node_j:
+                math_model.add_link(link)
+
+    polygon_map: dict[int, Polygon] = {}
+    for raw_polygon in _records(encoded_polygons):
+        polygon = _decode(raw_polygon)
+        if isinstance(polygon, Polygon):
+            polygon.set_points([_resolve_point(point) for point in polygon.points])
+            math_model.add_polygon(polygon)
+            polygon_map[polygon.unique_id] = polygon
+            for name in POLYGON_ANALYSIS_FIELDS:
+                polygon.__dict__.pop(name, None)
+
+    for raw_line in _records(encoded_lines):
+        line = _decode(raw_line)
+        if isinstance(line, Line):
+            line.set_endpoints(
+                _resolve_point(line.p1),
+                _resolve_point(line.p2),
+            )
+            math_model.add_line(line)
+
+    decoded_solids = [
+        _decode(raw_solid) for raw_solid in _records(encoded_solids)
+    ]
+    solid_map: dict[int, Solid] = {}
+
+    def _register_solid(solid: Solid) -> Solid:
+        for point in solid.points:
+            point.unregister_dependent(solid)
+        solid.points = [_resolve_point(point) for point in solid.points]
+        for point in solid.points:
+            point.register_dependent(solid)
+        faces = []
+        for face in solid.faces:
+            if isinstance(face, Polygon):
+                canonical = polygon_map.get(face.unique_id)
+                if canonical is None:
+                    face.set_points([_resolve_point(point) for point in face.points])
+                    canonical = face
+                    polygon_map[face.unique_id] = face
+                faces.append(canonical)
+            else:
+                faces.append(face)
+        solid.faces = faces
+        existing = solid_map.get(solid.unique_id)
+        if existing is not None:
+            return existing
+        solid_map[solid.unique_id] = solid
+        math_model.add_solid(solid)
+        return solid
+
+    for element in decoded_solids:
+        if isinstance(element, Solid):
+            _register_solid(element)
+
+    for element in decoded_solids:
+        if isinstance(element, SolidElement):
+            if isinstance(element.solid, Solid):
+                element.solid = _register_solid(element.solid)
+                element.solid.structural_elem = element
+            element.nodes = [
+                node for node in (_resolve(ref) for ref in element.nodes)
+                if node is not None
+            ]
+            math_model.add_solid(element)
 
     proj.transfer_grid_step = float(payload.get("transfer_grid_step", 0.0))
     proj.transfer_grid_bins = int(payload.get("transfer_grid_bins", 12))

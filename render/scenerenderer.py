@@ -47,16 +47,16 @@ class SceneRenderer:
             self.math_model_renderer.resize(width, height)
 
     def update_geo(
-        self, math_model, scene=None, progress_cb=None, polygons=None,
-        lines=None, grid_axes=None, frames=None, nodes=None, areas=None,
-        links=None,
+        self, math_model, scene=None, progress_cb=None,
+        points=None, lines=None, polygons=None, solids=None,
+        grid_axes=None, frames=None, nodes=None, areas=None, links=None,
     ):
         self.presentation_renderer.math_model = math_model
         if self.math_model_renderer:
             self.math_model_renderer.update_geo(
-                math_model, progress_cb,
+                math_model, scene=scene, progress_cb=progress_cb,
+                points=points, lines=lines, polygons=polygons, solids=solids,
                 frames=frames, nodes=nodes, areas=areas, links=links,
-                polygons=polygons, lines=lines,
             )
         if scene is not None:
             self.presentation_renderer.set_scene_data(
@@ -64,16 +64,16 @@ class SceneRenderer:
             )
 
     def set_scene_data(self, scene, polygons=None, lines=None, grid_axes=None):
+        math_model = self.presentation_renderer.math_model
         if self.math_model_renderer:
-            model = self.presentation_renderer.math_model
             self.math_model_renderer.update_polygons(
                 polygons if polygons is not None else (
-                    model.polygons.values() if model else ()
+                    math_model.polygons.values() if math_model else ()
                 )
             )
             self.math_model_renderer.update_lines(
                 lines if lines is not None else (
-                    model.lines.values() if model else ()
+                    math_model.lines.values() if math_model else ()
                 )
             )
         self.presentation_renderer.set_scene_data(

@@ -83,7 +83,7 @@ class CommitFrameTransferBatch:
 def _set_polygon_type(app, cmd: SetPolygonType) -> CommandResult:
     project = app.current_project
     for pid in cmd.polygon_ids or []:
-        poly = project.polygons.get(int(pid))
+        poly = project.math_model.polygons.get(int(pid))
         if poly is not None:
             poly.poly_type = cmd.poly_type
             poly.mark_dirty()
@@ -95,7 +95,7 @@ def _set_polygon_type(app, cmd: SetPolygonType) -> CommandResult:
 def _set_polygon_dist_type(app, cmd: SetPolygonDistType) -> CommandResult:
     project = app.current_project
     for pid in cmd.polygon_ids or []:
-        poly = project.polygons.get(int(pid))
+        poly = project.math_model.polygons.get(int(pid))
         if poly is not None:
             poly.set_dist_type(cmd.dist_type)
             poly.mark_dirty()
@@ -107,7 +107,7 @@ def _set_polygon_dist_type(app, cmd: SetPolygonDistType) -> CommandResult:
 def _set_polygon_color(app, cmd: SetPolygonColor) -> CommandResult:
     project = app.current_project
     for pid in cmd.polygon_ids or []:
-        poly = project.polygons.get(int(pid))
+        poly = project.math_model.polygons.get(int(pid))
         if poly is not None:
             poly.color = list(cmd.color)
             poly.mark_dirty()
@@ -118,7 +118,7 @@ def _set_polygon_color(app, cmd: SetPolygonColor) -> CommandResult:
 @command(ApplyPolygonAssoc, CommandMeta(label="Frame Assoc Uygula", category="Polygon", visible_in_ui=False))
 def _apply_polygon_assoc(app, cmd: ApplyPolygonAssoc) -> CommandResult:
     project = app.current_project
-    poly = project.polygons.get(int(cmd.polygon_id))
+    poly = project.math_model.polygons.get(int(cmd.polygon_id))
     if poly is None:
         return CommandResult(handled=False, message="Polygon yok.", level="warn")
     ad = project.polygon_analysis_data(poly)
@@ -139,7 +139,7 @@ def _apply_polygon_assoc(app, cmd: ApplyPolygonAssoc) -> CommandResult:
 @command(AssignPolygonAreaLoad, CommandMeta(label="Alan Yükü Ata", category="Polygon", visible_in_ui=False))
 def _assign_polygon_area_load(app, cmd: AssignPolygonAreaLoad) -> CommandResult:
     project = app.current_project
-    poly = project.polygons.get(int(cmd.polygon_id))
+    poly = project.math_model.polygons.get(int(cmd.polygon_id))
     if poly is None or cmd.pattern_name not in project.load_patterns:
         return CommandResult(handled=False, message="Polygon veya pattern yok.", level="warn")
     direction = LoadDirection[cmd.direction] if isinstance(cmd.direction, str) else cmd.direction
@@ -171,7 +171,7 @@ def _assign_polygon_area_load(app, cmd: AssignPolygonAreaLoad) -> CommandResult:
 @command(RemovePolygonAreaLoad, CommandMeta(label="Alan Yükü Sil", category="Polygon", visible_in_ui=False))
 def _remove_polygon_area_load(app, cmd: RemovePolygonAreaLoad) -> CommandResult:
     project = app.current_project
-    poly = project.polygons.get(int(cmd.polygon_id))
+    poly = project.math_model.polygons.get(int(cmd.polygon_id))
     if poly is None:
         return CommandResult(handled=False, message="Polygon yok.", level="warn")
     ad = project.polygon_analysis_data(poly)
@@ -192,7 +192,7 @@ def _set_transfer_grid_settings(app, cmd: SetTransferGridSettings) -> CommandRes
 @command(ResetWindZoneOverride, CommandMeta(label="Rüzgar Zone Override Sıfırla", category="Polygon", visible_in_ui=False))
 def _reset_wind_zone_override(app, cmd: ResetWindZoneOverride) -> CommandResult:
     project = app.current_project
-    poly = project.polygons.get(int(cmd.polygon_id))
+    poly = project.math_model.polygons.get(int(cmd.polygon_id))
     if poly is None:
         return CommandResult(handled=False, message="Polygon yok.", level="warn")
     zones = (poly.zone_children_by_direction or {}).get(cmd.direction_key, [])

@@ -6,7 +6,7 @@ from OpenGL.GL import *
 from pyglm import glm
 
 from domain.element import Area, Frame, Node
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from render.snapsquare import SnapSquareRenderer
 
 
@@ -23,6 +23,8 @@ class InteractionRenderer:
         "area":     {"color": (1.00, 0.55, 0.12, 1.00), "scale": 1.10, "shape": "diamond"},
         "polygon":  {"color": (0.95, 0.35, 0.90, 1.00), "scale": 1.10, "shape": "diamond"},
         "line":     {"color": (0.95, 0.95, 0.95, 1.00), "scale": 1.00, "shape": "square"},
+        "point": {"color": (0.20, 0.72, 1.00, 1.00), "scale": 1.00, "shape": "square_dot"},
+        "solid": {"color": (1.00, 0.65, 0.20, 1.00), "scale": 1.10, "shape": "diamond"}
     }
 
     def __init__(self, overlay_shader):
@@ -193,7 +195,7 @@ class InteractionRenderer:
             return False
 
         mx, my = mouse_pos
-        if isinstance(element, Node):
+        if isinstance(element, (Node, Point)):
             screen = self._project(camera, element.x, element.y, element.z, w, h)
             if screen is not None:
                 self._draw_snap_marker(screen[0], screen[1], w, h, "node")
@@ -274,20 +276,52 @@ class InteractionRenderer:
         glEnable(GL_DEPTH_TEST)
 
     def _draw_element_outline(self, element, camera, color=(1, 1, 0, 1)):
-        if self.overlay_shader is None:
+        if self.overlay_shader is None or element is None:
             return
         self._ensure_dynamic_buffers()
 
-        verts = []
-        if isinstance(element, Frame):
-            ni, nj = element.node_i, element.node_j
-            if ni and nj:
+        from domain.element import Area, Frame, Link
+        from domain.element import Line, Polygon, Solid
+
+        verts: list[float] = []
+
+        if isinstance(element, (Frame, Link)):
+            ni = getattr(element, "node_i", None)
+            nj = getattr(element, "node_j", None)
+            if ni is not None and nj is not None:
                 verts.extend([ni.x, ni.y, ni.z, nj.x, nj.y, nj.z])
+
+        elif isinstance(element, Line):
+            p1 = getattr(element, "p1", None) or getattr(element, "v1", None)
+            p2 = getattr(element, "p2", None) or getattr(element, "v2", None)
+            if p1 is not None and p2 is not None:
+                verts.extend([p1.x, p1.y, p1.z, p2.x, p2.y, p2.z])
+
         elif isinstance(element, (Area, Polygon)):
-            nodes = element.nodes
-            for i, n in enumerate(nodes):
-                m = nodes[(i + 1) % len(nodes)]
-                verts.extend([n.x, n.y, n.z, m.x, m.y, m.z])
+            pts = getattr(element, "points", None) or getattr(element, "nodes", None) or ()
+            n = len(pts)
+            if n >= 2:
+                for i in range(n):
+                    a = pts[i]
+                    b = pts[(i + 1) % n]
+                    verts.extend([a.x, a.y, a.z, b.x, b.y, b.z])
+
+        elif isinstance(element, Solid):
+            pts = getattr(element, "points", None) or ()
+            faces = getattr(element, "faces", None) or ()
+            seen_edges: set[tuple[int, int]] = set()
+            for face in faces:
+                m = len(face)
+                for i in range(m):
+                    ia, ib = face[i], face[(i + 1) % m]
+                    key = (min(ia, ib), max(ia, ib))
+                    if key in seen_edges:
+                        continue
+                    seen_edges.add(key)
+                    if 0 <= ia < len(pts) and 0 <= ib < len(pts):
+                        pa, pb = pts[ia], pts[ib]
+                        verts.extend([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z])
+
         if not verts:
             return
 
@@ -303,9 +337,13 @@ class InteractionRenderer:
         glDisable(GL_DEPTH_TEST)
         glLineWidth(3.0)
         self._upload_and_draw(
-            self._dyn_vao, self._dyn_vbo,
+            self._dyn_vao,
+            self._dyn_vbo,
             np.array(verts, dtype=np.float32),
-            GL_LINES, len(verts) // 3, color, self._overlay_color_loc,
+            GL_LINES,
+            len(verts) // 3,
+            color,
+            self._overlay_color_loc,
         )
         glLineWidth(1.0)
         glBindVertexArray(0)

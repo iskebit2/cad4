@@ -99,10 +99,10 @@ class PropagateGeometryChange:
     node_uids: list[int] = field(default_factory=list)
 
 
-def _find_node(scene, ref: Any):
+def _find_node(math_model, ref: Any):
     if ref is None:
         return None
-    nodes = getattr(scene, "nodes", {})
+    nodes = getattr(math_model, "nodes", {})
     if isinstance(ref, int):
         return nodes.get(ref)
     if isinstance(ref, str) and ref.lstrip("-").isdigit():
@@ -314,7 +314,7 @@ def _convert_frames_to_links(app, cmd: ConvertFramesToLinks) -> CommandResult:
     if not frames:
         return CommandResult(handled=True, message="Seçili Frame yok", level="warn")
     report = frame_to_link.convert_frames_to_links(
-        scene=ctrl.scene,
+        math_model=ctrl.scene,
         project=app.project_service.project,
         frames=frames,
         link_prop_name=cmd.link_prop_name,

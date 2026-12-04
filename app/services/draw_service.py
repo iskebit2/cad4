@@ -7,10 +7,7 @@ from typing import TYPE_CHECKING
 import glfw
 
 import app.commands as PC
-
-from domain.line import Line
-from domain.polygon import Polygon
-from domain.vertex import Vertex
+from domain.element import Line, Point, Polygon
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
@@ -23,11 +20,11 @@ class DrawService:
         self._app = app
         self.mode = "sequential"
         self.is_active = False
-        self.points: list[Vertex] = []
-        self.hover_node: Vertex | None = None
+        self.points: list[Point] = []
+        self.hover_node: Point | None = None
         self.hover_is_snap = False
         self.hover_snap_type = "default"
-        self.mouse_world_pos: Vertex | None = None
+        self.mouse_world_pos: Point | None = None
         self._last_move = 0.0
 
     @property
@@ -51,16 +48,26 @@ class DrawService:
             and getattr(vp, "ucs", None) is not None
         )
 
-    def _project_to_ucs_plane(self, pt_xyz, vp) -> Vertex:
+    @staticmethod
+    def _to_point(obj) -> Point | None:
+        if obj is None:
+            return None
+        if isinstance(obj, Point):
+            return obj
+        if hasattr(obj, "x") and hasattr(obj, "y") and hasattr(obj, "z"):
+            return Point(float(obj.x), float(obj.y), float(obj.z))
+        return None
+
+    def _project_to_ucs_plane(self, pt_xyz, vp) -> Point:
         x, y, z = float(pt_xyz[0]), float(pt_xyz[1]), float(pt_xyz[2])
         ucs = getattr(vp, "ucs", None) if vp is not None else None
         if ucs is not None and self._is_2d_plane(vp):
             loc = ucs.world_to_local((x, y, z))
             world_pt = ucs.local_to_world((float(loc[0]), float(loc[1]), 0.0))
-            return Vertex(float(world_pt[0]), float(world_pt[1]), float(world_pt[2]))
-        return Vertex(x, y, z)
+            return Point(float(world_pt[0]), float(world_pt[1]), float(world_pt[2]))
+        return Point(x, y, z)
 
-    def _screen_to_plane_vertex(self, x: float, y: float, vp) -> Vertex | None:
+    def _screen_to_plane_point(self, x: float, y: float, vp) -> Point | None:
         app = self.app
         eng = getattr(app, "engine", None) if app is not None else None
         if eng is None:
@@ -70,13 +77,13 @@ class DrawService:
             return None
         return self._project_to_ucs_plane((world.x, world.y, world.z), vp)
 
-    def _on_plane_snap(self, vertex: Vertex | None, vp, tol_local: float = 1e-3) -> bool:
-        if vertex is None:
+    def _on_plane_snap(self, pt: Point | None, vp, tol_local: float = 1e-3) -> bool:
+        if pt is None:
             return False
         if not self._is_2d_plane(vp):
             return True
         ucs = vp.ucs
-        w_val = float(ucs.world_to_local((vertex.x, vertex.y, vertex.z))[2])
+        w_val = float(ucs.world_to_local((pt.x, pt.y, pt.z))[2])
         vol = getattr(vp, "volume", None)
         if vol is not None and not vol.is_unbounded:
             d_minus = vol.depth_minus if vol.depth_minus is not None else tol_local
@@ -98,7 +105,7 @@ class DrawService:
         visible_ids = getattr(active_vp, "visible_ids", None) if active_vp is not None else None
         is_2d = bool(getattr(active_vp, "is_2d", False)) if active_vp is not None else False
 
-        target, is_snap, snap_type = snap.find_snap(
+        raw_target, is_snap, snap_type = snap.find_snap(
             eng,
             x,
             y,
@@ -109,6 +116,7 @@ class DrawService:
             volume=volume if is_2d else None,
             visible_ids=visible_ids,
         )
+        target = self._to_point(raw_target)
         if target is not None and not self._on_plane_snap(target, active_vp):
             return None, False, "default"
         return target, is_snap, snap_type
@@ -137,13 +145,13 @@ class DrawService:
         if self.mode == "rectangle":
             self._close_rectangle()
             return
-        if self.mode == "single_point":
+        if self.mode in ("single_point", "point"):
             self.cancel()
             return
         if len(self.points) < 3:
             self.cancel()
             return
-        self._finalize_polygon(Polygon(nodes=list(self.points), label=""))
+        self._finalize_polygon(Polygon(points=list(self.points), label=""))
 
     def on_mouse_move(self, x: float, y: float) -> None:
         if not self.is_active:
@@ -158,7 +166,7 @@ class DrawService:
         self.hover_node = target
         self.hover_is_snap = is_snap
         self.hover_snap_type = snap_type
-        self.mouse_world_pos = self._screen_to_plane_vertex(x, y, active_vp)
+        self.mouse_world_pos = self._screen_to_plane_point(x, y, active_vp)
 
         app = self.app
         eng = getattr(app, "engine", None) if app is not None else None
@@ -172,10 +180,14 @@ class DrawService:
         active_vp = self._active_vp()
         target, _, _ = self._query_snap(x, y, active_vp)
         if target is None:
-            target = self._screen_to_plane_vertex(x, y, active_vp)
+            target = self._screen_to_plane_point(x, y, active_vp)
         if target is None:
             return True
 
+        if self.mode == "point":
+            self._emit_drawn(target)
+            self.cancel()
+            return True
         if self.mode == "line":
             return self._click_line(target)
         if self.mode == "rectangle":
@@ -209,7 +221,7 @@ class DrawService:
             return True
         return False
 
-    def _click_line(self, target: Vertex) -> bool:
+    def _click_line(self, target: Point) -> bool:
         if not self.points:
             self.points.append(target)
             return True
@@ -224,42 +236,42 @@ class DrawService:
             self.cancel()
             return
         corners = [
-            Vertex(x, y, z)
+            Point(x, y, z)
             for x, y, z in self.ucs_rectangle_corners(self.points[0], self.points[1])
         ]
-        self._finalize_polygon(Polygon(nodes=corners, label=""))
+        self._finalize_polygon(Polygon(points=corners, label=""))
 
-    def _polygon_from_inside(self, start: Vertex) -> None:
+    def _polygon_from_inside(self, start: Point) -> None:
         app = self.app
         project = app.current_project if app is not None else None
         math_model = getattr(project, "math_model", None) if project is not None else None
-        if not math_model:
+
+        pool: list[Point] = []
+        if math_model is not None:
+            for nd in math_model.nodes.values():
+                pt = getattr(nd, "point", None)
+                pool.append(pt if isinstance(pt, Point) else Point(nd.x, nd.y, nd.z))
+
+        if not pool:
             self.cancel()
             return
+
         candidates = sorted(
-            (nd.distance_to(start), nd)
-            for nd in math_model.nodes.values()
-            if nd is not start
+            (pt.distance_to(start), pt)
+            for pt in pool
+            if not self._same(pt, start)
         )
-        near = [start] + [nd for _, nd in candidates[:3]]
+        near = [start] + [pt for _, pt in candidates[:3]]
         if len(near) < 3:
             self.cancel()
             return
-        vertices = [
-            Vertex(
-                nd.x, nd.y, nd.z,
-                label=getattr(nd, "label", ""),
-                source_node_id=getattr(nd, "unique_id", None),
-            )
-            for nd in near
-        ]
-        self._finalize_polygon(Polygon(nodes=vertices, label=""))
+        self._finalize_polygon(Polygon(points=near, label=""))
 
     def _close_line(self) -> None:
         if len(self.points) < 2:
             self.cancel()
             return
-        self._emit_drawn(Line(v1=self.points[0], v2=self.points[1]))
+        self._emit_drawn(Line(p1=self.points[0], p2=self.points[1]))
         self.cancel()
 
     def _finalize_polygon(self, polygon: Polygon) -> None:
@@ -277,14 +289,12 @@ class DrawService:
             and abs(a.z - b.z) < 1e-3
         )
 
-    def preview_endpoint(self) -> Vertex | None:
+    def preview_endpoint(self) -> Point | None:
         if self.hover_node is not None:
-            if isinstance(self.hover_node, Vertex):
-                return self.hover_node
-            return Vertex(self.hover_node.x, self.hover_node.y, self.hover_node.z)
+            return self._to_point(self.hover_node)
         return self.mouse_world_pos
 
-    def ucs_rectangle_corners(self, p1: Vertex, p2: Vertex) -> list[tuple[float, float, float]]:
+    def ucs_rectangle_corners(self, p1: Point, p2: Point) -> list[tuple[float, float, float]]:
         vp = self._active_vp()
         ucs = getattr(vp, "ucs", None) if vp is not None else None
         if ucs is None:

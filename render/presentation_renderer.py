@@ -102,24 +102,34 @@ class PresentationRenderer:
 
     def set_scene_data(self, scene, polygons=None, lines=None, grid_axes=None):
         self.scene = scene
-        if self.math_model_renderer:
-            self.math_model_renderer.set_lighting(scene.lighting)
-        polygons = (
-            list(self.math_model.polygons.values())
-            if polygons is None and self.math_model else polygons or []
-        )
-        lines = (
-            list(self.math_model.lines.values())
-            if lines is None and self.math_model else lines or []
-        )
+
+        if self.math_model_renderer is not None and scene is not None:
+            lighting = getattr(scene, "lighting", None)
+            if lighting is not None:
+                self.math_model_renderer.set_lighting(lighting)
+
+        if polygons is None:
+            if self.math_model is not None and hasattr(self.math_model, "polygons"):
+                polygons = list(self.math_model.polygons.values())
+            else:
+                polygons = []
+
+        if lines is None:
+            if self.math_model is not None and hasattr(self.math_model, "lines"):
+                lines = list(self.math_model.lines.values())
+            else:
+                lines = []
+
         self._scene_polygons = list(polygons)
         self._scene_lines = list(lines)
-        grid = getattr(scene, "grid", None)
+
+        grid = getattr(scene, "grid", None) if scene is not None else None
         if self.grid.grid is not grid:
             self.grid.set_grid(grid)
         if grid_axes is not None:
             self.grid.set_axes(grid_axes)
-        self.refresh_zones(polygons)
+
+        self.refresh_zones(self._scene_polygons)
 
     def render_scene_visuals(
         self, camera, model, scene, math_model, width, height, show,
@@ -356,14 +366,20 @@ class PresentationRenderer:
         self.global_axis.render()
 
     def _draw_local_axes(self, cam, scene, math_model):
-        if math_model is None:
+        if scene is None and math_model is None:
             return
 
         base = cam.get_projection_matrix() * cam.get_view_matrix()
         cam_scale = self._compute_cam_scale()
-        user_scale = float(getattr(scene, "show_local_axes_scale", 1.0))
+        user_scale = float(
+            getattr(scene, "show_local_axes_scale", None)
+            or getattr(math_model, "show_local_axes_scale", 1.0)
+        )
         scale = max(cam_scale * 0.03 * user_scale, 1e-3)
-        only_sel = bool(getattr(scene, "show_local_axes_for_selected", False))
+        only_sel = bool(
+            getattr(scene, "show_local_axes_for_selected", False)
+            or getattr(math_model, "show_local_axes_for_selected", False)
+        )
 
         self.axes_shader.use()
         loc = self.axes_shader.get_loc("u_mvp")
@@ -372,37 +388,47 @@ class PresentationRenderer:
         glBindVertexArray(self.axes.vao)
 
         def _emit(rot: glm.mat3, origin) -> None:
-            M = glm.mat4(rot)
-            M[3] = glm.vec4(float(origin[0]), float(origin[1]), float(origin[2]), 1.0)
-            mvp = base * glm.scale(M, glm.vec3(scale))
+            m = glm.mat4(rot)
+            m[3] = glm.vec4(float(origin[0]), float(origin[1]), float(origin[2]), 1.0)
+            mvp = base * glm.scale(m, glm.vec3(scale))
             if loc != -1:
                 glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
             glDrawArrays(GL_LINES, 0, 6)
             glDrawArrays(GL_TRIANGLES, 6, 9)
 
-        for f in math_model.frames.values():
-            if not f.is_visible or f.show_axes_override is False:
-                continue
-            if only_sel and not f.is_selected:
-                continue
-            _emit(f.get_local_axes(), f.get_midpoint())
+        # 1) Yapısal Elemanlar (MathModel: Frame & Area)
+        if math_model is not None:
+            for f in math_model.frames.values():
+                if not getattr(f, "is_visible", True) or getattr(f, "show_axes_override", None) is False:
+                    continue
+                if only_sel and not getattr(f, "is_selected", False):
+                    continue
+                _emit(f.get_local_axes(), f.get_midpoint())
 
-        for a in math_model.areas.values():
-            if not a.is_visible or a.show_axes_override is False:
-                continue
-            if only_sel and not a.is_selected:
-                continue
-            if len(a.nodes) < 3:
-                continue
-            center, u, v, n = a.get_plane_frame()
-            _emit(glm.mat3(u, v, n), center)
+            for a in math_model.areas.values():
+                if not getattr(a, "is_visible", True) or getattr(a, "show_axes_override", None) is False:
+                    continue
+                if only_sel and not getattr(a, "is_selected", False):
+                    continue
+                if len(getattr(a, "nodes", ())) < 3:
+                    continue
+                center, u, v, n = a.get_plane_frame()
+                _emit(glm.mat3(u, v, n), center)
 
-        for p in math_model.polygons.values():
-            if not p.is_visible or p.show_axes_override is False:
+        # Polygons are owned by MathModel.
+        if self._scene_polygons:
+            polys = self._scene_polygons
+        elif math_model is not None and hasattr(math_model, "polygons"):
+            polys = math_model.polygons.values()
+        else:
+            polys = ()
+
+        for p in polys:
+            if not getattr(p, "is_visible", True) or getattr(p, "show_axes_override", None) is False:
                 continue
-            if only_sel and not p.is_selected:
+            if only_sel and not getattr(p, "is_selected", False):
                 continue
-            if not p.is_valid():
+            if hasattr(p, "is_valid") and not p.is_valid():
                 continue
             center, u, v, n = p.get_plane_frame()
             _emit(glm.mat3(u, v, n), center)

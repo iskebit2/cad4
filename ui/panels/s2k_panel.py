@@ -90,12 +90,15 @@ class S2KPanel(PanelBase):
     # ==================================================================
     def _log_info(self, msg: str):
         self.log_messages.append(f"[BİLGİ] {msg}")
+        logger.info(msg)
 
     def _log_warn(self, msg: str):
         self.log_messages.append(f"[UYARI] {msg}")
+        logger.warning(msg)
 
     def _log_error(self, msg: str):
         self.log_messages.append(f"[HATA] {msg}")
+        logger.error(msg)
 
     # ==================================================================
     # DOSYA SEÇİCİ
@@ -166,6 +169,7 @@ class S2KPanel(PanelBase):
         loader.parser = self.parser
         try:
             new_project, meta = loader.load_with_metadata(ctx=ctx)
+            logger.info("[Import] Scene inşası başarılı")
         except Exception:
             logger.exception("[Import] Scene inşası başarısız")
             self._log_error("Model oluşturulurken hata oluştu.")
@@ -175,6 +179,7 @@ class S2KPanel(PanelBase):
             f"{meta.program_name} {meta.version} | "
             f"CurrUnits: {meta.curr_units_raw} → {meta.unit_system.value}"
         )
+        
         scn = new_project.math_model
         self._log_info(f"✓ {len(scn.frames)} çubuk, {len(scn.nodes)} düğüm")
 

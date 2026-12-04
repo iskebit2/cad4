@@ -8,7 +8,7 @@ from core.units import Dimension, UnitSystem, convert_value
 from data.enums import DistType, LoadDirection
 from domain.definition import AreaUniformLoad, FrameDistributedLoad, LoadPattern
 from domain.math_model import PolygonAnalysisData
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.polygon_load_transfer import (
     build_polygon_frame_loads,
     merge_frame_distributed_loads,

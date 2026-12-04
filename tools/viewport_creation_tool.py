@@ -6,7 +6,7 @@ import numpy as np
 from OpenGL.GL import *
 from pyglm import glm
 
-from domain.vertex import Vertex
+from domain.element import Point, Line, Polygon
 from viewport.viewport import ViewUCS, ViewVolume
 from viewport.viewport_panel import ViewportPanel
 
@@ -19,11 +19,11 @@ class ViewportCreationTool:
         self.app = app
         self.mode = "3pt"
         self.is_active = False
-        self.points: list[Vertex] = []
-        self.hover_node: Vertex | None = None
+        self.points: list[Point] = []
+        self.hover_node: Point | None = None
         self.hover_is_snap = False
         self.hover_snap_type = "default"
-        self.mouse_world_pos: Vertex | None = None
+        self.mouse_world_pos: Point | None = None
         self.is_2d = True
         self.default_depth_minus = 1000.0
         self.default_depth_plus = 1000.0
@@ -64,7 +64,7 @@ class ViewportCreationTool:
         vm = getattr(self.engine, "viewport_manager", None)
         return vm.active if vm is not None else None
 
-    def _point_on_active_plane(self, x: float, y: float, vp=None) -> Vertex | None:
+    def _point_on_active_plane(self, x: float, y: float, vp=None) -> Point | None:
         target_vp = vp or self._active_vp()
         world = self.engine.screen_to_world(x, y, vp=target_vp)
         if world is None:
@@ -73,8 +73,8 @@ class ViewportCreationTool:
         if ucs is not None:
             loc = ucs.world_to_local((world.x, world.y, world.z))
             on_p = ucs.local_to_world((float(loc[0]), float(loc[1]), 0.0))
-            return Vertex(float(on_p[0]), float(on_p[1]), float(on_p[2]))
-        return Vertex(float(world.x), float(world.y), float(world.z))
+            return Point(float(on_p[0]), float(on_p[1]), float(on_p[2]))
+        return Point(float(world.x), float(world.y), float(world.z))
 
     def _query_snap(self, x: float, y: float, active_vp):
         eng = self.engine
@@ -242,11 +242,11 @@ class ViewportCreationTool:
             and abs(a.z - b.z) < 1e-3
         )
 
-    def _preview_endpoint(self) -> Vertex | None:
+    def _preview_endpoint(self) -> Point | None:
         if self.hover_node is not None:
-            if isinstance(self.hover_node, Vertex):
+            if isinstance(self.hover_node, Point):
                 return self.hover_node
-            return Vertex(self.hover_node.x, self.hover_node.y, self.hover_node.z)
+            return Point(self.hover_node.x, self.hover_node.y, self.hover_node.z)
         return self.mouse_world_pos
 
     def _ensure_buffer(self) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from imgui_bundle import imgui
 
 from domain.element import Frame
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame, AssocDraft, AssocPreview, TransferResult
 from logging_config import CadLogger
 from ui.base.panel_base import PanelBase, Category

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from domain.grid import Grid
 from domain.bounds import Bounds3D
+from domain.grid import Grid
 from domain.lighting import Light, LightingSettings
 
 
@@ -26,8 +26,10 @@ class Scene:
     def lights(self) -> list[Light]:
         return self.lighting.lights
 
+    
+
     def compute_bounds(self) -> Bounds3D | None:
-        coords = []
+        coords: list[tuple[float, float, float]] = []
         grid_coords = (
             self.grid.x_coords,
             self.grid.y_coords,
@@ -48,7 +50,8 @@ class Scene:
 
     @property
     def bounds(self) -> Bounds3D | None:
-        self._bounds = self.compute_bounds()
+        if self._bounds is None:
+            self._bounds = self.compute_bounds()
         return self._bounds
 
     def refresh_bounds(self) -> Bounds3D | None:
@@ -69,10 +72,12 @@ class Scene:
         self._is_dirty = False
 
     def __repr__(self) -> str:
-        return f"<Scene grid_axes={len(self.grid.axes)}>"
+        return (
+            f"<Scene grid_axes={len(self.grid.axes)} "
+        )
 
     def summary(self) -> str:
         return (
             "Scene:\n"
-            f"  Grid axes: {len(self.grid.axes)}"
+            f"  Grid axes: {len(self.grid.axes)}\n"
         )

@@ -83,7 +83,7 @@ class LocalAxesRenderer:
         ----------
         shader : ShaderProgram
             Uniform'u `u_mvp` (mat4) olan, location=0 pos, location=1 color
-            alan shader. Vertex/fragment programları önceden derlenmiş olmalı.
+            alan shader. Point/fragment programları önceden derlenmiş olmalı.
         """
         self.shader = shader
         self.vao = 0

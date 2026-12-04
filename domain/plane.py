@@ -10,7 +10,7 @@ import mapbox_earcut as earcut
 import numpy as np
 
 from core.units import Dimension, UnitSystem, convert_value
-
+from domain.element import Polygon
 
 from data.enums import SectionFilterMode
 from logging_config import CadLogger
@@ -336,7 +336,7 @@ class Plane:
     @classmethod
     def from_element(cls, element, *, frame_local_12: bool = False, **kw):
         from domain.element import Area, Frame
-        from domain.polygon import Polygon
+        
         if isinstance(element, Frame):
             if element.get_length() < 1e-12: raise ValueError("Frame uzunluğu sıfır")
             axes = element.get_local_axes()
@@ -472,7 +472,7 @@ class Plane:
                 counts[s] += 1
         return counts
 
-    def refresh_assoc(self, math_model, scene=None):
+    def refresh_assoc(self, math_model):
         t_start = time.perf_counter()
         if not self.auto_assoc:
             return
@@ -700,7 +700,6 @@ class Plane:
 
     def apply_pending(self, math_model, project=None) -> dict:
         report = {"deleted": 0, "modified": 0, "added": 0, "draft_map": {}, "errors": []}
-        scene = project.scene if project else None
         by_op = {op: [] for op in ChangeOp.APPLY_ORDER}
         for ch in self.pending.values():
             by_op[ch.op].append(ch)
@@ -751,7 +750,7 @@ class Plane:
             self.associated.setdefault(ch.kind, set()).add(new_el.unique_id)
 
         self.pending.clear()
-        self.refresh_assoc(math_model, scene)
+        self.refresh_assoc(math_model)
         return report
 
     def _build_from_data(self, kind, data, math_model, draft_map, project=None):
@@ -762,13 +761,13 @@ class Plane:
         return fn(data, math_model, draft_map, project) if fn else None
 
     @staticmethod
-    def _resolve_node(ref, scene, draft_map):
+    def _resolve_node(ref, math_model, draft_map):
         if hasattr(ref, "unique_id"): return ref
-        if isinstance(ref, int): return scene.nodes.get(ref)
+        if isinstance(ref, int): return math_model.nodes.get(ref)
         s = str(ref)
-        if s.startswith("draft:"): return scene.nodes.get(draft_map.get(s))
-        if s.startswith("real:"): return scene.nodes.get(int(s[5:]))
-        return scene.nodes.get(int(s))
+        if s.startswith("draft:"): return math_model.nodes.get(draft_map.get(s))
+        if s.startswith("real:"): return math_model.nodes.get(int(s[5:]))
+        return math_model.nodes.get(int(s))
 
     def _build_node(self, data, math_model, draft_map, project=None):
         from domain.definition import Restraint
@@ -795,7 +794,7 @@ class Plane:
 
     def _build_poly(self, data, math_model, draft_map, project=None):
         from data.enums import PolygonType
-        from domain.polygon import Polygon
+        
         nodes = [self._resolve_node(r, math_model, draft_map) for r in (data.get("node_refs") or [])]
         nodes = [n for n in nodes if n is not None]
         if len(nodes) < 3: raise ValueError("min 3 node")

@@ -46,7 +46,7 @@ class LinkBuilder:
 
         face_normal = normalize(np.cross(p2 - p1, p3 - p1))
 
-        # Vertex'ler: pos3 + norm3
+        # Point'ler: pos3 + norm3
         verts = []
         for p in [p1, p2, p3, p4]:
             verts.extend([

@@ -5,7 +5,7 @@ from imgui_bundle import imgui
 import app.commands as cmd
 from app.commands import polygon as PLC
 from data.enums import _AREA_LOAD_DIRECTION_LABELS, _AREA_LOAD_DIRECTION_VALUES, LoadDirection
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame
 from ui.base.inspector_panel import InspectorContext
 

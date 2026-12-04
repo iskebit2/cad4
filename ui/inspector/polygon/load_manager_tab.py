@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from imgui_bundle import imgui
 import app.commands as cmd
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame
 from ui.base.inspector_panel import InspectorContext
 

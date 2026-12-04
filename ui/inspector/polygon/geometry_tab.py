@@ -5,7 +5,7 @@ from imgui_bundle import imgui
 import app.commands as cmd
 
 from data.enums import DistType, PolygonType
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from ui.base.inspector_panel import InspectorContext
 from ui.widgets.color_picker import color_edit3
 

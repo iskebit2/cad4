@@ -109,7 +109,8 @@ class ModelFilterEngine:
             return frozenset()   # boş → kısıtlama yok
         ids = set()
         for coll in (math_model.nodes, math_model.frames, math_model.areas,
-                     math_model.links, math_model.polygons, math_model.lines):
+                     math_model.links, math_model.polygons, math_model.lines,
+                     math_model.points, math_model.solids):
             for el in coll.values():
                 if cls.evaluate_element(el, query):
                     ids.add(el.unique_id)
@@ -119,7 +120,8 @@ class ModelFilterEngine:
     @classmethod
     def filter_project_elements(cls, math_model, query):
         results = {"nodes": [], "frames": [], "areas": [],
-                   "links": [], "polygons": [], "lines": []}
+                   "links": [], "polygons": [], "lines": [],
+                   "points": [], "solids": []}
         collections = {
             "nodes": math_model.nodes.values(),
             "frames": math_model.frames.values(),
@@ -127,6 +129,8 @@ class ModelFilterEngine:
             "links": math_model.links.values(),
             "polygons": math_model.polygons.values(),
             "lines": math_model.lines.values(),
+            "points": math_model.points.values(),
+            "solids": math_model.solids.values(),
         }
         for key, items in collections.items():
             for item in items:

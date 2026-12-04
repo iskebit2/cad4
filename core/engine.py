@@ -28,19 +28,19 @@ from core.selection_manager import SelectionManager
 from core.selection_policy import SelectionPolicy
 from domain.bounds import Bounds3D
 from geometry.geometry_processor import GeometryProcessor
-from logging_config import CadLogger
 from render.interactionrenderer import InteractionRenderer
 from render.mathmodelrenderer import MathModelRenderer
 from render.scenerenderer import SceneRenderer
 from render.shaderprogram import ShaderProgram
 from render.snapsquare import SnapSquareRenderer
 from tools.viewport_creation_tool import ViewportCreationTool
+from logging_config import CadLogger
+logger = CadLogger.get(__name__)
 
 if TYPE_CHECKING:
     from domain.project import Project
     from viewport.viewport import Viewport
 
-logger = CadLogger.get(__name__)
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "render" / "shaders"
 SHADER_NAMES = ("pick", "standard", "node", "simple", "2d_overlay", "preview", "grid", "axes")
@@ -48,8 +48,10 @@ SHADER_NAMES = ("pick", "standard", "node", "simple", "2d_overlay", "preview", "
 _DEFAULT_SHOW: dict[str, bool] = {
     "scene": True,
     "grid": True,
-    "polygon": True,
+    "points": True,
     "lines": True,
+    "polygon": True,
+    "solid": True,
     "area": True,
     "frame": True,
     "link": True,
@@ -395,8 +397,10 @@ class RendererPipeline:
         self.renderer.update_geo(
             project.math_model,
             project.scene,
-            polygons=geo.polygons,
+            points=geo.points,
             lines=geo.lines,
+            polygons=geo.polygons,
+            solids=geo.solids,
             grid_axes=geo.grid_axes,
             frames=geo.frames,
             nodes=geo.nodes,
@@ -563,6 +567,12 @@ class Engine:
 
         if pipe.math_model is not None:
             vp.rebuild_visible_ids(pipe.math_model)
+        if getattr(vp, "visible_ids", None) is not None:
+            pool = getattr(pipe.math_model, "all_elements", {})
+       
+            for uid, el in pool.items():
+                if getattr(el, "is_visible", True):
+                    vp.visible_ids.add(uid)
 
         is_2d = bool(getattr(vp, "is_2d", False))
         renderer = pipe.renderer

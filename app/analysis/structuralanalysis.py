@@ -69,9 +69,9 @@ class StructuralAnalysisResult:
         return data
 
 
-def _collect_fixed_dofs(scene) -> list[int]:
+def _collect_fixed_dofs(math_model) -> list[int]:
     fixed: list[int] = []
-    for node in scene.nodes.values():
+    for node in math_model.nodes.values():
         dofs = getattr(node, "dof_indices", None)
         if not dofs:
             continue
@@ -272,7 +272,7 @@ def _evaluate_combinations(
 def run_analysis(
     project,
     *,
-    scene=None,
+    math_model=None,
     n_live: float = 0.3,
     n_modes: int = 10,
     run_static: bool = True,
@@ -284,7 +284,7 @@ def run_analysis(
 ) -> StructuralAnalysisResult:
     ensure_nmm(project)
 
-    model = getattr(project, "math_model", None) or scene
+    model = getattr(project, "math_model", None) or math_model
     pre_report = validate_model(model, project, strict=validate)
     mesh = build_solver_mesh(model)
 

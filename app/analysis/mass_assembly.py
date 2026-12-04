@@ -73,9 +73,9 @@ def _pattern_kind(design_type: str) -> str:
     return "other"
 
 
-def _node_key_map(scene) -> dict[object, str]:
+def _node_key_map(math_model) -> dict[object, str]:
     out = {}
-    for key, node in scene.nodes.items():
+    for key, node in math_model.nodes.items():
         out[key] = key
         uid = getattr(node, "unique_id", None)
         if uid is not None:
@@ -259,7 +259,7 @@ def _push_block(
 
 
 def build_mass(
-    scene,
+    math_model,
     project,
     n_live: float = 0.3,
     *,
@@ -267,9 +267,9 @@ def build_mass(
 ) -> MassAssembly:
     from app.analysis.stiffness_assembly import ensure_dof_indices
 
-    num_dofs = len(scene.nodes) * 6
-    ensure_dof_indices(scene)
-    node_key_map = _node_key_map(scene)
+    num_dofs = len(math_model.nodes) * 6
+    ensure_dof_indices(math_model)
+    node_key_map = _node_key_map(math_model)
 
     patterns = getattr(project, "load_patterns", {}) or {}
     pattern_kind: dict[str, str] = {}
@@ -281,7 +281,7 @@ def build_mass(
             1.0 if k == "dead" else (n_live if k == "live" else 0.0)
         )
 
-    node_masses: dict[str, float] = {k: 0.0 for k in scene.nodes.keys()}
+    node_masses: dict[str, float] = {k: 0.0 for k in math_model.nodes.keys()}
     contributions: list[MassContribution] = []
     warnings: list[str] = []
 
@@ -301,7 +301,7 @@ def build_mass(
             MassContribution(source_type, elem_id, elem_label, pattern, mass_kg)
         )
 
-    for frame in scene.frames.values():
+    for frame in math_model.frames.values():
         sec = getattr(frame, "section", None)
         mat = getattr(sec, "material", None) if sec else None
         if mat is None:
@@ -344,7 +344,7 @@ def build_mass(
         dofs = list(dofs_i) + list(dofs_j)
         _push_block(rows, cols, vals, dofs, m_glob_ton)
 
-    for frame in scene.frames.values():
+    for frame in math_model.frames.values():
         L = frame.get_length()
         if L <= 0:
             continue
@@ -376,7 +376,7 @@ def build_mass(
             _lump_to_node(lumped_diag, frame.node_i, half, num_dofs)
             _lump_to_node(lumped_diag, frame.node_j, half, num_dofs)
 
-    for area in scene.areas.values():
+    for area in math_model.areas.values():
         nodes = getattr(area, "nodes", [])
         n_nodes = len(nodes)
         if n_nodes < 3:
@@ -422,7 +422,7 @@ def build_mass(
 
             _push_block(rows, cols, vals, tri_dofs, m_tri_ton)
 
-    for area in scene.areas.values():
+    for area in math_model.areas.values():
         geom_A = _polygon_area_3d(area.nodes)
         if geom_A <= 0:
             continue
@@ -450,7 +450,7 @@ def build_mass(
                 _lump_to_node(lumped_diag, nd, per_node, num_dofs)
             _contrib("area_uniform", area.unique_id, area.label, pat, mass_kg)
 
-    for area in scene.areas.values():
+    for area in math_model.areas.values():
         geom_A = _polygon_area_3d(area.nodes)
         if geom_A <= 0:
             continue
@@ -480,7 +480,7 @@ def build_mass(
                 _lump_to_node(lumped_diag, nd, per_node, num_dofs)
             _contrib("area_to_frame", area.unique_id, area.label, pat, mass_kg)
 
-    for key, node in scene.nodes.items():
+    for key, node in math_model.nodes.items():
         for load in getattr(node, "loads", []) or []:
             pat = getattr(load, "pattern_name", "")
             factor = pattern_factor.get(pat, 0.0)

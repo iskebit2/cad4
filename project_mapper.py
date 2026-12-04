@@ -11,7 +11,7 @@ from datetime import datetime
 # CONFIGURATION
 # ============================================================
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path("ui/panels/")
 
 OUTPUT_MAP = PROJECT_ROOT / "project_map.json"
 OUTPUT_DEPS = PROJECT_ROOT / "project_dependencies.json"

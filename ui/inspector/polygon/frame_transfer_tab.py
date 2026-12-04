@@ -8,7 +8,7 @@ from imgui_bundle import imgui
 import app.commands as cmd
 from domain.definition import FrameDistributedLoad
 from domain.element import Frame
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from tools.area_to_frame import AreaToFrame
 from ui.base.inspector_panel import InspectorContext
 

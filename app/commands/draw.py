@@ -1,5 +1,4 @@
 # app/commands/draw.py
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,11 +7,17 @@ from typing import Any
 from app.commands.base import CommandMeta, CommandResult, EditAction
 from app.commands.registry import command, factory
 from app.settings.categories import Category
+from domain.element import Line, Point, Polygon
 
 
 @dataclass
 class StartDrawTool:
     mode: str = "line"
+
+
+@dataclass
+class StartDrawPoint(StartDrawTool):
+    mode: str = "point"
 
 
 @dataclass
@@ -41,6 +46,7 @@ class StartPlane2ptZ:
 
 
 _DRAW_MODES = {
+    "point": "point",
     "line": "line",
     "poly": "sequential",
     "polygon": "sequential",
@@ -64,21 +70,56 @@ class _CommitDrawnAction(EditAction):
     def __init__(self, project, element: Any) -> None:
         self.project = project
         self.element = element
+        self._added_points: list[Point] = []
+
+    def _target_math_model(self):
+        return getattr(self.project, "math_model", None)
+
+    def _register_point_if_new(self, math_model, pt: Point | None) -> None:
+        if pt is None or not isinstance(pt, Point):
+            return
+        pts = getattr(math_model, "points", None)
+        if isinstance(pts, dict) and getattr(pt, "unique_id", None) not in pts:
+            if hasattr(math_model, "add_point"):
+                math_model.add_point(pt)
+                self._added_points.append(pt)
 
     def execute(self) -> CommandResult:
-        from domain.line import Line
-        from domain.polygon import Polygon
+        math_model = self._target_math_model()
+        if math_model is None:
+            return CommandResult(handled=False, message="Aktif model yok", level="warn")
 
-        if isinstance(self.element, Line):
-            self.project.add_line(self.element)
+        self._added_points.clear()
+
+        if isinstance(self.element, Point):
+            if hasattr(math_model, "add_point"):
+                math_model.add_point(self.element)
+            else:
+                return CommandResult(handled=False, message="add_point bulunamadı", level="warn")
+
+        elif isinstance(self.element, Line):
+            self._register_point_if_new(math_model, getattr(self.element, "p1", None))
+            self._register_point_if_new(math_model, getattr(self.element, "p2", None))
+            if hasattr(math_model, "add_line"):
+                math_model.add_line(self.element)
+            else:
+                return CommandResult(handled=False, message="add_line bulunamadı", level="warn")
+
         elif isinstance(self.element, Polygon):
-            self.project.add_polygon(self.element)
+            for pt in getattr(self.element, "points", ()):
+                self._register_point_if_new(math_model, pt)
+            if hasattr(math_model, "add_polygon"):
+                math_model.add_polygon(self.element)
+            else:
+                return CommandResult(handled=False, message="add_polygon bulunamadı", level="warn")
+
         else:
             return CommandResult(
                 handled=False,
                 message=f"Desteklenmeyen: {type(self.element).__name__}",
                 level="warn",
             )
+
         return CommandResult(
             handled=True,
             geometry_dirty=True,
@@ -87,13 +128,12 @@ class _CommitDrawnAction(EditAction):
         )
 
     def undo(self) -> None:
-        from domain.line import Line
-        from domain.polygon import Polygon
-
-        if isinstance(self.element, Line):
-            self.project.lines.pop(getattr(self.element, "unique_id", None), None)
-        elif isinstance(self.element, Polygon):
-            self.project.polygons.pop(getattr(self.element, "unique_id", None), None)
+        math_model = self._target_math_model()
+        if math_model is None:
+            return
+        math_model.remove_element(self.element)
+        for pt in reversed(self._added_points):
+            math_model.remove_element(pt)
 
 
 def _start_draw_mode(app, raw_mode: str) -> CommandResult:
@@ -110,6 +150,19 @@ def _start_draw_mode(app, raw_mode: str) -> CommandResult:
 @command(StartDrawTool)
 def _start_draw_tool(app, cmd: StartDrawTool) -> CommandResult:
     return _start_draw_mode(app, cmd.mode)
+
+
+@command(
+    StartDrawPoint,
+    CommandMeta(
+        label="Draw Point",
+        icon="point",
+        category=Category.DRAW,
+        visible_in_ui=True,
+    ),
+)
+def _start_draw_point(app, cmd: StartDrawPoint) -> CommandResult:
+    return _start_draw_mode(app, "point")
 
 
 @command(
@@ -198,6 +251,11 @@ def _start_plane_2pt_z(app, cmd: StartPlane2ptZ) -> CommandResult:
 @factory("draw")
 def _f_draw(args: list[str]):
     return StartDrawTool(mode=args[0] if args else "line")
+
+
+@factory("draw_point")
+def _f_draw_point(args: list[str]):
+    return StartDrawPoint()
 
 
 @factory("draw_line")

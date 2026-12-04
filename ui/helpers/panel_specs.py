@@ -29,6 +29,7 @@ from ui.panels.slab_analysis_panel import SlabAnalysisPanel
 from ui.panels.timber_design_panel import TimberDesignPanel
 from ui.panels.sap2000_compare_panel import Sap2000ComparePanel
 from ui.inspector.window import InspectorWindow
+from ui.panels.outliner_panel import OutlinerPanel
 
 @dataclass
 class PanelSpec:
@@ -67,6 +68,18 @@ PANELS: list[PanelSpec] = [
         shortcut="F10",
         context=("app",),
         order=15,
+    ),
+    PanelSpec(
+        cls=OutlinerPanel,
+        name="outliner",
+        title="Outliner",
+        category=Category.VIEW,
+        quick=True,
+        menu_label="Outliner",
+        icon="list",
+        shortcut="F9",
+        context=("app",),
+        order=16,
     ),
     PanelSpec(
         cls=GridPanel,

@@ -102,17 +102,17 @@ class Toolbar:
             self._put(spec.cmd)
 
     def draw(self, model_text: str = "", current_unit=None, project=None) -> None:
-        s = imgui.get_style()
-        s.window_padding = imgui.ImVec2(9, 8)
-        s.frame_padding = imgui.ImVec2(6, 3)
-        s.item_spacing = imgui.ImVec2(6, 5)
-        s.item_inner_spacing = imgui.ImVec2(5, 4)
+        # s = imgui.get_style()
+        # s.window_padding = imgui.ImVec2(9, 8)
+        # s.frame_padding = imgui.ImVec2(6, 3)
+        # s.item_spacing = imgui.ImVec2(6, 5)
+        # s.item_inner_spacing = imgui.ImVec2(5, 4)
         self._draw_main_menu_bar(model_text=model_text, current_unit=current_unit)
         # self._draw_quick_bar()
-        s.window_padding = imgui.ImVec2(0, 0)
-        s.frame_padding = imgui.ImVec2(0, 0)
-        s.item_spacing = imgui.ImVec2(4, 4)
-        s.item_inner_spacing = imgui.ImVec2(4, 4)
+        # s.window_padding = imgui.ImVec2(0, 0)
+        # s.frame_padding = imgui.ImVec2(0, 0)
+        # s.item_spacing = imgui.ImVec2(4, 4)
+        # s.item_inner_spacing = imgui.ImVec2(4, 4)
 
     def _draw_main_menu_bar(self, model_text: str = "", current_unit=None) -> None:
         if not imgui.begin_main_menu_bar():

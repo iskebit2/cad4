@@ -7,9 +7,7 @@ logger = CadLogger.get(__name__)
 
 from pyglm import glm
 
-from domain.element import Area, Frame, Link, Node
-from domain.line import Line
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon, Solid ,Area, Frame, Link, Node
 
 
 class MarqueeSelector:
@@ -279,7 +277,7 @@ class MarqueeSelector:
         cross,
     ):
 
-        if isinstance(element, Node):
+        if isinstance(element, (Node, Point)):
             return self._node_in(
                 element,
                 *minp,

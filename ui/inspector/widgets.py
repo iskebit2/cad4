@@ -1,88 +1,75 @@
 # ui/inspector/widgets.py
 from __future__ import annotations
 
-from typing import Any
-
 from imgui_bundle import imgui
 
-from domain.definition import AreaSection, LinkProp, Material, Section
 from ui.widgets.color_picker import color_edit3
 
 
-_SKIP = frozenset({
-    "element_type", "unique_id", "pick_id", "needs_update",
-    "show_axes_override", "connected", "dof_indices", "loads",
-    "is_selected", "source_node_id",
-    "node_i", "node_j", "nodes", "dist_loads",
-})
+def _scene_groups(scene, math_model=None) -> list[tuple[str, list]]:
+    """Projedeki tüm çizilen elemanları (0D..3D + Grid) ve bağımsız analiz elemanlarını toplar."""
+    groups: list[tuple[str, list]] = []
 
+    if scene is not None:
+        grid = getattr(scene, "grid", None)
+        if grid is not None:
+            groups.append(("Grid", [grid]))
 
-def _scene_groups(scene, math_model=None):
-    src = math_model or scene
-    out = [
-        ("Node", _collect(src, "Node")),
-        ("Frame", _collect(src, "Frame")),
-        ("Area", _collect(src, "Area")),
-        ("Link", _collect(src, "Link")),
-        ("Polygon", _collect(src, "Polygon")),
-        ("Line", _collect(scene or math_model, "Line") or _collect(math_model, "Line")),
-    ]
-    return out
+        for title, attr in (
+            ("Point (0D)", "points"),
+            ("Line (1D)", "lines"),
+            ("Polygon (2D)", "polygons"),
+            ("Solid (3D)", "solids"),
+        ):
+            pool = getattr(scene, attr, None)
+            items = list(pool.values()) if isinstance(pool, dict) else list(pool or [])
+            if items:
+                groups.append((title, items))
 
+    if math_model is not None:
+        for title, attr, geom_attr in (
+            ("Node (Bağımsız)", "nodes", "point"),
+            ("Frame (Bağımsız)", "frames", "line"),
+            ("Area (Bağımsız)", "areas", "polygon"),
+            ("Link (Bağımsız)", "links", "line"),
+            ("Solid (Bağımsız)", "solids", "solid"),
+        ):
+            pool = getattr(math_model, attr, None)
+            raw = list(pool.values()) if isinstance(pool, dict) else list(pool or [])
+            items = [el for el in raw if getattr(el, geom_attr, None) is None]
+            if items:
+                groups.append((title, items))
 
-def _collect(scene, type_name):
-    attr_map = {
-        "Node": "nodes", "Frame": "frames",
-        "Area": "areas", "Polygon": "polygons", "Line": "lines",
-    }
-    attr = attr_map.get(type_name)
-    if attr and hasattr(scene, attr):
-        seq = getattr(scene, attr) or []
-        if isinstance(seq, dict):
-            return list(seq.values())
-        if isinstance(seq, (list, tuple, set)):
-            return list(seq)
-        try:
-            return list(seq)
-        except TypeError:
-            pass
-    if hasattr(scene, "iter_elements"):
-        try:
-            return list(scene.iter_elements(type=type_name))
-        except (TypeError, AttributeError):
-            pass
-    if hasattr(scene, "all_elements"):
-        elems = scene.all_elements
-        if isinstance(elems, dict):
-            elems = elems.values()
-        return [e for e in elems
-                if getattr(e, "element_type", type(e).__name__) == type_name]
-    return []
+    return groups
 
 
 def _element_label(el) -> str:
     if el is None:
         return "?"
     v = getattr(el, "label", None)
-    if v not in (None, ""):
-        return str(v)
-    v = getattr(el, "name", None)
-    if v not in (None, ""):
-        return str(v)
+    if v in (None, ""):
+        v = getattr(el, "name", None)
     uid = _unique_id(el)
     t = getattr(el, "element_type", type(el).__name__)
-    if uid is not None:
-        return f"{t}_{uid}"
-    return f"{t}@{hex(id(el) & 0xFFFF)}"
+    base = str(v) if v not in (None, "") else (f"{t}_{uid}" if uid is not None else t)
+
+    st_node = getattr(el, "structural_node", None)
+    st_elem = getattr(el, "structural_elem", None)
+    if st_node is not None:
+        return f"{base}  [Node]"
+    if st_elem is not None:
+        return f"{base}  [{type(st_elem).__name__}]"
+    return base
 
 
 def _parse_filter(flt: str):
     type_hint = None
     id_hint = None
-    text = flt
+    text = (flt or "").strip().lower()
     if ":" in text:
         head, tail = text.split(":", 1)
-        if head in ("node", "frame", "area", "polygon"):
+        head = head.strip()
+        if head in ("point", "node", "line", "frame", "link", "polygon", "area", "solid", "grid"):
             type_hint = head
             text = tail.strip()
     if text.startswith("#"):
@@ -91,7 +78,7 @@ def _parse_filter(flt: str):
             text = ""
         except ValueError:
             pass
-    return type_hint, id_hint, text.strip()
+    return type_hint, id_hint, text
 
 
 def _matches(el, type_name: str, text_hint: str, id_hint) -> bool:
@@ -132,11 +119,42 @@ def _col(r, g, b, a=1.0) -> imgui.ImVec4:
 # ----------------------------------------------------------------------
 # Action
 # ----------------------------------------------------------------------
+def _trigger_action(action, obj, app) -> None:
+    if action.command is not None:
+        cmd_obj = action.command(obj) if callable(action.command) else action.command
+        if cmd_obj is not None and app is not None:
+            app.put_command(cmd_obj)
+    elif action.callback is not None and app is not None:
+        action.callback(obj, app)
+
+
+def draw_group_actions(controller, group_idx: int, actions: list, app=None) -> None:
+    if not actions:
+        return
+    obj = controller.active_objects[0] if getattr(controller, "active_objects", None) else None
+    imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(4, 4))
+    try:
+        for ai, act in enumerate(actions):
+            if ai > 0:
+                imgui.same_line()
+            if not act.enabled:
+                imgui.begin_disabled()
+            btn_text = f"{act.icon} {act.label}" if act.icon else act.label
+            clicked = imgui.button(f"{btn_text}##grp_{group_idx}_act_{ai}")
+            hovered = imgui.is_item_hovered()
+            if not act.enabled:
+                imgui.end_disabled()
+            if act.tooltip and hovered:
+                imgui.set_tooltip(act.tooltip)
+            if clicked:
+                _trigger_action(act, obj, app)
+    finally:
+        imgui.pop_style_var(1)
+
+
 def _draw_action_field(controller, field_key, action, app=None):
-    label = action.icon if action.icon else action.label
-    obj = None
-    if getattr(controller, "active_objects", None):
-        obj = controller.active_objects[0]
+    label = f"{action.icon} {action.label}" if action.icon else action.label
+    obj = controller.active_objects[0] if getattr(controller, "active_objects", None) else None
 
     if not action.enabled:
         imgui.begin_disabled()
@@ -151,15 +169,8 @@ def _draw_action_field(controller, field_key, action, app=None):
     if action.tooltip and hovered:
         imgui.set_tooltip(action.tooltip)
 
-    if not clicked:
-        return
-
-    if action.command is not None:
-        cmd_obj = action.command(obj) if callable(action.command) else action.command
-        if cmd_obj is not None and app is not None:
-            app.put_command(cmd_obj)
-    elif action.callback is not None and app is not None:
-        action.callback(obj, app)
+    if clicked:
+        _trigger_action(action, obj, app)
 
 
 # ----------------------------------------------------------------------
@@ -243,11 +254,14 @@ def _dispatch_schema(controller, field, value, mixed, catalog, app=None):
         return c, str(nv)
 
     if kind == "color":
-        rgb = list(value[:3]) if (value and len(value) >= 3) else [0.5] * 3
-        c, nv = color_edit3("",rgb)
+        if mixed or not isinstance(value, (list, tuple)) or len(value) < 3:
+            rgb = [0.8, 0.8, 0.8]
+        else:
+            rgb = [float(value[0]), float(value[1]), float(value[2])]
+        c, nv = color_edit3("", rgb)
         if not c:
             return False, None
-        alpha = value[3] if value and len(value) > 3 else 1.0
+        alpha = value[3] if isinstance(value, (list, tuple)) and len(value) > 3 else 1.0
         return True, [*nv, alpha]
 
     if kind == "enum":
@@ -313,69 +327,5 @@ def _dispatch_schema(controller, field, value, mixed, catalog, app=None):
         c, nv = imgui.input_text("##v", v)
         return c, str(nv)
 
-    if kind == "list_object":
-        return _draw_list_object(controller, field, value, mixed, catalog, app)
-
-    if kind == "list":
-        items = value if isinstance(value, (list, tuple)) else []
-        imgui.text_disabled(f"({len(items)})")
-        for it in list(items)[:30]:
-            imgui.bullet_text(str(it))
-        return False, None
-
     imgui.text_disabled(repr(value)[:80] if value is not None else "—")
     return False, None
-
-
-def _draw_list_object(controller, field, value, mixed, catalog, app=None):
-    items = list(value) if isinstance(value, list) else []
-    changed = False
-    new_items = [dict(it) if isinstance(it, dict) else it for it in items]
-
-    if imgui.button(f"+ {field.label or field.key}"):
-        new_items.append(_blank_item(field))
-        changed = True
-    imgui.same_line()
-    imgui.text_disabled(f"({len(new_items)})")
-
-    item_schema = field.item_schema or []
-    for i, it in enumerate(new_items):
-        imgui.push_id(f"{field.key}_{i}")
-        try:
-            header = f"{i}: {it.get('pattern_name', '?')}##item"
-            open_ = imgui.collapsing_header(header)
-            if open_:
-                imgui.indent(12)
-                for sub in item_schema:
-                    sub_val = it.get(sub.key)
-                    sub_changed, sub_new = _dispatch_schema(
-                        controller, sub, sub_val, False, catalog, app,
-                    )
-                    if sub_changed:
-                        it[sub.key] = sub_new
-                        changed = True
-                imgui.unindent(12)
-            if imgui.button(f"Sil##{i}"):
-                new_items.pop(i)
-                changed = True
-                break
-        finally:
-            imgui.pop_id()
-
-    return changed, new_items if changed else None
-
-
-def _blank_item(field):
-    item = {}
-    for sub in (field.item_schema or []):
-        if sub.kind == "bool":
-            item[sub.key] = False
-        elif sub.kind == "int":
-            item[sub.key] = 0
-        elif sub.kind == "float":
-            item[sub.key] = 0.0
-        elif sub.kind == "enum" and sub.choices:
-            item[sub.key] = sub.choices[0]
-        else:
-            item[sub.key] = ""
-    return item

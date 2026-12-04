@@ -1,5 +1,294 @@
-2026-12-03 19:59:41 [INFO    ] cad.app.cad_window: [CadWindow] Hazır: 1280x800
-2026-12-03 19:59:41 [INFO    ] cad.core.engine: GL_VERSION: b'3.3.0 NVIDIA 581.80'
-2026-12-03 19:59:41 [INFO    ] cad.render.global_axis_renderer: [GlobalAxis] Hazır (vao=1, u_mvp=0)
-2026-12-03 19:59:41 [INFO    ] cad.render.axes_renderer: [LocalAxes] Hazır — 6 vertex, u_mvp_loc=0
-2026-12-03 19:59:42 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (27 panel)
+2026-12-05 02:06:39 [INFO    ] cad.app.cad_window: [CadWindow] Hazır: 1280x800
+2026-12-05 02:06:39 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: YENİ SAHNE
+2026-12-05 02:06:39 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-05 02:06:39 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-05 02:06:39 [INFO    ] cad.core.engine: GL_VERSION: b'3.3.0 NVIDIA 581.80'
+2026-12-05 02:06:39 [INFO    ] cad.render.global_axis_renderer: [GlobalAxis] Hazır (vao=1, u_mvp=0)
+2026-12-05 02:06:39 [INFO    ] cad.render.axes_renderer: [LocalAxes] Hazır — 6 vertex, u_mvp_loc=0
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:06:39 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:06:39 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:06:39 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (28 panel)
+2026-12-05 02:06:41 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:06:53 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-05 02:06:57 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='D:\\Program\\cad4\\model.cd4')
+2026-12-05 02:06:57 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: model.cd4
+2026-12-05 02:06:57 [DEBUG   ] cad.app.services.project_service: [Project Service] ui reset_all:
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] ui reset_all:
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] after reg
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] inspector:
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] inspector set_selection:
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] reset_scene
+2026-12-05 02:06:57 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:06:57 [DEBUG   ] cad.ui.ui_host: [UI] _ensure_default_viewport
+2026-12-05 02:06:57 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-05 02:06:57 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:06:57 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:06:57 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-05 02:06:59 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-05 02:07:00 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:07:03 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:07:03 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:07:10 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:07:26 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:07:28 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='s2k_panel')
+2026-12-05 02:07:31 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='inspector_panel')
+2026-12-05 02:07:37 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:07:45 [DEBUG   ] cad.app.cad_app: [App] ShowAll()
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:07:45 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:07:47 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:07:50 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:07:52 [DEBUG   ] cad.app.cad_app: [App] Redo()
+2026-12-05 02:07:54 [DEBUG   ] cad.app.cad_app: [App] Undo()
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:07:54 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:07:55 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:01 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:04 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:07 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:10 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:15 [DEBUG   ] cad.app.cad_app: [App] SetUnitSystem(unit_system=None, reason='ui')
+2026-12-05 02:08:16 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:20 [DEBUG   ] cad.app.cad_app: [App] SetUnitSystem(unit_system=<UnitSystem.KN_M: 'kN, m, C'>, reason='status_bar')
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:08:20 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:08:28 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:08:34 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:41 [DEBUG   ] cad.app.cad_app: [App] SetUnitSystem(unit_system=<UnitSystem.N_MM: 'N, mm, C'>, reason='status_bar')
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] pick_pass.clear_registry
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] point_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] line_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] polygon_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] solid_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] frame_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] node_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] area_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] link_r.update
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] _update_bounds
+2026-12-05 02:08:41 [DEBUG   ] cad.render.mathmodelrenderer: [update_geo] update_sel
+2026-12-05 02:08:42 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:44 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:46 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:08:49 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:09:01 [DEBUG   ] cad.app.cad_app: [App] OpenViewport(preset='xy')
+2026-12-05 02:09:05 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:09:06 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:09:07 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:09:08 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-05 02:09:09 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:09:12 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='Viewport')
+2026-12-05 02:09:14 [DEBUG   ] cad.app.cad_app: [App] FitView(target='Viewport')
+2026-12-05 02:09:15 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='Viewport')
+2026-12-05 02:09:48 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:09:49 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:09:52 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:10:11 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target=None)
+2026-12-05 02:10:14 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='visibility')
+2026-12-05 02:10:40 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-05 02:10:43 [DEBUG   ] cad.app.cad_app: [App] RunAnalysis(ensure_seismic=True)
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 1: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 2: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 3: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 4: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 5: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 6: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 7: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 8: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 9: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 10: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 11: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 12: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 13: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 14: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 15: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 16: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 17: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 18: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 19: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 20: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 21: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 22: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 23: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 24: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 25: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 26: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 27: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 28: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 29: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 30: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 31: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 32: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 33: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 34: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 35: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 36: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 37: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 38: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 39: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 40: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 41: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 42: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A1: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A2: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A3: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A4: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A5: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:43 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A6: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [DEBUG   ] cad.app.cad_app: [App] RunAnalysis(ensure_seismic=True)
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 1: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 2: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 3: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 4: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 5: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 6: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 7: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 8: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 9: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 10: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 11: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 12: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 13: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 14: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 15: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 16: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 17: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 18: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 19: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 20: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 21: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 22: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 23: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 24: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 25: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 26: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 27: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 28: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 29: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 30: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 31: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 32: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 33: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 34: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 35: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 36: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 37: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 38: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 39: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 40: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 41: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 42: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A1: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A2: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A3: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A4: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A5: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:50 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A6: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [DEBUG   ] cad.app.cad_app: [App] RunAnalysis(ensure_seismic=True)
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 1: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 2: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 3: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 4: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 5: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 6: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 7: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 8: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 9: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 10: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 11: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 12: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 13: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 14: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 15: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 16: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 17: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 18: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 19: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 20: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 21: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 22: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 23: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 24: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 25: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 26: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 27: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 28: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 29: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 30: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 31: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 32: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 33: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=12).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 34: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 35: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 36: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 37: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'min_num_sta' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 38: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=10).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 39: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=14).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 40: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 41: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] 42: auto_mesh açık fakat mesh_num_segments/mesh_max_length tanımsız; 'max_sta_spcg' fallback kullanılacak (n_segments=2).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A1: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A2: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A3: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A4: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A5: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).
+2026-12-05 02:10:53 [INFO    ] cad.app.analysis.validation: [Validation/WARN] A6: kalınlık ≈0 → 'load transfer' alanı olarak yorumlanacak (K/M'ye katkısı yok).

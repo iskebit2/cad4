@@ -123,7 +123,7 @@ class _ProjectProbe:
         self.area_ids: list[int] = list(getattr(self.mm, "areas", {}).keys())
         self.link_ids: list[int] = list(getattr(self.mm, "links", {}).keys())
 
-        poly_dict = getattr(project, "polygons", None) or getattr(self.mm, "polygons", None) or {}
+        poly_dict = getattr(self.mm, "polygons", None) or {}
         self.polygon_ids: list[int] = list(poly_dict.keys())
         self.all_ids: list[int] = list(getattr(self.mm, "all_elements", {}).keys())
 

@@ -106,12 +106,12 @@ class WindSceneAdapter:
         }
 
         target_polygons = [
-            p for p in project.polygons.values()
+            p for p in project.math_model.polygons.values()
             if p.poly_type in explicit_surfaces or not getattr(p, "is_temporary", False)
         ]
 
         if not target_polygons:
-            target_polygons = list(project.polygons.values())
+            target_polygons = list(project.math_model.polygons.values())
 
         points, polygons = WindSceneAdapter._extract_points_and_polygons(
             project, target_polygons, to_wind_length,

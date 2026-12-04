@@ -80,7 +80,7 @@ class AnalysisManagerPanel(PanelBase):
     def _project(self):
         return getattr(self.app, "current_project", None) if self.app else None
 
-    def _scene(self):
+    def _math_model(self):
         eng = getattr(self.app, "engine", None) if self.app else None
         return getattr(eng, "math_model", None) if eng else None
 
@@ -93,9 +93,9 @@ class AnalysisManagerPanel(PanelBase):
     def _run_analysis(self):
         if self._is_running:
             return
-        scene = self._scene()
+        math_model = self._math_model()
         project = self._project()
-        if scene is None or project is None:
+        if math_model is None or project is None:
             self._status_msg = "Sahne/proje yok"
             return
 
@@ -122,7 +122,7 @@ class AnalysisManagerPanel(PanelBase):
 
         def _worker():
             try:
-                bundle = AnalysisService.run(scene, project, opts)
+                bundle = AnalysisService.run(math_model, project, opts)
                 forces: dict[str, dict[int, FrameForceResult]] = {}
                 if (
                     do_forces
@@ -347,7 +347,7 @@ class AnalysisManagerPanel(PanelBase):
 
         disabled = (
             self._is_running
-            or self._scene() is None
+            or self._math_model() is None
             or self._project() is None
         )
         if disabled:

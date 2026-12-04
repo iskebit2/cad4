@@ -57,7 +57,7 @@ class AnalysisService:
         ps = getattr(self.app, "project_service", None)
         return getattr(ps, "project", None) if ps is not None else None
 
-    def _scene(self):
+    def _math_model(self):
         proj = self._project()
         if proj is not None and getattr(proj, "math_model", None) is not None:
             return proj.math_model
@@ -140,16 +140,16 @@ class AnalysisService:
         )
 
     def execute_analysis(self, *, ensure_seismic: bool = True) -> tuple[AnalysisBundle, dict[str, dict[int, FrameForceResult]]]:
-        scene = self._scene()
+        math_model = self._math_model()
         proj = self._project()
-        if scene is None or proj is None:
+        if math_model is None or proj is None:
             raise RuntimeError("Aktif sahne veya proje bulunamadı.")
 
         if ensure_seismic:
             self.ensure_seismic()
 
         opts = self.build_options()
-        bundle = CoreAnalysisRunner.run(scene, proj, opts)
+        bundle = CoreAnalysisRunner.run(math_model, proj, opts)
         forces: dict[str, dict[int, FrameForceResult]] = {}
 
         if (

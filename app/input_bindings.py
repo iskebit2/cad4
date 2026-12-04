@@ -1,3 +1,4 @@
+# app/input_bindings.py
 from __future__ import annotations
 
 import shlex
@@ -79,6 +80,7 @@ def apply_shortcuts(
     if hasattr(engine_input, "clear_bindings"):
         engine_input.clear_bindings()
 
+    put = command_queue.put if hasattr(command_queue, "put") else command_queue
     dropped: list[str] = []
     overrides = shortcut_store.load()
     bound_expressions: set[str] = set()
@@ -98,7 +100,7 @@ def apply_shortcuts(
         def _emit(expr=cmd_id) -> None:
             cmd = _build_command(registry, expr)
             if cmd is not None:
-                command_queue.put(cmd)
+                put(cmd)
 
         engine_input.bind(key, mask, _emit)
 
@@ -114,7 +116,7 @@ def apply_shortcuts(
         def _emit_override(raw=expr) -> None:
             cmd = _build_command(registry, raw)
             if cmd is not None:
-                command_queue.put(cmd)
+                put(cmd)
 
         engine_input.bind(key, mask, _emit_override)
 

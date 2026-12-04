@@ -269,9 +269,9 @@ def triangle_shell_stiffness_3d(
     return 0.5 * (k_glob + k_glob.T)
 
 
-def ensure_dof_indices(scene, dof_map: dict[str, int] | None = None) -> dict[str, int]:
+def ensure_dof_indices(math_model, dof_map: dict[str, int] | None = None) -> dict[str, int]:
     resolved_map: dict[str, int] = {}
-    for i, (n_key, node) in enumerate(scene.nodes.items()):
+    for i, (n_key, node) in enumerate(math_model.nodes.items()):
         base = dof_map[n_key] if (dof_map is not None and n_key in dof_map) else (i * 6)
         node.dof_indices = [base + d for d in range(6)]
         resolved_map[n_key] = base
@@ -394,15 +394,15 @@ def _assemble_link(
 
 
 def build_stiffness(
-    scene,
+    math_model,
     project,
     *,
     dof_map: dict[str, int] | None = None,
     validate: bool = True,
     use_shear_deform: bool = True,
 ) -> StiffnessAssembly:
-    ensure_dof_indices(scene, dof_map=dof_map)
-    num_dofs = len(scene.nodes) * 6
+    ensure_dof_indices(math_model, dof_map=dof_map)
+    num_dofs = len(math_model.nodes) * 6
 
     rows: list[np.ndarray] = []
     cols: list[np.ndarray] = []
@@ -414,25 +414,25 @@ def build_stiffness(
     link_count = 0
     spring_node_count = 0
 
-    for node in scene.nodes.values():
+    for node in math_model.nodes.values():
         if _assemble_node_springs(node, rows, cols, vals, num_dofs):
             spring_node_count += 1
 
-    for frame in scene.frames.values():
+    for frame in math_model.frames.values():
         err = _assemble_frame(frame, rows, cols, vals, num_dofs, use_shear_deform=use_shear_deform)
         if err is None:
             frame_count += 1
         else:
             skipped.append((str(getattr(frame, "label", "?")), err))
 
-    for area_key, area in getattr(scene, "areas", {}).items():
+    for area_key, area in math_model.areas.items():
         err = _assemble_area(area, rows, cols, vals, num_dofs)
         if err is None:
             area_count += 1
         else:
             skipped.append((str(getattr(area, "label", f"Area {area_key}")), err))
 
-    for link_key, link in getattr(scene, "links", {}).items():
+    for link_key, link in math_model.links.items():
         err = _assemble_link(link, project, rows, cols, vals, num_dofs)
         if err is None:
             link_count += 1

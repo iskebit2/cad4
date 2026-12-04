@@ -102,6 +102,7 @@ class CadApp:
 
     def put_command(self, command: Any) -> None:
         if command is not None:
+            logger.debug(f"[App] {command}")
             self.command_queue.put(command)
 
     def execute_command(self, command: Any) -> CommandResult:
@@ -148,12 +149,21 @@ class CadApp:
         proj = self.current_project
         if eng is None or proj is None:
             return
+        if getattr(proj, "scene", None) is not None and hasattr(proj.scene, "refresh_bounds"):
+            proj.scene.refresh_bounds()
+        if getattr(proj, "math_model", None) is not None and hasattr(proj.math_model, "refresh_bounds"):
+            proj.math_model.refresh_bounds()
+
         eng.update_geo(proj)
-        if self.viewport_manager is not None and eng.math_model is not None:
+
+        if self.viewport_manager is not None:
             vps = self.viewport_manager.viewports
             it = vps.values() if isinstance(vps, dict) else vps
             for vp in it:
-                vp.rebuild_visible_ids(eng.math_model)
+                if hasattr(vp, "invalidate"):
+                    vp.invalidate()
+                if eng.math_model is not None:
+                    vp.rebuild_visible_ids(eng.math_model)
 
     def register_hover_listener(self, listener: Any) -> None:
         if listener not in self._hover_listeners:
@@ -186,8 +196,8 @@ class CadApp:
         self.height = max(1, int(height))
         if self.engine is not None:
             self.engine.resize(self.width, self.height)
-        if self.viewport_manager is not None:
-            self.viewport_manager.resize(self.width, self.height)
+        # if self.viewport_manager is not None:
+        #     self.viewport_manager.resize(self.width, self.height)
 
     def render(self) -> None:
         if self.engine is not None and self.viewport_manager is not None:

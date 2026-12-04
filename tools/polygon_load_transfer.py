@@ -10,7 +10,7 @@ import numpy as np
 
 from data.enums import DistType, LoadDirection
 from domain.definition import AreaUniformLoad, FrameDistributedLoad
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 
 _EPS = 1e-9
 

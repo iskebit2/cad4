@@ -81,7 +81,7 @@ class SceneBuilder:
         restraint: dict[str, bool] | Restraint | None = None,
     ) -> Node:
         restraint_obj = Restraint(**restraint) if isinstance(restraint, dict) else restraint
-        node = Node(x, y, z, label, restraint_obj)
+        node = Node(x, y, z, label=label, restraint=restraint_obj)
         self.math_model.add_node(node)
         if label:
             self._node_cache[label] = node
@@ -120,7 +120,7 @@ class SceneBuilder:
             self._node_cache[n] if isinstance(n, str) else n
             for n in nodes
         ]
-        area = Area(area_nodes, thickness, label)
+        area = Area(nodes=area_nodes, thickness=thickness, label=label)
         self.math_model.add_area(area)
         return area
 
@@ -136,6 +136,6 @@ class SceneBuilder:
         if isinstance(node_j, str):
             node_j = self._node_cache[node_j]
 
-        link = Link(node_i, node_j, prop_name, label)
+        link = Link(node_i=node_i, node_j=node_j, propname=prop_name, label=label)
         self.math_model.add_link(link)
         return link

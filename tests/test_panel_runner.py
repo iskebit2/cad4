@@ -7,7 +7,7 @@ from typing import Any, Callable
 from dataclasses import dataclass, field
 
 from core.input_manager import InputManager
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from domain.project import Project
 from data.enums import PolygonType
 from assets.themes import _load_fonts, _apply_dark_theme

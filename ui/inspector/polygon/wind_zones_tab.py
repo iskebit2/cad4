@@ -5,7 +5,7 @@ from statistics import mean
 from imgui_bundle import imgui
 import app.commands as cmd
 from core.units import Dimension, UnitSystem, convert_value
-from domain.polygon import Polygon
+from domain.element import Point, Line, Polygon
 from ui.base.inspector_panel import InspectorContext
 
 

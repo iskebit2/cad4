@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Iterator, TYPE_CHECKING
 import numpy as np
 from pyglm import glm
 from core.id_manager import IDManager
@@ -10,19 +10,22 @@ from core.units import Dimension
 from data import enums as E
 from domain import definition as D
 
-def id_to_color(obj_id: int) -> tuple[float, float, float]:
-    return (
-        ((obj_id >> 0) & 0xFF) / 255.0,
-        ((obj_id >> 8) & 0xFF) / 255.0,
-        ((obj_id >> 16) & 0xFF) / 255.0,
-    )
+import weakref
+from tools.polygon_frame_assoc import (
+    angle_to_axis_deg,
+    passes_direction_filter,
+    segment_hits_band_and_box,
+)
 
-def color_to_id(r, g, b) -> int:
-    return int(r) + (int(g) << 8) + (int(b) << 16)
 
-@dataclass
+def _coords(v) -> tuple[float, float, float]:
+    return (v.x, v.y, v.z)
+
+@dataclass(eq=False)
 class Element:
     label: str = ""
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
     is_selected: bool = False
     is_visible: bool = True
     needs_update: bool = True
@@ -42,11 +45,418 @@ class Element:
     def mark_dirty(self) -> None:
         self.needs_update = True
 
+# ============================================================================
+# 0B: POINT (Tek Koordinat Kaynağı)
+# ============================================================================
+@dataclass(init=False)
+class Point(Element):
+    __unit_schema__ = {
+        "_x": Dimension.LENGTH,
+        "_y": Dimension.LENGTH,
+        "_z": Dimension.LENGTH,
+    }
 
+    def __init__(
+        self,
+        x: float = 0.0,
+        y: float = 0.0,
+        z: float = 0.0,
+        label: str = "",
+        **kwargs,
+    ) -> None:
+        super().__init__(label=label, **kwargs)
+        self._x = float(x)
+        self._y = float(y)
+        self._z = float(z)
+        self.element_type = "Point"
+        if self.color is None:
+            self.color = [0.75, 0.85, 1.0]
+        # Bu noktaya bağlı geometrik ve yapısal elemanlar (weakref ile bellek sızıntısı önlenir)
+        self._dependents: weakref.WeakSet[Element] = weakref.WeakSet()
+        self.structural_node: Node | None = None
+
+    def register_dependent(self, elem: Element) -> None:
+        if elem is not None and elem is not self:
+            self._dependents.add(elem)
+
+    def unregister_dependent(self, elem: Element) -> None:
+        self._dependents.discard(elem)
+
+    def _notify_moved(self) -> None:
+        self.mark_dirty()
+        if self.structural_node is not None:
+            self.structural_node.mark_dirty()
+        for dep in list(self._dependents):
+            dep.mark_dirty()
+
+    @property
+    def x(self) -> float:
+        return self._x
+
+    @x.setter
+    def x(self, v: float) -> None:
+        self._x = float(v)
+        self._notify_moved()
+
+    @property
+    def y(self) -> float:
+        return self._y
+
+    @y.setter
+    def y(self, v: float) -> None:
+        self._y = float(v)
+        self._notify_moved()
+
+    @property
+    def z(self) -> float:
+        return self._z
+
+    @z.setter
+    def z(self, v: float) -> None:
+        self._z = float(v)
+        self._notify_moved()
+
+    @property
+    def coords(self) -> tuple[float, float, float]:
+        return (self._x, self._y, self._z)
+
+    def set_coords(self, x: float, y: float, z: float) -> None:
+        self._x, self._y, self._z = float(x), float(y), float(z)
+        self._notify_moved()
+
+    @property
+    def is_structural(self) -> bool:
+        return self.structural_node is not None
+
+    def distance_to(self, other: "Point") -> float:
+        return math.dist(self.coords, other.coords)
+
+    def copy(self) -> "Point":
+        return Point(self._x, self._y, self._z, label=self.label)
+
+
+
+
+
+# ============================================================================
+# 1B: LINE (Saf 1B Geometri — Kesit/Analiz Alanı Yok)
+# ============================================================================
+@dataclass(eq=False)
+class Line(Element):
+    p1: Point = field(default_factory=Point)
+    p2: Point = field(default_factory=Point)
+    width: float = 1.0
+    style: str = "solid"
+    is_column: bool = False
+    element_type: str = "Line"
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.color is None:
+            self.color = (1.0, 1.0, 1.0)
+        elif isinstance(self.color, list):
+            self.color = tuple(self.color[:3])
+        self._bind_points()
+        self.structural_elem: Element | None = None
+
+    def _bind_points(self) -> None:
+        if isinstance(self.p1, Point):
+            self.p1.register_dependent(self)
+        if isinstance(self.p2, Point):
+            self.p2.register_dependent(self)
+
+    def set_endpoints(self, p1: Point, p2: Point) -> None:
+        if isinstance(self.p1, Point):
+            self.p1.unregister_dependent(self)
+        if isinstance(self.p2, Point):
+            self.p2.unregister_dependent(self)
+        self.p1 = p1
+        self.p2 = p2
+        self._bind_points()
+        self.mark_dirty()
+
+    def mark_dirty(self) -> None:
+        super().mark_dirty()
+        if getattr(self, "structural_elem", None) is not None:
+            self.structural_elem.mark_dirty()
+
+    # Geriye dönük uyumluluk (v1 / v2)
+    @property
+    def v1(self) -> Point:
+        return self.p1
+
+    @v1.setter
+    def v1(self, pt: Point) -> None:
+        self.set_endpoints(pt, self.p2)
+
+    @property
+    def v2(self) -> Point:
+        return self.p2
+
+    @v2.setter
+    def v2(self, pt: Point) -> None:
+        self.set_endpoints(self.p1, pt)
+
+    @property
+    def vertices(self) -> tuple[Point, Point]:
+        return (self.p1, self.p2)
+
+    @property
+    def is_structural(self) -> bool:
+        return getattr(self, "structural_elem", None) is not None
+
+    @property
+    def length(self) -> float:
+        return self.p1.distance_to(self.p2)
+
+    def midpoint(self) -> tuple[float, float, float]:
+        return (
+            (self.p1.x + self.p2.x) * 0.5,
+            (self.p1.y + self.p2.y) * 0.5,
+            (self.p1.z + self.p2.z) * 0.5,
+        )
+
+    def direction(self) -> tuple[float, float, float]:
+        dx = self.p2.x - self.p1.x
+        dy = self.p2.y - self.p1.y
+        dz = self.p2.z - self.p1.z
+        L = math.hypot(dx, dy, dz)
+        return (1.0, 0.0, 0.0) if L < 1e-9 else (dx / L, dy / L, dz / L)
+
+    def endpoints(self):
+        return (self.p1.coords, self.p2.coords)
+
+    def copy(self) -> "Line":
+        return Line(
+            p1=self.p1.copy(),
+            p2=self.p2.copy(),
+            color=self.color,
+            width=self.width,
+            style=self.style,
+            label=self.label,
+            is_column=self.is_column,
+        )
+
+
+# ============================================================================
+# 2B: POLYGON (Saf 2B Geometri — Kalınlık/Malzeme Yok)
+# ============================================================================
+@dataclass(eq=False)
+class Polygon(Element):
+    points: list[Point] = field(default_factory=list)
+    poly_type: E.PolygonType = E.PolygonType.GENERIC
+    dist_type: E.DistType = E.DistType.TWO_WAY
+    is_temporary: bool = False
+    zone_children_by_direction: dict = field(default_factory=dict)
+    show_zones_direction: str | None = None
+
+    # Assoc
+    assoc_auto: bool = True
+    assoc_depth: float = 500.0
+    assoc_ignore_bounds: bool = False
+    assoc_direction_filter: bool = True
+    assoc_angle_tol_deg: float = 10.0
+    associated: set[int] = field(default_factory=set)
+    excluded: set[int] = field(default_factory=set)
+    association_revision: int = 0
+
+    element_type: str = "Polygon"
+
+    def __init__(self, points: list[Point] | None = None, nodes: list[Point] | None = None, **kwargs):
+        pts = points if points is not None else (nodes if nodes is not None else [])
+        elem_keys = {
+            "label", "is_selected", "is_visible", "needs_update",
+            "color", "show_axes_override", "unique_id", "pick_id", "element_type",
+        }
+        elem_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in elem_keys}
+        elem_kwargs.setdefault("element_type", "Polygon")
+        super().__init__(**elem_kwargs)
+
+        self.points = list(pts)
+        self.zone_children_by_direction = {}
+        self.associated = set()
+        self.excluded = set()
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+        if self.color is None or len(self.color) < 4:
+            self.color = [0.8, 0.3, 0.8, 0.6]
+        self._bind_points()
+        self.structural_elem: Element | None = None
+
+    def mark_dirty(self) -> None:
+        super().mark_dirty()
+        if getattr(self, "structural_elem", None) is not None:
+            self.structural_elem.mark_dirty()
+
+    def _bind_points(self) -> None:
+        for pt in self.__dict__.get("points", ()):
+            if isinstance(pt, Point):
+                pt.register_dependent(self)
+
+    def set_points(self, points: list[Point]) -> None:
+        old_pts = self.__dict__.get("points") or []
+        for pt in old_pts:
+            if isinstance(pt, Point):
+                pt.unregister_dependent(self)
+        self.points = list(points)
+        self._bind_points()
+        self.mark_dirty()
+
+    @property
+    def nodes(self) -> list[Point]:
+        if "points" not in self.__dict__:
+            self.points = []
+        return self.points
+
+    @nodes.setter
+    def nodes(self, pts: list[Point]) -> None:
+        self.set_points(pts)
+
+    def is_valid(self) -> bool:
+        return len(self.__dict__.get("points") or ()) >= 3
+
+    @property
+    def is_structural(self) -> bool:
+        return getattr(self, "structural_elem", None) is not None
+
+    def centroid(self) -> tuple[float, float, float]:
+        if not self.points:
+            return (0.0, 0.0, 0.0)
+        n = len(self.points)
+        return (
+            sum(p.x for p in self.points) / n,
+            sum(p.y for p in self.points) / n,
+            sum(p.z for p in self.points) / n,
+        )
+
+    @staticmethod
+    def calculate_normal(nodes, use_newell: bool = True) -> glm.vec3:
+        n = glm.vec3(0, 0, 0)
+        if use_newell:
+            N = len(nodes)
+            for i in range(N):
+                a = _coords(nodes[i])
+                b = _coords(nodes[(i + 1) % N])
+                n.x += (a[1] - b[1]) * (a[2] + b[2])
+                n.y += (a[2] - b[2]) * (a[0] + b[0])
+                n.z += (a[0] - b[0]) * (a[1] + b[1])
+        else:
+            if len(nodes) < 3:
+                return glm.vec3(0, 0, 1)
+            a, b, c = _coords(nodes[0]), _coords(nodes[1]), _coords(nodes[2])
+            v1 = glm.vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+            v2 = glm.vec3(c[0] - a[0], c[1] - a[1], c[2] - a[2])
+            n = glm.cross(v1, v2)
+        L = glm.length(n)
+        return n / L if L > 1e-9 else glm.vec3(0, 0, 1)
+
+    @staticmethod
+    def calculate_plane_axes(nodes) -> tuple[glm.vec3, glm.vec3, glm.vec3]:
+        N = Polygon.calculate_normal(nodes)
+        a = _coords(nodes[0])
+        b = _coords(nodes[1])
+        u = glm.vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        u = u - N * glm.dot(u, N)
+        if glm.length(u) < 1e-6:
+            u = glm.vec3(1, 0, 0) - N * N.x
+        u = glm.normalize(u)
+        v = glm.normalize(glm.cross(N, u))
+        return u, v, N
+
+    def get_plane_frame(self):
+        if len(self.points) < 3:
+            return (glm.vec3(0), glm.vec3(1, 0, 0), glm.vec3(0, 1, 0), glm.vec3(0, 0, 1))
+        u, v, n = self.calculate_plane_axes(self.points)
+        cx, cy, cz = self.centroid()
+        return glm.vec3(cx, cy, cz), u, v, n
+
+    def is_load_transfer(self) -> bool:
+        return self.poly_type in E.LOAD_TRANSFER_POLYGON_TYPES
+
+    def assoc_plane(self, *, depth: float | None = None):
+        from domain.plane import Plane
+        pl = Plane.from_polygon(self)
+        d = self.assoc_depth if depth is None else float(depth)
+        pl.depth_minus = pl.depth_plus = d
+        us = [pl.to_2d(_coords(n))[0] for n in self.points]
+        vs = [pl.to_2d(_coords(n))[1] for n in self.points]
+        pl.set_bounds(min(us), max(us), min(vs), max(vs), recenter=False)
+        return pl
+
+    def _assoc_tolerance(self, pl, world_pts) -> float:
+        scale = max(1.0, abs(pl.u_min), abs(pl.u_max), abs(pl.v_min), abs(pl.v_max), pl.depth_minus, pl.depth_plus)
+        world = max(1.0, max(float(np.max(np.abs(p))) for p in world_pts))
+        return max(scale * 1e-9, world * 32.0 * np.finfo(float).eps)
+
+    def refresh_assoc(self, math_model, *, force: bool = False, write: bool = True, excluded_override: set[int] | None = None) -> set[int]:
+        if not force and not self.assoc_auto:
+            return self.associated
+        excluded = self.excluded if excluded_override is None else excluded_override
+        pl = self.assoc_plane()
+        lower = np.array((pl.u_min, pl.v_min, -pl.depth_minus))
+        upper = np.array((pl.u_max, pl.v_max, pl.depth_plus))
+        tol = self._assoc_tolerance(pl, [np.asarray(_coords(n), float) for n in self.points])
+        apply_direction = self.assoc_direction_filter and self.dist_type != E.DistType.TWO_WAY
+        associated: set[int] = set()
+        for uid, fr in (math_model.frames.items() if math_model else ()):
+            p1 = np.asarray(_coords(fr.node_i), float)
+            p2 = np.asarray(_coords(fr.node_j), float)
+            a = pl.world_to_local(p1)
+            b = pl.world_to_local(p2)
+            if not segment_hits_band_and_box(a, b, lower, upper, ignore_bounds=self.assoc_ignore_bounds, tol=tol):
+                continue
+            if apply_direction and not passes_direction_filter(p2 - p1, pl.u, pl.v, self.dist_type, self.assoc_angle_tol_deg):
+                continue
+            if uid in excluded:
+                continue
+            associated.add(int(uid))
+        if write:
+            self.associated = associated
+            self.association_revision += 1
+        return associated
+
+
+# ============================================================================
+# 3B: SOLID (Stok 3B Hacim Geometrisi)
+# ============================================================================
+@dataclass(eq=False)
+class Solid(Element):
+    points: list[Point] = field(default_factory=list)
+    faces: list[Polygon] = field(default_factory=list)
+    element_type: str = "Solid"
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.color is None:
+            self.color = [0.45, 0.75, 0.85, 0.75]
+        for pt in self.points:
+            if isinstance(pt, Point):
+                pt.register_dependent(self)
+        self.structural_elem: Element | None = None
+
+    @property
+    def is_structural(self) -> bool:
+        return getattr(self, "structural_elem", None) is not None
+
+    def centroid(self) -> tuple[float, float, float]:
+        if not self.points:
+            return (0.0, 0.0, 0.0)
+        n = len(self.points)
+        return (
+            sum(p.x for p in self.points) / n,
+            sum(p.y for p in self.points) / n,
+            sum(p.z for p in self.points) / n,
+        )
+    
+
+
+# ============================================================================
+# NODE -> Point Sarmalayıcısı (0B Analiz Düğümü)
+# ============================================================================
 @dataclass(init=False)
 class Node(Element):
     DOF_ORDER = ("ux", "uy", "uz", "rx", "ry", "rz")
-
     __unit_schema__ = {
         "_x": Dimension.LENGTH, "_y": Dimension.LENGTH, "_z": Dimension.LENGTH,
         "mass_1": Dimension.MASS, "mass_2": Dimension.MASS, "mass_3": Dimension.MASS,
@@ -56,42 +466,13 @@ class Node(Element):
         "spring_u1": Dimension.FORCE, "spring_u2": Dimension.FORCE, "spring_u3": Dimension.FORCE,
         "spring_r1": Dimension.MOMENT, "spring_r2": Dimension.MOMENT, "spring_r3": Dimension.MOMENT,
     }
-
-    restraint: D.Restraint | None = None
-    dof_indices: list[int | None] = field(default_factory=lambda: [None] * 6)
-    connected: list[tuple[E.ObjType, int]] = field(default_factory=list)
-    loads: list[D.PointLoad] = field(default_factory=list)
-    coord_sys: str = "GLOBAL"
-    coord_type: str = "Cartesian"
-    special_jt: bool = False
-    constraint_name: str | None = None
-    mass_coord_sys: str = "Joint Local"
-    load_pattern: str = ""
-    
-    mass_1: float = 0.0
-    mass_2: float = 0.0
-    mass_3: float = 0.0
-    mmi_1: float = 0.0
-    mmi_2: float = 0.0
-    mmi_3: float = 0.0
-    added_mass_1: float = 0.0
-    added_mass_2: float = 0.0
-    added_mass_3: float = 0.0
-    added_mmi_1: float = 0.0
-    added_mmi_2: float = 0.0
-    added_mmi_3: float = 0.0
-    spring_u1: float = 0.0
-    spring_u2: float = 0.0
-    spring_u3: float = 0.0
-    spring_r1: float = 0.0
-    spring_r2: float = 0.0
-    spring_r3: float = 0.0
-
     def __init__(
         self,
         x: float = 0.0,
         y: float = 0.0,
         z: float = 0.0,
+        *,
+        point: Point | None = None,
         label: str = "",
         restraint: D.Restraint | None = None,
         dof_indices=None,
@@ -103,30 +484,22 @@ class Node(Element):
         constraint_name: str | None = None,
         mass_coord_sys: str = "Joint Local",
         load_pattern: str = "",
-        mass_1: float = 0.0,
-        mass_2: float = 0.0,
-        mass_3: float = 0.0,
-        mmi_1: float = 0.0,
-        mmi_2: float = 0.0,
-        mmi_3: float = 0.0,
-        added_mass_1: float = 0.0,
-        added_mass_2: float = 0.0,
-        added_mass_3: float = 0.0,
-        added_mmi_1: float = 0.0,
-        added_mmi_2: float = 0.0,
-        added_mmi_3: float = 0.0,
-        spring_u1: float = 0.0,
-        spring_u2: float = 0.0,
-        spring_u3: float = 0.0,
-        spring_r1: float = 0.0,
-        spring_r2: float = 0.0,
-        spring_r3: float = 0.0,
-        **kwargs
+        mass_1: float = 0.0, mass_2: float = 0.0, mass_3: float = 0.0,
+        mmi_1: float = 0.0, mmi_2: float = 0.0, mmi_3: float = 0.0,
+        added_mass_1: float = 0.0, added_mass_2: float = 0.0, added_mass_3: float = 0.0,
+        added_mmi_1: float = 0.0, added_mmi_2: float = 0.0, added_mmi_3: float = 0.0,
+        spring_u1: float = 0.0, spring_u2: float = 0.0, spring_u3: float = 0.0,
+        spring_r1: float = 0.0, spring_r2: float = 0.0, spring_r3: float = 0.0,
+        **kwargs,
     ):
+        from domain.element import Point
         super().__init__(label=label, **kwargs)
-        self._x = float(x)
-        self._y = float(y)
-        self._z = float(z)
+        if point is not None:
+            self.point: Point = point
+        else:
+            self.point = Point(x=x, y=y, z=z, label=label)
+        self.point.structural_node = self
+
         self.restraint = restraint
         self.dof_indices = dof_indices if dof_indices is not None else [None] * 6
         self.connected = connected if connected is not None else []
@@ -137,56 +510,47 @@ class Node(Element):
         self.constraint_name = constraint_name
         self.mass_coord_sys = mass_coord_sys
         self.load_pattern = load_pattern
-        self.mass_1 = mass_1
-        self.mass_2 = mass_2
-        self.mass_3 = mass_3
-        self.mmi_1 = mmi_1
-        self.mmi_2 = mmi_2
-        self.mmi_3 = mmi_3
-        self.added_mass_1 = added_mass_1
-        self.added_mass_2 = added_mass_2
-        self.added_mass_3 = added_mass_3
-        self.added_mmi_1 = added_mmi_1
-        self.added_mmi_2 = added_mmi_2
-        self.added_mmi_3 = added_mmi_3
-        self.spring_u1 = spring_u1
-        self.spring_u2 = spring_u2
-        self.spring_u3 = spring_u3
-        self.spring_r1 = spring_r1
-        self.spring_r2 = spring_r2
-        self.spring_r3 = spring_r3
+        self.mass_1, self.mass_2, self.mass_3 = mass_1, mass_2, mass_3
+        self.mmi_1, self.mmi_2, self.mmi_3 = mmi_1, mmi_2, mmi_3
+        self.added_mass_1, self.added_mass_2, self.added_mass_3 = added_mass_1, added_mass_2, added_mass_3
+        self.added_mmi_1, self.added_mmi_2, self.added_mmi_3 = added_mmi_1, added_mmi_2, added_mmi_3
+        self.spring_u1, self.spring_u2, self.spring_u3 = spring_u1, spring_u2, spring_u3
+        self.spring_r1, self.spring_r2, self.spring_r3 = spring_r1, spring_r2, spring_r3
         self.element_type = "Node"
 
+    # Koordinatlar doğrudan alttaki Point üzerinden okunur/yazılır -> Poligon ve Line anında güncellenir
     @property
-    def x(self): return self._x
+    def x(self) -> float: return self.point.x
     @x.setter
-    def x(self, v): self._x = float(v); self.mark_dirty()
+    def x(self, v: float) -> None: self.point.x = float(v)
 
     @property
-    def y(self): return self._y
+    def y(self) -> float: return self.point.y
     @y.setter
-    def y(self, v): self._y = float(v); self.mark_dirty()
+    def y(self, v: float) -> None: self.point.y = float(v)
 
     @property
-    def z(self): return self._z
+    def z(self) -> float: return self.point.z
     @z.setter
-    def z(self, v): self._z = float(v); self.mark_dirty()
+    def z(self, v: float) -> None: self.point.z = float(v)
 
     @property
-    def coords(self): return (self._x, self._y, self._z)
+    def coords(self) -> tuple[float, float, float]:
+        return self.point.coords
 
-    def set_coords(self, x, y, z):
-        self._x, self._y, self._z = float(x), float(y), float(z)
-        self.mark_dirty()
+    def set_coords(self, x: float, y: float, z: float) -> None:
+        self.point.set_coords(x, y, z)
 
-    def distance_to(self, other: "Node") -> float:
+    def distance_to(self, other: "Node | Point") -> float:
         return math.dist(self.coords, other.coords)
 
-    def is_restrained(self): return self.restraint is not None
+    def is_restrained(self) -> bool:
+        return self.restraint is not None
 
-    def is_free(self): return self.restraint is None or self.restraint.is_free()
+    def is_free(self) -> bool:
+        return self.restraint is None or self.restraint.is_free()
 
-    def has_any_restraint(self):
+    def has_any_restraint(self) -> bool:
         return self.restraint is not None and not self.restraint.is_free()
 
     def enumerate_dofs(self, start_index: int) -> int:
@@ -203,10 +567,30 @@ class Node(Element):
     def get_dof_index(self, name: str):
         return self.dof_indices[self.DOF_ORDER.index(name)]
 
-    def add_connection(self, element):
-        t = {"Frame": E.ObjType.FRAME, "Area": E.ObjType.AREA, "Link": E.ObjType.LINK}.get(element.element_type)
-        if t is not None:
-            self.connected.append((t, element.unique_id))
+    def add_connection(self, element) -> None:
+        from data.enums import ObjType
+        from domain.element import Area, Frame, Link
+
+        if isinstance(element, Frame):
+            obj_type = ObjType.FRAME
+        elif isinstance(element, Area):
+            obj_type = ObjType.AREA
+        elif isinstance(element, Link):
+            obj_type = ObjType.LINK
+        else:
+            return
+
+        entry = (obj_type, element.unique_id)
+        if not hasattr(self, "connected") or self.connected is None:
+            self.connected = []
+        if entry not in self.connected:
+            self.connected.append(entry)
+
+    def remove_connection(self, element) -> None:
+        if not hasattr(self, "connected") or not self.connected:
+            return
+        eid = getattr(element, "unique_id", element)
+        self.connected = [(t, uid) for t, uid in self.connected if uid != eid]
 
     @property
     def total_mass(self):
@@ -221,7 +605,9 @@ class Node(Element):
     def has_mass(self) -> bool:
         return any(abs(v) > 1e-12 for v in self.total_mass)
 
-
+# ============================================================================
+# FRAME -> Line Sarmalayıcısı (1B Çubuk Analiz Elemanı)
+# ============================================================================
 @dataclass
 class Frame(Element):
     __unit_schema__ = {
@@ -229,17 +615,17 @@ class Frame(Element):
         "offset_length_i": Dimension.LENGTH, "offset_length_j": Dimension.LENGTH,
         "mesh_max_length": Dimension.LENGTH, "max_sta_spcg": Dimension.LENGTH,
     }
-
+    line: Line | None = None
     node_i: Node | None = None
     node_j: Node | None = None
     section: Any = None
     rotation_deg: float = 0.0
-
     release_i: dict | None = None
     release_j: dict | None = None
     point_loads: list = field(default_factory=list)
     gravity_loads: list = field(default_factory=list)
     temp_loads: list = field(default_factory=list)
+    dist_load_sets: dict[tuple[str, str, str, str], D.FrameDistributedLoad] = field(default_factory=dict)
 
     # Anahtar: (pattern_name, load_dir, coord_sys, force_or_moment)
     # Değer: o gruba ait tüm segmentleri tutan tek FrameDistributedLoad
@@ -278,38 +664,24 @@ class Frame(Element):
     time_dependent: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        from domain.element import Line
         super().__post_init__()
         self.element_type = "Frame"
         self.rotation_deg = float(self.rotation_deg)
-        self._migrate_dist_load_sets()
+        
+        # 1) Line verilmişse node_i / node_j'yi Point.structural_node üzerinden bağla
+        if self.line is not None:
+            if self.node_i is None and self.line.p1.structural_node is not None:
+                self.node_i = self.line.p1.structural_node
+            if self.node_j is None and self.line.p2.structural_node is not None:
+                self.node_j = self.line.p2.structural_node
+        # 2) Doğrudan node_i / node_j verilmişse (örn. S2K import), arkasındaki Line'ı otomatik oluştur
+        elif self.node_i is not None and self.node_j is not None:
+            self.line = Line(p1=self.node_i.point, p2=self.node_j.point, label=self.label)
 
-    # ------------------------------------------------------------------
-    # Geriye dönük uyumluluk: eski dict[str, ...] formatını yeni
-    # tuple-key formatına taşır.
-    # ------------------------------------------------------------------
-    def _migrate_dist_load_sets(self) -> None:
-        if not self.dist_load_sets:
-            return
-        migrated: dict[tuple[str, str, str, str], D.FrameDistributedLoad] = {}
-        for k, v in list(self.dist_load_sets.items()):
-            if isinstance(k, tuple) and len(k) == 4:
-                migrated[k] = v
-                continue
-            # Eski format: k bir pattern adı (str)
-            if isinstance(v, D.FrameDistributedLoad):
-                # v'nin kendi key'ini kullan
-                migrated[v.key] = v
-            elif isinstance(v, (list, tuple)):
-                # Eski format: liste halinde FrameDistributedLoad'lar
-                for item in v:
-                    if isinstance(item, D.FrameDistributedLoad):
-                        existing = migrated.get(item.key)
-                        if existing is None:
-                            migrated[item.key] = item
-                        else:
-                            for seg in item.segments:
-                                existing.add_load_segment(seg)
-        self.dist_load_sets = migrated
+        if self.line is not None:
+            self.line.structural_elem = self
+
 
     # ------------------------------------------------------------------
     # Dağıtılmış yük API'si
@@ -428,6 +800,8 @@ class Frame(Element):
     # Geometri
     # ------------------------------------------------------------------
     def get_length(self) -> float:
+        if self.line is not None:
+            return self.line.length
         if not self.node_i or not self.node_j:
             return 0.0
         return self.node_i.distance_to(self.node_j)
@@ -436,18 +810,18 @@ class Frame(Element):
         if not self.node_i or not self.node_j:
             return (0.0, 0.0, 0.0)
         return (
-            (self.node_i._x + self.node_j._x) * 0.5,
-            (self.node_i._y + self.node_j._y) * 0.5,
-            (self.node_i._z + self.node_j._z) * 0.5,
+            (self.node_i.x + self.node_j.x) * 0.5,
+            (self.node_i.y + self.node_j.y) * 0.5,
+            (self.node_i.z + self.node_j.z) * 0.5,
         )
 
     def get_axis(self):
         if not self.node_i or not self.node_j:
             return (1.0, 0.0, 0.0)
         d = (
-            self.node_j._x - self.node_i._x,
-            self.node_j._y - self.node_i._y,
-            self.node_j._z - self.node_i._z,
+            self.node_j.x - self.node_i.x,
+            self.node_j.y - self.node_i.y,
+            self.node_j.z - self.node_i.z,
         )
         L = math.sqrt(sum(c * c for c in d))
         return (1.0, 0.0, 0.0) if L < 1e-9 else tuple(c / L for c in d)
@@ -457,8 +831,8 @@ class Frame(Element):
             return np.eye(3, dtype=float)
         from app.analysis.frame_resolver import compute_local_axes
         R, _ = compute_local_axes(
-            (self.node_i._x, self.node_i._y, self.node_i._z),
-            (self.node_j._x, self.node_j._y, self.node_j._z),
+            (self.node_i.x, self.node_i.y, self.node_i.z),
+            (self.node_j.x, self.node_j.y, self.node_j.z),
             beta_deg=self.rotation_deg,
         )
         return R.T
@@ -470,23 +844,50 @@ class Frame(Element):
             glm.vec3(float(R_col[0, 1]), float(R_col[1, 1]), float(R_col[2, 1])),
             glm.vec3(float(R_col[0, 2]), float(R_col[1, 2]), float(R_col[2, 2])),
         )
+# ============================================================================
+# LINK -> Line Sarmalayıcısı (1B Bağ Elemanı)
+# ============================================================================
+@dataclass(init=False)
+class Link(Element):
+    def __init__(
+        self,
+        node_i: Node | None = None,
+        node_j: Node | None = None,
+        propname: str = "LINK1",
+        *,
+        line: Line | None = None,
+        label: str = "",
+        **kwargs,
+    ):
+        from domain.element import Line
+        super().__init__(label=label, **kwargs)
+        self.propname = propname
+        self.element_type = "Link"
+
+        if line is not None:
+            self.line = line
+            self.node_i = node_i or line.p1.structural_node
+            self.node_j = node_j or line.p2.structural_node
+        else:
+            self.node_i = node_i
+            self.node_j = node_j
+            self.line = (
+                Line(p1=node_i.point, p2=node_j.point, label=label)
+                if (node_i and node_j) else None
+            )
+        if self.line is not None:
+            self.line.structural_elem = self
 
 
+# ============================================================================
+# AREA -> Polygon Sarmalayıcısı (2B Kabuk/Membran Analiz Elemanı)
+# ============================================================================
 @dataclass(init=False)
 class Area(Element):
     __unit_schema__ = {
         "thick_over": Dimension.LENGTH,
         "offset_over": Dimension.LENGTH,
     }
-
-    nodes: list = field(default_factory=list)
-    _thickness_val: float = 0.0
-    material: any = None
-    section_name: str = ""
-    area_section: D.AreaSection | None = None
-    mat_prop: str = ""
-    thick_over: float | None = None
-    offset_over: float | None = None
     gravity_loads: list = field(default_factory=list)
     ref_temp: float | None = None
     strain_loads: list = field(default_factory=list)
@@ -495,83 +896,42 @@ class Area(Element):
     uniform_loads: list = field(default_factory=list)
     uniform_to_frame_loads: list = field(default_factory=list)
     wind_pressures: list = field(default_factory=list)
-
     def __init__(
         self,
         nodes: list[Node] | None = None,
         thickness: float | None = None,
-        label: str = "",
         *,
-        is_selected: bool = False,
-        is_visible: bool = True,
-        needs_update: bool = True,
-        color: list | None = None,
-        show_axes_override: bool | None = None,
-        unique_id: int | None = None,
-        pick_id: int = 0,
-        element_type: str = "Area",
-        _thickness_val: float = 0.0,
-        material: any = None,
-        section_name: str = "",
+        polygon: Polygon | None = None,
+        label: str = "",
         area_section: D.AreaSection | None = None,
-        mat_prop: str = "",
+        section_name: str = "",
+        material: Any = None,
         thick_over: float | None = None,
         offset_over: float | None = None,
-        gravity_loads: list | None = None,
-        ref_temp: float | None = None,
-        strain_loads: list | None = None,
-        surface_pressures: list | None = None,
-        temp_loads: list | None = None,
-        uniform_loads: list | None = None,
-        uniform_to_frame_loads: list | None = None,
-        wind_pressures: list | None = None,
-    ) -> None:
-        self.nodes = list(nodes) if nodes is not None else []
-        self._thickness_val = float(_thickness_val)
-        self.material = material
-        self.section_name = section_name
+        **kwargs,
+    ):
+        from domain.element import Polygon
+        super().__init__(label=label, **kwargs)
+        self.element_type = "Area"
         self.area_section = area_section
-        self.mat_prop = mat_prop
+        self.section_name = section_name
+        self.material = material
         self.thick_over = thick_over
         self.offset_over = offset_over
-        self.gravity_loads = gravity_loads if gravity_loads is not None else []
-        self.ref_temp = ref_temp
-        self.strain_loads = strain_loads if strain_loads is not None else []
-        self.surface_pressures = (
-            surface_pressures if surface_pressures is not None else []
-        )
-        self.temp_loads = temp_loads if temp_loads is not None else []
-        self.uniform_loads = uniform_loads if uniform_loads is not None else []
-        self.uniform_to_frame_loads = (
-            uniform_to_frame_loads
-            if uniform_to_frame_loads is not None else []
-        )
-        self.wind_pressures = wind_pressures if wind_pressures is not None else []
+        self._thickness_val = float(thickness) if thickness is not None else 0.0
+        self.uniform_loads: list = []
+        self.uniform_to_frame_loads: list = []
 
-        element_kwargs: dict[str, Any] = {
-            "label": label,
-            "is_selected": is_selected,
-            "is_visible": is_visible,
-            "needs_update": needs_update,
-            "color": color,
-            "show_axes_override": show_axes_override,
-            "pick_id": pick_id,
-            "element_type": element_type,
-        }
-        if unique_id is not None:
-            element_kwargs["unique_id"] = unique_id
-        super().__init__(**element_kwargs)
+        if polygon is not None:
+            self.polygon = polygon
+            self.nodes = list(nodes) if nodes is not None else [
+                pt.structural_node for pt in polygon.points if pt.structural_node is not None
+            ]
+        else:
+            self.nodes = list(nodes) if nodes is not None else []
+            self.polygon = Polygon(points=[n.point for n in self.nodes], label=label)
 
-        if thickness is not None:
-            if thick_over is None:
-                self.thickness = thickness
-            else:
-                self._thickness_val = float(thickness)
-
-    def __post_init__(self):
-        super().__post_init__()
-        self.element_type = "Area"
-        self.nodes = list(self.nodes)
+        self.polygon.structural_elem = self
 
     @property
     def thickness(self) -> float:
@@ -582,7 +942,7 @@ class Area(Element):
         return self._thickness_val
 
     @thickness.setter
-    def thickness(self, value):
+    def thickness(self, value: float) -> None:
         if self.area_section is not None:
             self.thick_over = float(value)
         else:
@@ -609,7 +969,6 @@ class Area(Element):
         )
 
     def get_plane_frame(self):
-        from domain.polygon import Polygon
         if len(self.nodes) < 3:
             return (
                 glm.vec3(0.0),
@@ -621,23 +980,26 @@ class Area(Element):
         cx, cy, cz = self.centroid()
         return glm.vec3(cx, cy, cz), u, v, n
 
-
+# ============================================================================
+# SOLID ELEMENT -> Solid Sarmalayıcısı (3B Stok Sonlu Eleman)
+# ============================================================================
 @dataclass(init=False)
-class Link(Element):
-    node_i: Node | None = None
-    node_j: Node | None = None
-    propname: str = "LINK1"
-
+class SolidElement(Element):
     def __init__(
         self,
-        node_i: Node | None = None,
-        node_j: Node | None = None,
-        propname: str = "LINK1",
+        solid: Solid,
+        nodes: list[Node] | None = None,
+        material: Any = None,
+        solid_prop: str = "",
         label: str = "",
-        **kwargs
+        **kwargs,
     ):
         super().__init__(label=label, **kwargs)
-        self.node_i = node_i
-        self.node_j = node_j
-        self.propname = propname
-        self.element_type = "Link"
+        self.solid = solid
+        self.nodes = list(nodes) if nodes is not None else [
+            pt.structural_node for pt in solid.points if pt.structural_node is not None
+        ]
+        self.material = material
+        self.solid_prop = solid_prop
+        self.element_type = "SolidElement"
+        self.solid.structural_elem = self

@@ -68,7 +68,7 @@ def _get_typed_resolvers() -> dict[str, ContextResolver]:
     global _TYPED_RESOLVERS
     if _TYPED_RESOLVERS is None:
         from domain.element import Area, Frame, Link, Node
-        from domain.polygon import Polygon
+        from domain.element import Point, Line, Polygon
         _TYPED_RESOLVERS = {
             "selection_frames":   _sel_of(Frame),
             "selection_areas":    _sel_of(Area),

@@ -85,6 +85,17 @@ class UIHost:
         cmd_reg = getattr(app, "command_registry", None) or get_registry()
         app.command_registry = cmd_reg
 
+        # kısayolları bağla
+        from app.input_bindings import apply_shortcuts
+        dropped = apply_shortcuts(
+            engine_input=app.engine.input,
+            command_queue=app.put_command,
+            registry=cmd_reg,
+            shortcut_store=shortcut_store,
+        )
+        if dropped:
+            logger.warning("[Shortcuts] Bağlanamayan: %s", dropped)
+            
         builder = ToolbarBuilder(
             cmd_registry=cmd_reg,
             panel_registry=reg,
@@ -116,6 +127,8 @@ class UIHost:
                 self.on_engine_ready()
             if not self._initialized:
                 return
+        # s = imgui.get_style()
+        # print("STYLE:", s.window_padding.x, s.window_padding.y, s.frame_padding.x, s.frame_padding.y, flush=True)
 
         self._draw_dock_space()
 
@@ -333,31 +346,37 @@ class UIHost:
     # Sıfırlama: panel kısmı burada, sahne kısmı ViewService.reset_scene
     # ------------------------------------------------------------------
     def reset_all(self) -> None:
+        logger.debug(f"[UI] ui reset_all:")
         if self._is_resetting:
             return
         self._is_resetting = True
         try:
             reg = getattr(self.app, "panel_registry", None)
-            if reg is not None:
-                for spec, panel in reg.all_instances():
-                    if spec.name == "inspector_panel":
-                        continue
-                    reset = getattr(panel, "reset", None)
-                    if callable(reset):
-                        reset()
-                        continue
-                    if getattr(panel, "visible", False) and hasattr(panel, "close"):
-                        panel.close()
-                    else:
-                        panel.visible = False
+            logger.debug(f"[UI] after reg")
+            # if reg is not None:
+            #     for spec, panel in reg.all_instances():
+            #         logger.debug(f"[UI] spec: {panel}")
+            #         if spec.name == "inspector_panel":
+            #             continue
+            #         reset = getattr(panel, "reset", None)
+            #         if callable(reset):
+            #             reset()
+            #             continue
+            #         if getattr(panel, "visible", False) and hasattr(panel, "close"):
+            #             panel.close()
+            #         else:
+            #             panel.visible = False
+            logger.debug(f"[UI] inspector:")
             if self.inspector is not None:
+                logger.debug(f"[UI] inspector set_selection:")
                 self.inspector.set_selection([])
 
+            logger.debug(f"[UI] reset_scene")
             self.app.view_service.reset_scene()
             self._viewport_panels.clear()
             self._last_active_viewport_name = None
+            logger.debug(f"[UI] _ensure_default_viewport")
             self._ensure_default_viewport()
-
             self.app.put_command(cmd.ClearSelection())
         finally:
             self._is_resetting = False

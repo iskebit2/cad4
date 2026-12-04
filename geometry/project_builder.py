@@ -1,14 +1,4 @@
 # geometry/project_builder.py
-"""
-ProjectBuilder — tüm proje tanımlarını ve elementlerini
-`project.unit_system`'de yaratan merkezi sınıf.
-
-- UnitSystem `build` başında set edilir (`unit_system` parametresi)
-- Tüm `add_*` metodları `project.unit_system`'de değer alır
-- Scene, material, section, load — hepsi `project`'e bağlı
-- S2K import: `builder = ProjectBuilder(project, UnitSystem.TONF_M)`
-  → tüm handler'lar `builder.add_*` → değerler `Tonf, m` → `convert_project_units(N_MM)`
-"""
 from __future__ import annotations
 
 from core.units import UnitSystem, convert_project_units
@@ -31,6 +21,9 @@ from domain.element import Area, Frame, Link, Node
 from domain.project import Project
 from geometry.scenebuilder import SceneBuilder
 from tools.grid_tools import sync_grid_from_s2k_lines
+
+from logging_config import CadLogger
+logger = CadLogger.get(__name__)
 
 
 class ProjectBuilder:
@@ -279,8 +272,10 @@ class ProjectBuilder:
         return self.project
 
     def finalize_and_convert(self, target: UnitSystem = UnitSystem.N_MM):
+        logger.info("[ProjectBuilder] finalize")
         self.finalize()
         from_sys = self.project.unit_system
+        logger.info("[ProjectBuilder] convert_project_units")
         n = convert_project_units(self.project, target, reason="ProjectBuilder")
 
         # Section cuts — quad points manuel
@@ -298,8 +293,3 @@ class ProjectBuilder:
         logger.info("[ProjectBuilder] %d alan dönüştürüldü (%s → %s)",
                     n, from_sys.value, target.value)
         return self.project
-
-
-import logging
-
-logger = logging.getLogger(__name__)

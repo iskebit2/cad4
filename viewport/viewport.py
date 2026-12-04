@@ -292,12 +292,7 @@ class Viewport:
         if not self._dirty:
             return self.visible_ids
 
-        if math_model is None:
-            self.visible_ids = None
-            self._dirty = False
-            return None
-
-        has_volume = not self.volume.is_unbounded and self.volume.mode != VolumeClipMode.CLIP
+        has_volume = self.volume is not None and not self.volume.is_unbounded
         has_filter = self.element_filter is not None and not self.element_filter.is_empty()
 
         if not has_volume and not has_filter:
@@ -305,102 +300,91 @@ class Viewport:
             self._dirty = False
             return None
 
-        vol_ids: set[int] | None = None
+        ids: set[int] = set()
         if has_volume:
-            vol_ids = self._compute_volume_ids(math_model)
-
-        flt_ids: set[int] | None = None
-        if has_filter:
-            flt_ids = set(ModelFilterEngine.filter_to_ids(math_model, self.element_filter))
-
-        if vol_ids is not None and flt_ids is not None:
-            self.visible_ids = vol_ids & flt_ids
-        elif vol_ids is not None:
-            self.visible_ids = vol_ids
+            ids = self._compute_volume_ids(math_model)
         else:
-            self.visible_ids = flt_ids
+            if math_model is not None:
+                for attr in ("nodes", "frames", "areas", "links", "points", "lines", "polygons", "solids"):
+                    collection = getattr(math_model, attr, None)
+                    if isinstance(collection, dict):
+                        ids.update(collection.keys())
 
+        if has_filter:
+            filter_ids = (
+                ModelFilterEngine.filter_to_ids(math_model, self.element_filter)
+                if math_model is not None
+                else frozenset()
+            )
+            ids = ids.intersection(filter_ids) if has_volume else set(filter_ids)
+
+        self.visible_ids = ids
         self._dirty = False
-        print(f"[diag] vp={self.name} is_2d={self.is_2d} "
-              f"vol={not self.volume.is_unbounded} "
-              f"ids={'None' if self.visible_ids is None else len(self.visible_ids)}")
-        return self.visible_ids
+        return ids
+
+    def _iter_geometry_points(self, element) -> list[tuple[float, float, float]]:
+        # 0B: Node / Point
+        if hasattr(element, "x") and hasattr(element, "y") and hasattr(element, "z"):
+            return [(float(element.x), float(element.y), float(element.z))]
+
+        # 1B: Frame / Link
+        ni = getattr(element, "node_i", None)
+        nj = getattr(element, "node_j", None)
+        if ni is not None and nj is not None:
+            return [
+                (float(ni.x), float(ni.y), float(ni.z)),
+                (float(nj.x), float(nj.y), float(nj.z)),
+            ]
+
+        # 1B: Line (p1/p2 veya v1/v2)
+        p1 = getattr(element, "p1", None) or getattr(element, "v1", None)
+        p2 = getattr(element, "p2", None) or getattr(element, "v2", None)
+        if p1 is not None and p2 is not None:
+            return [
+                (float(p1.x), float(p1.y), float(p1.z)),
+                (float(p2.x), float(p2.y), float(p2.z)),
+            ]
+
+        # 2B / 3B: Area / Polygon / Solid
+        pts = getattr(element, "points", None) or getattr(element, "nodes", None) or ()
+        return [(float(p.x), float(p.y), float(p.z)) for p in pts]
 
     def _compute_volume_ids(self, math_model) -> set[int]:
         ids: set[int] = set()
-        strict = self.volume.mode == VolumeClipMode.STRICT
-        node_local: dict[int, np.ndarray] = {}
+        ucs = self.ucs
+        vol = self.volume
+        if ucs is None or vol is None:
+            return ids
 
-        for nd in math_model.nodes.values():
-            loc = self.ucs.world_to_local((nd.x, nd.y, nd.z))
-            node_local[nd.unique_id] = loc
-            if self.volume.contains_local_point(loc):
-                ids.add(nd.unique_id)
+        collections = []
+        if math_model is not None:
+            collections.extend([
+                getattr(math_model, "nodes", None),
+                getattr(math_model, "frames", None),
+                getattr(math_model, "areas", None),
+                getattr(math_model, "links", None),
+                getattr(math_model, "points", None),
+                getattr(math_model, "lines", None),
+                getattr(math_model, "polygons", None),
+                getattr(math_model, "solids", None),
+            ])
 
-        for fr in math_model.frames.values():
-            p0 = node_local.get(fr.node_i.unique_id)
-            p1 = node_local.get(fr.node_j.unique_id)
-            if p0 is None or p1 is None:
+        for col in collections:
+            if not isinstance(col, dict):
                 continue
-            ok = (
-                (self.volume.contains_local_point(p0) and self.volume.contains_local_point(p1))
-                if strict
-                else self.volume.intersects_local_segment(p0, p1)
-            )
-            if ok:
-                ids.add(fr.unique_id)
-
-        for lk in getattr(math_model, "links", {}).values():
-            p0 = node_local.get(lk.node_i.unique_id)
-            p1 = node_local.get(lk.node_j.unique_id)
-            if p0 is None or p1 is None:
-                continue
-            ok = (
-                (self.volume.contains_local_point(p0) and self.volume.contains_local_point(p1))
-                if strict
-                else self.volume.intersects_local_segment(p0, p1)
-            )
-            if ok:
-                ids.add(lk.unique_id)
-
-        for ar in getattr(math_model, "areas", {}).values():
-            pts = [node_local[n.unique_id] for n in getattr(ar, "nodes", ()) if n.unique_id in node_local]
-            if not pts:
-                continue
-            checks = [self.volume.contains_local_point(p) for p in pts]
-            ok = all(checks) if strict else any(checks)
-            if ok:
-                ids.add(ar.unique_id)
-
-        for poly in getattr(math_model, "polygons", {}).values():
-            raw_pts = getattr(poly, "points", ())
-            if not raw_pts:
-                continue
-            pts = [self.ucs.world_to_local(p) for p in raw_pts]
-            checks = [self.volume.contains_local_point(p) for p in pts]
-            ok = all(checks) if strict else any(checks)
-            if ok:
-                ids.add(poly.unique_id)
-
-        for ln in getattr(math_model, "lines", {}).values():
-            p1_raw = getattr(ln, "p1", None)
-            p2_raw = getattr(ln, "p2", None)
-            if p1_raw is None or p2_raw is None:
-                continue
-            p0 = self.ucs.world_to_local(p1_raw)
-            p1 = self.ucs.world_to_local(p2_raw)
-            ok = (
-                (self.volume.contains_local_point(p0) and self.volume.contains_local_point(p1))
-                if strict
-                else self.volume.intersects_local_segment(p0, p1)
-            )
-            if ok:
-                ids.add(ln.unique_id)
-            else:
-                print(f"[diag] line {ln.unique_id} elendi: "
-                      f"p0={p0} p1={p1} mode={self.volume.mode} "
-                      f"bounds={self.volume.bounds_min_max()}")
-
+            for uid, elem in col.items():
+                if not getattr(elem, "is_visible", True):
+                    continue
+                pts = self._iter_geometry_points(elem)
+                if not pts:
+                    continue
+                local_pts = [ucs.world_to_local(p) for p in pts]
+                if vol.mode == VolumeClipMode.STRICT:
+                    ok = all(vol.contains_local_point(lp) for lp in local_pts)
+                else:
+                    ok = any(vol.contains_local_point(lp) for lp in local_pts)
+                if ok:
+                    ids.add(uid)
         return ids
 
     def resize(self, w: int, h: int) -> None:

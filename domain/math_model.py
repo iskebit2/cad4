@@ -7,10 +7,7 @@ import numpy as np
 
 from data.enums import ObjType
 from domain.bounds import Bounds3D
-from domain.element import Area, Element, Frame, Link, Node
-from domain.line import Line
-from domain.polygon import Polygon
-
+from domain.element import Area, Element, Frame, Link, Node, Point, Line, Polygon, Solid
 
 @dataclass
 class PolygonAnalysisData:
@@ -27,12 +24,14 @@ class MathModel:
     """Structural analysis entities, independent of presentation data."""
 
     def __init__(self):
+        self.points: dict[int, Point] = {}
+        self.lines: dict[int, Line] = {}
+        self.polygons: dict[int, Polygon] = {}
+        self.solids: dict[int, object] = {}
         self.nodes: dict[int, Node] = {}
         self.frames: dict[int, Frame] = {}
         self.areas: dict[int, Area] = {}
         self.links: dict[int, Link] = {}
-        self.polygons: dict[int, Polygon] = {}
-        self.lines: dict[int, Line] = {}
         self.polygon_analysis: dict[int, PolygonAnalysisData] = {}
         self._bounds: Bounds3D | None = None
         self.units = "N, mm, C"
@@ -59,10 +58,11 @@ class MathModel:
                 )
         for polygon in self.polygons.values():
             if getattr(polygon, "is_visible", True):
+                poly_pts = getattr(polygon, "points", None) or getattr(polygon, "nodes", ())
                 coords.extend(
-                    (node.x, node.y, node.z) for node in polygon.nodes
+                    (node.x, node.y, node.z) for node in poly_pts
                 )
-                for zones in polygon.zone_children_by_direction.values():
+                for zones in getattr(polygon, "zone_children_by_direction", {}).values():
                     for zone in zones:
                         zone_coords = (
                             zone.get("coords", ())
@@ -75,9 +75,12 @@ class MathModel:
                             if len(point) >= 3
                         )
         for line in self.lines.values():
-            if getattr(line, "visible", True):
+            if getattr(line, "is_visible", getattr(line, "visible", True)):
+                verts = getattr(line, "vertices", None)
+                if verts is None:
+                    verts = [p for p in (getattr(line, "p1", None), getattr(line, "p2", None)) if p is not None]
                 coords.extend(
-                    (vertex.x, vertex.y, vertex.z) for vertex in line.vertices
+                    (vertex.x, vertex.y, vertex.z) for vertex in verts
                 )
         if not coords: return None
         arr = np.array(coords, dtype=float)
@@ -107,12 +110,12 @@ class MathModel:
     def mark_plane_associations_current(self):
         self._plane_associations_dirty = False
 
-    def refresh_plane_associations(self, planes, force=False, scene=None):
+    def refresh_plane_associations(self, planes, force=False):
         if not force and not self._plane_associations_dirty:
             return False
         plane_values = planes.values() if isinstance(planes, dict) else planes
         for plane in plane_values:
-            plane.refresh_assoc(self, scene)
+            plane.refresh_assoc(self)
         self.mark_plane_associations_current()
         return True
 
@@ -122,6 +125,40 @@ class MathModel:
     def clear_dirty(self):
         self._is_dirty = False
 
+    def add_point(self, point: Point) -> None:
+        self.points[point.unique_id] = point
+        self.mark_dirty()
+
+    def remove_point(self, point_id: int) -> bool:
+        if self.points.pop(point_id, None) is None:
+            return False
+        self.mark_dirty()
+        return True
+
+    def add_line(self, line: Line) -> None:
+        self.lines[line.unique_id] = line
+        self.mark_dirty()
+
+    def remove_line(self, line_id: int) -> bool:
+        if self.lines.pop(line_id, None) is None:
+            return False
+        self.mark_dirty()
+        return True
+
+    def add_polygon(self, polygon: Polygon) -> None:
+        self.polygons[polygon.unique_id] = polygon
+        self.mark_dirty()
+
+    def remove_polygon(self, polygon_id: int) -> bool:
+        if self.polygons.pop(polygon_id, None) is None:
+            return False
+        self.mark_dirty()
+        return True
+
+    def add_solid(self, solid) -> None:
+        self.solids[solid.unique_id] = solid
+        self.mark_dirty()
+        
     def add_node(self, node: Node):
         self.nodes[node.unique_id] = node
         self.mark_dirty()
@@ -142,14 +179,6 @@ class MathModel:
         self.links[link.unique_id] = link
         if link.node_i: link.node_i.add_connection(link)
         if link.node_j: link.node_j.add_connection(link)
-        self.mark_dirty()
-
-    def add_polygon(self, polygon: Polygon):
-        self.polygons[polygon.unique_id] = polygon
-        self.mark_dirty()
-
-    def add_line(self, line: Line):
-        self.lines[line.unique_id] = line
         self.mark_dirty()
 
     def can_remove(self, element: Element) -> tuple[bool, str]:
@@ -214,7 +243,7 @@ class MathModel:
     def get_element_by_unique_id(self, unique_id: int):
         for b in (
             self.frames, self.nodes, self.areas, self.links,
-            self.polygons, self.lines,
+            self.polygons, self.lines, self.points, self.solids,
         ):
             if unique_id in b: return b[unique_id]
         return None
@@ -222,12 +251,14 @@ class MathModel:
     @property
     def all_elements(self):
         out = {}
+        out.update(self.points)
+        out.update(self.lines)
+        out.update(self.polygons)
+        out.update(self.solids)
         out.update(self.nodes)
         out.update(self.frames)
         out.update(self.areas)
         out.update(self.links)
-        out.update(self.polygons)
-        out.update(self.lines)
         return out
 
     def get_selected(self):
@@ -247,24 +278,26 @@ class MathModel:
             return np.array([0.0, 0.0, 0.0]), 1.0
         return bounds.center, bounds.size or 1.0
 
-    def _bucket(self, element: Element | Polygon | Line):
+    def _bucket(self, element: Element):
+        if isinstance(element, Point): return self.points
+        if isinstance(element, Line): return self.lines
+        if isinstance(element, Polygon): return self.polygons
+        if isinstance(element, Solid): return self.solids
         if isinstance(element, Node): return self.nodes
         if isinstance(element, Frame): return self.frames
         if isinstance(element, Area): return self.areas
         if isinstance(element, Link): return self.links
-        if isinstance(element, Polygon): return self.polygons
-        if isinstance(element, Line): return self.lines
         return None
 
-    def is_element_added(self, element: Element | Polygon | Line) -> bool:
+    def is_element_added(self, element: Element) -> bool:
         b = self._bucket(element)
         return b is not None and element.unique_id in b
 
-    def add_element(self, element: Element | Polygon | Line) -> bool:
+    def add_element(self, element: Element) -> bool:
         if self.is_element_added(element): return False
         fn = {Node: self.add_node, Frame: self.add_frame,
               Area: self.add_area, Link: self.add_link,
-              Polygon: self.add_polygon, Line: self.add_line}.get(type(element))
+              Polygon: self.add_polygon, Line: self.add_line, Point: self.add_point, Solid: self.add_solid}.get(type(element))
         if fn is None: return False
         fn(element)
         return True

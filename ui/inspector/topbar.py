@@ -1,125 +1,214 @@
 # ui/inspector/topbar.py
 from __future__ import annotations
+
 import app.commands as cmd
 from imgui_bundle import imgui
 from assets.themes import ICONS
+
 
 class TopBar:
 
     def __init__(self, inspector):
         self.inspector = inspector
-        self._buttons = [
-            ("left_toggle", "☰", "Sol paneli aç/kapa", self._on_left_toggle),
-            ("apply",  "✔", "Uygula (Ctrl+Enter)", self._on_apply),
-            ("cancel", "✖", "İptal", self._on_cancel),
-            ("delete", "🗑", "Sil", self._on_delete),
-            ("undo", "↩", "Geri al", self._on_undo),
-            ("redo", "↪", "Yinele", self._on_redo),
-            ("fit", "⬇", "Sığdır", self._on_fit),
-            ("draw_line", "✎", "Line çiz", self._on_draw_line),
-            ("draw_poly", "⬡", "Polygon çiz", self._on_draw_poly),
-            ("to_frame", "⇄", "Frame'e dönüştür", self._on_to_frame),
-            ("to_link", "⊞", "Link'e dönüştür", self._on_to_link),
-            ("to_plane", "⊡", "Plane dönüştür", self._on_to_plane),
-            ("column", "↕", "Kolon oluştur", self._on_column),
-            ("new", ICONS["new"], "New", self._on_button),
-            ("open", ICONS["open"], "Open", self._on_button),
-            ("save", ICONS["save"], "save", self._on_button),
-            ("save_as", ICONS["save_as"], "save_as", self._on_button),
-            ("import", ICONS["import"], "import", self._on_button),
-        ]
+        self._rep_dx = 1.0
+        self._rep_dy = 0.0
+        self._rep_dz = 0.0
+        self._rep_count = 1
+        self._link_prop = "LINK1"
+        self._link_delete_original = True
 
     @property
     def app(self):
         return self.inspector.app
 
-    def draw(self):
-        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(4, 4))
-        try:
-            for i, (key, icon, tip, fn) in enumerate(self._buttons):
-                if i in (2, 6, 9) and i > 0:
-                    imgui.same_line(0, 8)
-                    imgui.text("|")
-                    imgui.same_line(0, 8)
+    @property
+    def controller(self):
+        return self.inspector.controller
 
-                enabled = self._button_enabled(key)
-                if not enabled:
-                    imgui.begin_disabled()
-                if imgui.button(icon, imgui.ImVec2(28, 24)):
-                    fn()
-                if imgui.is_item_hovered():
-                    imgui.set_tooltip(tip)
-                if not enabled:
-                    imgui.end_disabled()
-                imgui.same_line(0, 2)
+    # ------------------------------------------------------------------
+    # Draw
+    # ------------------------------------------------------------------
+    def draw(self) -> None:
+        io = imgui.get_io()
+        if io.key_ctrl and imgui.is_key_pressed(imgui.Key.enter) and self.controller.is_dirty():
+            self._on_apply()
+
+        dirty = self.controller.is_dirty()
+        has_sel = bool(self.controller.objects)
+        has_frame = self._has_selected_type("Frame")
+
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(3, 3))
+        try:
+            self._btn("apply", ICONS.get("apply", "✔"), "Uygula (Ctrl+Enter)", self._on_apply, dirty)
+            self._btn("cancel", ICONS.get("close", "✕"), "İptal", self._on_cancel, dirty)
+
+            self._sep()
+
+            self._btn("delete", ICONS.get("delete", "🗑"), "Seçilileri Sil (Delete)", self._on_delete, has_sel)
+            self._btn("replicate", "📋", "Çoğalt…", self._on_replicate_popup, has_sel)
+            self._btn("to_link", "⇄", "Frame → Link…", self._on_to_link_popup, has_frame)
+            self._btn("hide", "👁", "Seçilileri Gizle", self._on_hide, has_sel)
+            self._btn("show_all", "👁‍🗨", "Tümünü Göster", self._on_show_all, True)
+
+            self._sep()
+
+            self._btn("fit", "🎯", "Sahneye Sığdır", self._on_fit, True)
+            self._btn("undo", ICONS.get("undo", "↶"), "Geri Al (Ctrl+Z)", self._on_undo, True)
+            self._btn("redo", ICONS.get("redo", "↷"), "Yinele (Ctrl+Y)", self._on_redo, True)
         finally:
             imgui.new_line()
             imgui.pop_style_var(1)
 
-    def _button_enabled(self, key: str) -> bool:
-        c = self.inspector.controller
-        if key == "apply":
-            return c.is_dirty()
-        if key == "cancel":
-            return c.is_dirty()
-        if key == "delete":
-            return bool(c.objects)
-        return True
+        self._draw_popups()
 
-    def _on_apply(self):
-        if self.inspector.controller.apply():
+    def _btn(self, key: str, icon: str, tip: str, fn, enabled: bool = True) -> None:
+        if not enabled:
+            imgui.begin_disabled()
+        if imgui.button(f"{icon}##top_{key}", imgui.ImVec2(26, 26)):
+            fn()
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tip)
+        if not enabled:
+            imgui.end_disabled()
+
+        # Pencere genişliği yetiyorsa bir sonraki butonu yanına koy
+        if imgui.get_content_region_avail().x > 30:
+            imgui.same_line()
+
+    def _sep(self) -> None:
+        imgui.text_disabled("|")
+        if imgui.get_content_region_avail().x > 30:
+            imgui.same_line()
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    def _has_selected_type(self, type_name: str) -> bool:
+        return any(type(o).__name__ == type_name for o in self.controller.objects)
+
+    def _selected_uids(self) -> list[int]:
+        out = []
+        for o in self.controller.objects:
+            uid = getattr(o, "unique_id", None)
+            if uid is not None:
+                out.append(int(uid))
+        return out
+
+    # ------------------------------------------------------------------
+    # Apply / Cancel
+    # ------------------------------------------------------------------
+    def _on_apply(self) -> None:
+        if self.controller.apply():
             self.inspector.refresh()
 
-    def _on_cancel(self):
-        self.inspector.controller.cancel()
+    def _on_cancel(self) -> None:
+        self.controller.cancel()
         self.inspector.refresh()
 
     # ------------------------------------------------------------------
-    def _on_left_toggle(self):
-        self.inspector.show_left_panel = (
-            not self.inspector.show_left_panel
-        )
-
-    def _on_delete(self):
+    # Element actions
+    # ------------------------------------------------------------------
+    def _on_delete(self) -> None:
         if self.app:
-            import app.commands as cmd
             self.app.put_command(cmd.DeleteSelected())
 
-    def _on_undo(self):
+    def _on_hide(self) -> None:
+        uids = self._selected_uids()
+        if self.app and uids:
+            self.app.put_command(cmd.HideElements(uids=uids))
+
+    def _on_show_all(self) -> None:
         if self.app:
-            import app.commands as cmd
+            self.app.put_command(cmd.ShowAll())
+
+    def _on_fit(self) -> None:
+        if not self.app:
+            return
+        name = self._active_viewport_name()
+        if not name:
+            return
+        self.app.put_command(cmd.ZoomExtents(target=name))
+
+    def _active_viewport_name(self) -> str | None:
+        ui = getattr(self.app, "ui", None)
+        if ui is None:
+            return None
+        panels = getattr(ui, "_viewport_panels", None) or []
+        for p in panels:
+            if getattr(p, "is_hovered", lambda: False)() or getattr(p, "is_focused", lambda: False)():
+                return p.viewport_name
+        if panels:
+            return panels[0].viewport_name
+        return None
+
+    def _on_undo(self) -> None:
+        if self.app:
             self.app.put_command(cmd.Undo())
 
-    def _on_redo(self):
+    def _on_redo(self) -> None:
         if self.app:
-            import app.commands as cmd
             self.app.put_command(cmd.Redo())
 
-    def _on_fit(self):
-        if self.app:
-            import app.commands as cmd
-            self.app.put_command(cmd.ZoomExtents())
+    # ------------------------------------------------------------------
+    # Popups
+    # ------------------------------------------------------------------
+    def _on_replicate_popup(self) -> None:
+        imgui.open_popup("##replicate_popup")
 
-    def _on_draw_line(self):
-        if self.app:
-            self.app.put_command(cmd.StartDrawTool("line"))
+    def _on_to_link_popup(self) -> None:
+        imgui.open_popup("##to_link_popup")
 
-    def _on_draw_poly(self):
-        if self.app:
-            self.app.put_command(cmd.StartDrawTool("poly"))
+    def _draw_popups(self) -> None:
+        self._draw_replicate_popup()
+        self._draw_to_link_popup()
 
-    def _on_to_frame(self):
-        pass
+    def _draw_replicate_popup(self) -> None:
+        if not imgui.begin_popup("##replicate_popup"):
+            return
+        imgui.text("Çoğalt")
+        imgui.separator()
+        imgui.set_next_item_width(140)
+        _, self._rep_dx = imgui.input_float("ΔX", self._rep_dx, step=0.1, format="%.3f")
+        imgui.set_next_item_width(140)
+        _, self._rep_dy = imgui.input_float("ΔY", self._rep_dy, step=0.1, format="%.3f")
+        imgui.set_next_item_width(140)
+        _, self._rep_dz = imgui.input_float("ΔZ", self._rep_dz, step=0.1, format="%.3f")
+        imgui.set_next_item_width(140)
+        _, self._rep_count = imgui.input_int("Adet", self._rep_count)
+        if self._rep_count < 1:
+            self._rep_count = 1
+        imgui.separator()
+        col_w = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) * 0.5
+        if imgui.button("Uygula", imgui.ImVec2(col_w, 0)):
+            self.app.put_command(cmd.ReplicateSelected(
+                dx=float(self._rep_dx),
+                dy=float(self._rep_dy),
+                dz=float(self._rep_dz),
+                count=int(self._rep_count),
+            ))
+            imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("İptal", imgui.ImVec2(col_w, 0)):
+            imgui.close_current_popup()
+        imgui.end_popup()
 
-    def _on_to_link(self):
-        self.app.put_command(cmd.ConvertFramesToLinks("DefaultLink"))
-
-    def _on_to_plane(self):
-        pass
-
-    def _on_column(self):
-        pass
-
-    def _on_button(self):
-        pass
-    
+    def _draw_to_link_popup(self) -> None:
+        if not imgui.begin_popup("##to_link_popup"):
+            return
+        imgui.text("Frame → Link")
+        imgui.separator()
+        imgui.set_next_item_width(180)
+        _, self._link_prop = imgui.input_text("Link Prop", self._link_prop)
+        _, self._link_delete_original = imgui.checkbox("Orijinali Sil", self._link_delete_original)
+        imgui.separator()
+        col_w = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) * 0.5
+        if imgui.button("Dönüştür", imgui.ImVec2(col_w, 0)):
+            self.app.put_command(cmd.ConvertFramesToLinks(
+                link_prop_name=self._link_prop or "LINK1",
+                delete_original=bool(self._link_delete_original),
+            ))
+            imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("İptal", imgui.ImVec2(col_w, 0)):
+            imgui.close_current_popup()
+        imgui.end_popup()

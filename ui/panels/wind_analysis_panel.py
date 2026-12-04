@@ -52,7 +52,7 @@ class WindAnalysisPanel(PanelBase):
         proj = self._project()
         if proj is None or self._committed_snapshot is None:
             return False
-        for uid, p in proj.polygons.items():
+        for uid, p in proj.math_model.polygons.items():
             old = self._committed_snapshot.get(uid, {})
             cur = p.zone_children_by_direction or {}
             if old != cur:
@@ -65,7 +65,7 @@ class WindAnalysisPanel(PanelBase):
             return {}
         return {
             uid: copy.deepcopy(p.zone_children_by_direction or {})
-            for uid, p in proj.polygons.items()
+            for uid, p in proj.math_model.polygons.items()
         }
 
     def on_apply_action(self) -> None:
@@ -152,7 +152,7 @@ class WindAnalysisPanel(PanelBase):
     def _reset_analysis(self) -> None:
         if not self.project:
             return
-        for p in self.project.polygons.values():
+        for p in self.project.math_model.polygons.values():
             p.zone_children_by_direction = {}
             self._apply_polygon_direction(p, None)
         wind = self._wind_state()
@@ -172,7 +172,7 @@ class WindAnalysisPanel(PanelBase):
         )
 
         candidates = [
-            p for p in self.project.polygons.values()
+            p for p in self.project.math_model.polygons.values()
             if not getattr(p, "is_temporary", False)
             and p.poly_type in (
                 PolygonType.LOAD_AREA,
@@ -238,7 +238,7 @@ class WindAnalysisPanel(PanelBase):
             if imgui.selectable(label_btn, is_selected)[0]:
                 self.selected_dir_key = key
                 # self._set_zones_visible(True)
-                for p in self.project.polygons.values():
+                for p in self.project.math_model.polygons.values():
                     self._apply_polygon_direction(p, key)
                 # self._enqueue(RefreshGeometry())
                 self.app.put_command(cmd.RefreshGeometry())
@@ -254,7 +254,7 @@ class WindAnalysisPanel(PanelBase):
         imgui.same_line()
 
         selected_surfaces = [
-            p for p in self.project.polygons.values()
+            p for p in self.project.math_model.polygons.values()
             if getattr(p, "_wind_selected", False)
         ]
         can_analyze = bool(directions) and bool(selected_surfaces)
@@ -281,7 +281,7 @@ class WindAnalysisPanel(PanelBase):
         directions = wind.get("directions", {})
         if key in directions:
             del directions[key]
-        for p in self.project.polygons.values():
+        for p in self.project.math_model.polygons.values():
             if p.zone_children_by_direction and key in p.zone_children_by_direction:
                 p.zone_children_by_direction.pop(key, None)
             next_dir = key if p.show_zones_direction != key else None
@@ -319,7 +319,7 @@ class WindAnalysisPanel(PanelBase):
 
     def _run_analysis_all(self) -> None:
         surfaces = [
-            p for p in self.project.polygons.values()
+            p for p in self.project.math_model.polygons.values()
             if getattr(p, "_wind_selected", False)
         ]
         if not surfaces:
@@ -461,7 +461,7 @@ class WindAnalysisPanel(PanelBase):
             imgui.table_setup_column("İşlemler", imgui.TableColumnFlags_.width_stretch, 100)
             imgui.table_headers_row()
 
-            for p_name, p in self.project.polygons.items():
+            for p_name, p in self.project.math_model.polygons.items():
                 if getattr(p, "is_temporary", False):
                     continue
                 zones = (p.zone_children_by_direction or {}).get(self.selected_dir_key, [])
@@ -529,7 +529,7 @@ class WindAnalysisPanel(PanelBase):
         from structload.windcalc.wind_results import create_cpe_summary_df
 
         zones_list = []
-        for p in self.project.polygons.values():
+        for p in self.project.math_model.polygons.values():
             if getattr(p, "is_temporary", False):
                 continue
             for z in (p.zone_children_by_direction or {}).get(target_key, []):
@@ -557,7 +557,7 @@ class WindAnalysisPanel(PanelBase):
             from structload.windcalc.windengine import WindEngine
             polygons_dict = {
                 str(p.unique_id): [str(v) for v in p.vertices or p.nodes]
-                for p in self.project.polygons.values()
+                for p in self.project.math_model.polygons.values()
             }
             w_dir_val = getattr(dir_rec, "w_dir", (1.0, 0.0, 0.0))
             if isinstance(w_dir_val, np.ndarray):

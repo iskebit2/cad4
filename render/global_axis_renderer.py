@@ -1,29 +1,4 @@
 # render/global_axis_renderer.py
-"""
-GlobalAxisRenderer — Tekla tarzı tıklanabilir global eksen.
-
-Özellikler:
-    - Sol alt köşede 3D eksen üçlüsü (X=kırmızı, Y=yeşil, Z=mavi)
-    - Kameraya duyarlı (view rotation ile döner)
-    - Tıklanabilir: X/Y/Z eksenine tıklayınca kamera o yönden bakar
-    - Hover vurgusu: fare üstündeyken eksen parlar
-    - Ayarlanabilir: renk, uzunluk, görünürlük, konum, etiket
-    - 2D/3D projection desteği (2D'de ekrana dik eksen gizlenir)
-
-Kullanım:
-    axis = GlobalAxisRenderer(shader=axes_shader)
-    axis.init_gl()
-
-    # her frame:
-    axis.begin_frame(camera, viewport_w, viewport_h, projection="3d")
-    axis.render()   # çizer + hover güncelle
-
-    # tıklama:
-    hit = axis.pick(mouse_x, mouse_y)
-    if hit:
-        axis.apply_view(hit, camera)   # X/Y/Z → view preset
-"""
-
 from __future__ import annotations
 
 import ctypes

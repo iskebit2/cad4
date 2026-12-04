@@ -16,10 +16,9 @@ from domain.definition import (
     SiteInformation, SpectrumFunction, SpectrumSourceType, SteelMemberSpec,
     StoryDefinition, TimberFloorSpec, get_tsc2018_site_coefficients,
 )
+from domain.element import Polygon
 from domain.grid import Grid
-from domain.line import Line
 from domain.math_model import MathModel, PolygonAnalysisData
-from domain.polygon import Polygon
 from domain.scene import Scene
 
 
@@ -74,6 +73,8 @@ class Project:
             self.scene.grid.scene = self.scene
         self.math_model.units = self.unit_system.value
 
+
+    
     @property
     def grid(self) -> Grid:
         return self.scene.grid
@@ -83,45 +84,6 @@ class Project:
         value.scene = self.scene
         self.scene.grid = value
         self.scene.mark_dirty()
-
-    @property
-    def polygons(self) -> dict[int, Polygon]:
-        return self.math_model.polygons
-
-    @polygons.setter
-    def polygons(self, value: dict[int, Polygon]) -> None:
-        self.math_model.polygons = value
-        self.math_model.mark_dirty()
-
-    @property
-    def lines(self) -> dict[int, Line]:
-        return self.math_model.lines
-
-    @lines.setter
-    def lines(self, value: dict[int, Line]) -> None:
-        self.math_model.lines = value
-        self.math_model.mark_dirty()
-
-    def add_polygon(self, polygon: Polygon) -> None:
-        self.math_model.add_polygon(polygon)
-
-    def remove_polygon(self, polygon_id: int) -> bool:
-        polygon = self.math_model.polygons.pop(polygon_id, None)
-        if polygon is None:
-            return False
-        self.math_model.mark_dirty()
-        if self.math_model.polygon_analysis.pop(polygon_id, None) is not None:
-            self.math_model.mark_dirty()
-        return True
-
-    def add_line(self, line: Line) -> None:
-        self.math_model.add_line(line)
-
-    def remove_line(self, line_id: int) -> bool:
-        if self.math_model.lines.pop(line_id, None) is None:
-            return False
-        self.math_model.mark_dirty()
-        return True
 
     def polygon_analysis_data(
         self, polygon: Polygon | int, *, create: bool = True,
