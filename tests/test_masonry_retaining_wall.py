@@ -4,11 +4,11 @@ from __future__ import annotations
 import math
 import numpy as np
 
-from app.analysis.mass_assembly import build_mass
-from app.analysis.mesher import build_solver_mesh
-from app.analysis.solve_static import run_static_analysis
-from app.analysis.solid_h8 import hexa8_gauss_stresses
-from app.analysis.stiffness_assembly import build_stiffness
+from analysis.mass_assembly import build_mass
+from analysis.mesher import build_solver_mesh
+from analysis.solve_static import run_static_analysis
+from analysis.solid_h8 import hexa8_gauss_stresses
+from analysis.stiffness_assembly import build_stiffness
 from core.units import G_M_S2, MEGAGRAM, UnitSystem
 from domain.definition import (
     LoadCase,

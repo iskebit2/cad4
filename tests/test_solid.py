@@ -2,7 +2,7 @@
 import numpy as np
 from domain.element import Point, Polygon, Solid, Node, SolidElement
 from domain.definition import Material, Restraint
-from app.analysis.solid_h8 import hexa8_stiffness_3d, hexa8_gauss_stresses
+from analysis.solid_h8 import hexa8_stiffness_3d, hexa8_gauss_stresses
 
 # 1) Yığma duvar malzemesi (N, mm, ton)
 masonry = Material(name="YigmaDuvar", E1=3000.0, nu12=0.20, density=1.9e-9)

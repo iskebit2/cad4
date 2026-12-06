@@ -14,13 +14,12 @@ flat out uint vID;
 
 uniform mat4 mvp;
 uniform mat4 model;
-uniform mat3 normalMatrix;
 
 void main() {
     vec4 world  = model * vec4(aPos, 1.0);
     v_world_pos = world.xyz;
     FragPos     = world.xyz;
-    Normal      = normalize(normalMatrix * aNormal);
+    Normal      = normalize(mat3(model) * aNormal);
     VertexColor = aColor;
     vID         = aPickId;
     gl_Position = mvp * vec4(aPos, 1.0);

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from imgui_bundle import imgui
 
-from app.analysis.force_recovery import FrameForceResult, load_analysis_results
+from analysis.force_recovery import FrameForceResult, load_analysis_results
 from app.settings.categories import Category
 from core.design.steel_check import (
     SteelMemberResult,

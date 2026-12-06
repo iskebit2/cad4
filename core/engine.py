@@ -571,9 +571,9 @@ class Engine:
         if getattr(vp, "visible_ids", None) is not None:
             pool = getattr(pipe.math_model, "all_elements", {})
        
-            for uid, el in pool.items():
-                if getattr(el, "is_visible", True):
-                    vp.visible_ids.add(uid)
+            # for uid, el in pool.items():
+            #     if getattr(el, "is_visible", True):
+            #         vp.visible_ids.add(uid)
 
         is_2d = bool(getattr(vp, "is_2d", False))
         renderer = pipe.renderer

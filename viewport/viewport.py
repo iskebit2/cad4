@@ -24,6 +24,265 @@ class VolumeClipMode(str, Enum):
     STRICT = "strict"
     CLIP = "clip"
 
+# ----------------------------------------------------------------------
+# SchemaPanel hedefleri
+# ----------------------------------------------------------------------
+class ViewportUCSProxy:
+    """Viewport.ucs'i SchemaPanel'in okuyup yazabileceği düz bir görünüme çevirir.
+
+    origin/u/v yazıldığında UCS.from_axes ile yeniden kurulur; böylece
+    ortogonallik korunur ve viewport invalidate edilir.
+    """
+
+    def __init__(self, vp: "Viewport") -> None:
+        self._vp = vp
+
+    def _rebuild(self, origin=None, u=None, v=None) -> None:
+        ucs = self._vp.ucs
+        o = np.asarray(origin if origin is not None else ucs.origin, dtype=float)
+        uu = np.asarray(u if u is not None else ucs.u, dtype=float)
+        vv = np.asarray(v if v is not None else ucs.v, dtype=float)
+        # Diklik / sıfır vektör koruması: geçersizse mevcut UCS'i koru
+        if np.linalg.norm(uu) < 1e-9 or np.linalg.norm(vv) < 1e-9:
+            return
+        if np.linalg.norm(np.cross(uu, vv)) < 1e-9:
+            return
+        try:
+            new_ucs = ViewUCS.from_axes(o, uu, vv)
+        except Exception:
+            return
+        self._vp.ucs = new_ucs
+        self._vp.invalidate()
+
+    # --- origin ---
+    @property
+    def origin(self) -> list[float]:
+        return [float(x) for x in self._vp.ucs.origin]
+
+    @origin.setter
+    def origin(self, value) -> None:
+        self._rebuild(origin=value)
+
+    # --- u ekseni ---
+    @property
+    def u(self) -> list[float]:
+        return [float(x) for x in self._vp.ucs.u]
+
+    @u.setter
+    def u(self, value) -> None:
+        self._rebuild(u=value)
+
+    # --- v ekseni ---
+    @property
+    def v(self) -> list[float]:
+        return [float(x) for x in self._vp.ucs.v]
+
+    @v.setter
+    def v(self, value) -> None:
+        self._rebuild(v=value)
+
+    # --- normal (salt okunur bilgi) ---
+    @property
+    def normal(self) -> list[float]:
+        return [float(x) for x in self._vp.ucs.normal]
+
+    # --- 2D modu ---
+    @property
+    def is_2d(self) -> bool:
+        return bool(self._vp.is_2d)
+
+    @is_2d.setter
+    def is_2d(self, value) -> None:
+        self._vp.set_2d_mode(bool(value), refocus=False)
+
+
+class ViewportVolumeProxy:
+    """ViewVolume alanlarını SchemaPanel'e açar.
+
+    None değerler (sınırsız) panelde 0.0 gibi görünmemesi için
+    sentinel davranışı: yazılan sayısal değer doğrudan sınır yapar.
+    Temizlemek için `clear_volume()` kullanılır (toolbar butonu).
+    """
+
+    def __init__(self, vp: "Viewport") -> None:
+        self._vp = vp
+
+    def _get(self, attr: str) -> float | None:
+        return getattr(self._vp.volume, attr)
+
+    def _set(self, attr: str, value) -> None:
+        val = None if value is None else abs(float(value))
+        setattr(self._vp.volume, attr, val)
+        self._vp.invalidate()
+
+    @property
+    def u_min(self): return self._get("u_min")
+    @u_min.setter
+    def u_min(self, v): self._set("u_min", v)
+
+    @property
+    def u_max(self): return self._get("u_max")
+    @u_max.setter
+    def u_max(self, v): self._set("u_max", v)
+
+    @property
+    def v_min(self): return self._get("v_min")
+    @v_min.setter
+    def v_min(self, v): self._set("v_min", v)
+
+    @property
+    def v_max(self): return self._get("v_max")
+    @v_max.setter
+    def v_max(self, v): self._set("v_max", v)
+
+    @property
+    def depth_minus(self): return self._get("depth_minus")
+    @depth_minus.setter
+    def depth_minus(self, v): self._set("depth_minus", v)
+
+    @property
+    def depth_plus(self): return self._get("depth_plus")
+    @depth_plus.setter
+    def depth_plus(self, v): self._set("depth_plus", v)
+
+    @property
+    def mode(self) -> str:
+        return self._vp.volume.mode.value
+
+    @mode.setter
+    def mode(self, value: str) -> None:
+        try:
+            self._vp.volume.mode = VolumeClipMode(str(value))
+        except ValueError:
+            return
+        self._vp.invalidate()
+
+
+class ViewportFilterProxy:
+    """Viewport.element_filter'ı checkbox/str alanlarına açar.
+
+    Her setter mevcut filtre durumunu koruyarak yeni bir
+    ElementFilterQuery üretir (None = filtre yok).
+    """
+
+    def __init__(self, vp: "Viewport") -> None:
+        self._vp = vp
+
+    # --- mevcut filtreden durum okuma ---
+    def _state(self) -> dict:
+        q = self._vp.element_filter
+        if q is None or q.is_empty():
+            return {
+                "show_nodes": True,
+                "show_areas": True,
+                "show_links": True,
+                "only_beams": False,
+                "only_columns": False,
+                "only_braces": False,
+                "name_pattern": "",
+                "sections": "",
+                "materials": "",
+            }
+        subs = set(q.structural_subtypes or ())
+        etypes = set(q.element_types or ())
+        return {
+            "show_nodes": (not etypes) or ("Node" in etypes),
+            "show_areas": (not etypes) or ("Area" in etypes),
+            "show_links": (not etypes) or ("Link" in etypes),
+            "only_beams": "beam" in subs,
+            "only_columns": "column" in subs,
+            "only_braces": "brace" in subs,
+            "name_pattern": q.name_pattern or "",
+            "sections": ", ".join(sorted(q.sections)) if q.sections else "",
+            "materials": ", ".join(sorted(q.materials)) if q.materials else "",
+        }
+
+    def _write(self, **changes) -> None:
+        st = self._state()
+        st.update(changes)
+
+        # Alt tipler
+        subtypes = set()
+        if st["only_beams"]:
+            subtypes.add("beam")
+        if st["only_columns"]:
+            subtypes.add("column")
+        if st["only_braces"]:
+            subtypes.add("brace")
+
+        # Eleman tipleri
+        etypes = set()
+        all_types_on = st["show_nodes"] and st["show_areas"] and st["show_links"]
+        if subtypes or not all_types_on:
+            etypes.add("Frame")
+            if st["show_nodes"]:
+                etypes.add("Node")
+            if st["show_areas"]:
+                etypes.add("Area")
+            if st["show_links"]:
+                etypes.add("Link")
+            etypes.update({"Polygon", "Line"})
+
+        sections = {s.strip() for s in st["sections"].split(",") if s.strip()}
+        materials = {m.strip() for m in st["materials"].split(",") if m.strip()}
+        pattern = st["name_pattern"].strip() or None
+
+        q = ElementFilterQuery(
+            name_pattern=pattern,
+            element_types=etypes,
+            sections=sections,
+            materials=materials,
+            structural_subtypes=subtypes,
+        )
+        self._vp.set_element_filter(None if q.is_empty() else q)
+
+    # --- bool alanlar ---
+    @property
+    def show_nodes(self) -> bool: return self._state()["show_nodes"]
+    @show_nodes.setter
+    def show_nodes(self, v): self._write(show_nodes=bool(v))
+
+    @property
+    def show_areas(self) -> bool: return self._state()["show_areas"]
+    @show_areas.setter
+    def show_areas(self, v): self._write(show_areas=bool(v))
+
+    @property
+    def show_links(self) -> bool: return self._state()["show_links"]
+    @show_links.setter
+    def show_links(self, v): self._write(show_links=bool(v))
+
+    @property
+    def only_beams(self) -> bool: return self._state()["only_beams"]
+    @only_beams.setter
+    def only_beams(self, v): self._write(only_beams=bool(v))
+
+    @property
+    def only_columns(self) -> bool: return self._state()["only_columns"]
+    @only_columns.setter
+    def only_columns(self, v): self._write(only_columns=bool(v))
+
+    @property
+    def only_braces(self) -> bool: return self._state()["only_braces"]
+    @only_braces.setter
+    def only_braces(self, v): self._write(only_braces=bool(v))
+
+    # --- metin alanlar ---
+    @property
+    def name_pattern(self) -> str: return self._state()["name_pattern"]
+    @name_pattern.setter
+    def name_pattern(self, v): self._write(name_pattern=str(v or ""))
+
+    @property
+    def sections(self) -> str: return self._state()["sections"]
+    @sections.setter
+    def sections(self, v): self._write(sections=str(v or ""))
+
+    @property
+    def materials(self) -> str: return self._state()["materials"]
+    @materials.setter
+    def materials(self, v): self._write(materials=str(v or ""))
+
 @dataclass
 class ViewVolume:
     u_min: float | None = None
@@ -176,6 +435,10 @@ class Viewport:
 
         self.visible_ids: set[int] | None = None
         self._dirty: bool = True
+        # --- SchemaPanel hedefleri (ViewportViewDialog yerine) ---
+        self.ucs_proxy = ViewportUCSProxy(self)
+        self.volume_proxy = ViewportVolumeProxy(self)
+        self.filter_proxy = ViewportFilterProxy(self)
 
     def set_ucs(self, ucs: ViewUCS, refocus: bool = True) -> None:
         self.ucs = ucs

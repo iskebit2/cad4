@@ -41,6 +41,8 @@ class FrameBuilder:
         return profile
 
     def _prepare_geometry(self, frame):
+        if frame is None:
+            return
         section = frame.section
         params = dict(section.profile_params or {})
         sd = getattr(section, "sd_section", None)

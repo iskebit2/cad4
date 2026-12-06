@@ -18,10 +18,19 @@ G_MM_S2 = 9806.65
 KG_PER_TON = 1000.0
 MEGAGRAM = 1000.0
 
-DENSITY_STEEL = 7.85e-9
-DENSITY_CONCRETE = 2.50e-9
-DENSITY_ALUMINUM = 2.70e-9
-DENSITY_TIMBER = 0.60e-9
+# Yoğunluklar — KANONİK BİRİM: ton/mm³
+# (SAP2000 ile uyumlu; 1 ton/mm³ = 1e9 kg/m³)
+DENSITY_STEEL    = 7.85e-9   # ton/mm³ = 7850 kg/m³
+DENSITY_CONCRETE = 2.50e-9   # ton/mm³ = 2500 kg/m³
+DENSITY_ALUMINUM = 2.70e-9   # ton/mm³ = 2700 kg/m³
+DENSITY_TIMBER   = 0.60e-9   # ton/mm³ =  600 kg/m³
+
+# Yardımcı: ton/mm³ → kg/mm³
+TON_PER_MM3_TO_KG_PER_MM3 = 1000.0
+
+
+def density_to_kg_per_mm3(rho_ton_per_mm3: float) -> float:
+    return float(rho_ton_per_mm3) * TON_PER_MM3_TO_KG_PER_MM3
 
 
 # ============================================================================

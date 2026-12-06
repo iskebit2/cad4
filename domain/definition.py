@@ -15,7 +15,6 @@ from data.enums import (
 )
 from data.seismic import get_tsc2018_site_coefficients
 
-
 @dataclass
 class Material:
     name: str = "DEFAULT"
@@ -36,7 +35,7 @@ class Material:
     nu12: float = 0.3
     nu13: float = 0.3
     nu23: float = 0.3
-    density: float = DENSITY_STEEL
+    density: float = DENSITY_STEEL   # ton/mm³ (SAP2000 uyumlu)
 
     fy: float = 235.0
     fu: float = 360.0
@@ -122,6 +121,68 @@ DEFAULT_MATERIAL = Material(
     name="DEFAULT_STEEL", mat_type=MatType.STEEL,
     E1=2.1e5, G12=8.1e4, nu12=0.3, density=DENSITY_STEEL,
 )
+
+DEFAULT_CONCRETE_MATERIAL = Material(
+    name="C30/37",
+    mat_type=MatType.CONCRETE,
+    color=(0.65, 0.72, 0.78),
+    grade="C30/37",
+    E1=33000.0,
+    E2=33000.0,
+    E3=33000.0,
+    G12=13750.0,
+    G13=13750.0,
+    G23=13750.0,
+    nu12=0.2,
+    nu13=0.2,
+    nu23=0.2,
+    density=2.5485e-9,
+    fc=30.0,
+    efc=30.0,
+)
+
+
+def create_default_frame_section(material: Material = DEFAULT_CONCRETE_MATERIAL) -> Section:
+    b, h = 300.0, 500.0
+    area = b * h
+    i33 = b * (h ** 3) / 12.0
+    i22 = h * (b ** 3) / 12.0
+    j = 0.196 * (min(b, h) ** 3) * max(b, h)
+    return Section(
+        name="B300x500",
+        material=material,
+        profile_type=SectionType.RECT,
+        profile_params={
+            "h": h,
+            "b": b,
+            "Area": area,
+            "I33": i33,
+            "I22": i22,
+            "J": j,
+            "AS2": (5.0 / 6.0) * area,
+            "AS3": (5.0 / 6.0) * area,
+        },
+        color=(0.35, 0.65, 0.90),
+    )
+
+
+def create_default_area_section(material: Material = DEFAULT_CONCRETE_MATERIAL) -> AreaSection:
+    return AreaSection(
+        name="SLAB150",
+        prop_type=PropAreaType.Shell,
+        area_type="Shell-Thin",
+        material=material,
+        thickness=150.0,
+        bend_thick=150.0,
+        color=(0.45, 0.80, 0.75),
+    )
+
+
+def create_default_link_prop() -> LinkPropLinear:
+    return LinkPropLinear(
+        name="LINK1",
+        prop_type=LinkPropType.LINEAR,
+    )
 
 
 @dataclass
@@ -214,6 +275,9 @@ class AreaSection:
         "thickness": Dimension.LENGTH,
         "bend_thick": Dimension.LENGTH,
     }
+    def __post_init__(self):
+        if self.material is None:
+            self.material = DEFAULT_CONCRETE_MATERIAL
 
     @property
     def effective_bend_thick(self) -> float:

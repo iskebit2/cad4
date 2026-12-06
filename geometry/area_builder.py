@@ -116,7 +116,7 @@ class AreaBuilder:
 
         dt = (time.perf_counter() - t0) * 1000
         if dt > 1.0:
-            logger.warning("[AreaBuilder] id=%s N=%d dt=%.2f ms",
+            logger.debug("[AreaBuilder] id=%s N=%d dt=%.2f ms",
                         getattr(area, "unique_id", "?"), N, dt)
             
         return verts.reshape(-1), colors, idxs

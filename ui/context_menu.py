@@ -23,11 +23,6 @@ class ContextTarget(Enum):
 
 
 class ContextMenuManager:
-    """
-    imgui_bundle uyumlu, tek merkezli sağ tık bağlam menüsü.
-    UIHost.render() içinde her frame self.context_menu.render() çağrılması yeterlidir.
-    """
-
     POPUP_ID = "##cad_global_context_menu"
     DRAG_THRESHOLD_PX = 4.0
 
@@ -209,19 +204,13 @@ class ContextMenuManager:
         imgui.separator()
         vm = self.app.viewport_manager
         active_vp = vm.active if vm else None
+        name = vm.active_name
         if active_vp is not None:
             imgui.text_disabled(f"Görünüm: {active_vp.name}")
             if imgui.menu_item_simple("UCS, Sınırlar & Filtre..."):
-                if self.app.ui and self.app.ui.viewport_view_dialog is not None:
-                    self.app.ui.viewport_view_dialog.open(viewport_name=active_vp.name)
+                self.app.put_command(cmd.TogglePanel("viewport_view_dialog"))
             if imgui.menu_item_simple("Sınırları Modele Sığdır"):
-                eng = self.app.engine
-                active_vp.fit_volume_to_model(eng.math_model if eng else None, include_depth=True)
-                bounds = eng._combined_bounds() if eng else None
-                active_vp.focus_on_volume(
-                    fallback_center=bounds.center if bounds is not None else None,
-                    fallback_radius=float(bounds.size) if bounds is not None else 2000.0,
-                )
+                self.app.put_command(cmd.ZoomExtents(target=name))
             imgui.separator()
 
         if imgui.begin_menu("Çizim Başlat"):

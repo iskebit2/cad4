@@ -4,8 +4,8 @@ from __future__ import annotations
 from typing import Any
 
 import app.commands as cmd
-from ui.inspector.adapters import element_to_values, values_to_element
-from ui.inspector.schemas import get_path, schema_for_object, set_path
+from ui.inspector.adapters import element_to_values
+from ui.helpers.schemas import get_path, schema_for_object, set_path
 
 MIXED = "__MIXED__"
 
@@ -159,20 +159,12 @@ class InspectorController:
                 continue
             out[key] = val
         if restraint_changed:
-            from dataclasses import replace
-            from domain.definition import Restraint
-            r = getattr(element, "restraint", None)
-            if isinstance(r, Restraint):
-                draft = self._draft.get(getattr(element, "unique_id", id(element)), {})
-                rv = draft.get("restraint", {}) if isinstance(draft, dict) else {}
-                overrides = {k: bool(rv[k]) for k in ("ux", "uy", "uz", "rx", "ry", "rz") if k in rv}
-                try:
-                    out["restraint"] = replace(r, **overrides)
-                except TypeError:
-                    new_r = Restraint()
-                    for k in ("ux", "uy", "uz", "rx", "ry", "rz"):
-                        setattr(new_r, k, overrides.get(k, getattr(r, k, False)))
-                    out["restraint"] = new_r
+            draft = self._draft.get(getattr(element, "unique_id", id(element)), {})
+            rv = draft.get("restraint", {}) if isinstance(draft, dict) else {}
+            out["restraint"] = {
+                key: bool(rv.get(key, False))
+                for key in ("ux", "uy", "uz", "rx", "ry", "rz")
+            }
         return out
 
 

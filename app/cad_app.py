@@ -19,6 +19,7 @@ from app.services.project_service import ProjectService
 from app.services.view_service import ViewService
 from app.services.visibility_service import VisibilityService
 from app.services.wind_service import WindService
+from app.services.pick_service import PickService
 from core.engine import Engine
 from domain.project import Project
 from logging_config import CadLogger
@@ -48,6 +49,7 @@ class CadApp:
         self.visibility_service = VisibilityService(self)
         self.wind_service = WindService(self)
         self.analysis_service = AnalysisService(self)
+        self.pick_service = PickService(self)
         self.engine: Engine | None = None
         self.viewport_manager: ViewportManager | None = None
         self.edit_controller: EditController | None = None
@@ -60,6 +62,13 @@ class CadApp:
         default_proj = Project.create_default() if hasattr(Project, "create_default") else Project()
         self.project_service.replace(default_proj, path=None, model_text="MODEL: YENİ SAHNE")
 
+    @property
+    def _modal(self):
+        for svc in (self.pick_service, self.draw_service):
+            if svc.is_active:
+                return svc
+        return None
+    
     @property
     def current_project(self) -> Project | None:
         return self.project_service.project
@@ -89,12 +98,14 @@ class CadApp:
         else:
             self.edit_controller = EditController(eng)
 
+        eng.input.register(self.pick_service)
+
         if eng.hover is not None:
             eng.hover.listeners_present = bool(self._hover_listeners)
 
         if self.current_project is not None:
             self.project_service._bind_engine_project(self.current_project)
-
+        logger.info("[CadApp] Motor hazır")
         return eng
 
     def attach_ui(self, ui_host: "UIHost") -> None:
@@ -114,11 +125,18 @@ class CadApp:
             return CommandResult(handled=True)
 
         result = dispatch(self, command)
+        self._process_command_result(result)
+        return result
+
+    def _process_command_result(self, result: CommandResult) -> None:
         if result.geometry_dirty:
             self._sync_geometry()
+        if result.project_dirty:
+            self.project_service.mark_dirty()
+        if result.followup is not None:
+            self.put_command(result.followup)
         if result.message and self.ui is not None and hasattr(self.ui, "push_status"):
             self.ui.push_status(result.message, level=result.level)
-        return result
 
     def _drain_commands(self, max_per_frame: int = 64) -> None:
         processed = 0
@@ -136,10 +154,9 @@ class CadApp:
                 continue
 
             result = dispatch(self, command)
+            self._process_command_result(result)
             if result.geometry_dirty:
                 geometry_dirty = True
-            if result.message and self.ui is not None and hasattr(self.ui, "push_status"):
-                self.ui.push_status(result.message, level=result.level)
 
         if geometry_dirty:
             self._sync_geometry()
@@ -196,8 +213,6 @@ class CadApp:
         self.height = max(1, int(height))
         if self.engine is not None:
             self.engine.resize(self.width, self.height)
-        # if self.viewport_manager is not None:
-        #     self.viewport_manager.resize(self.width, self.height)
 
     def render(self) -> None:
         if self.engine is not None and self.viewport_manager is not None:
@@ -229,10 +244,10 @@ class CadApp:
         vp = self._viewport_at(x, y)
         local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
 
-        if self.draw_service.is_active:
-            self.draw_service.handle_move(local_x, local_y, float(dx), float(dy))
-        elif eng.input is not None:
-            eng.input.on_mouse_move(local_x, local_y, float(dx), float(dy))
+        modal = self._modal
+        if modal is None or not modal.handle_move(local_x, local_y, float(dx), float(dy)):
+            if eng.input is not None:
+                eng.input.on_mouse_move(local_x, local_y, float(dx), float(dy))
 
         if vp is not None:
             eng.start_viewport_hover_pick(vp, int(local_x), int(local_y))
@@ -261,7 +276,8 @@ class CadApp:
 
         local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
 
-        if self.draw_service.is_active and self.draw_service.handle_click(local_x, local_y, button):
+        modal = self._modal
+        if modal is not None and modal.handle_click(local_x, local_y, button):
             return
         if eng.input is not None:
             eng.input.on_mouse_button(button, True, mods, local_x, local_y)
@@ -274,8 +290,9 @@ class CadApp:
         vp = self._viewport_at(x, y)
         local_x, local_y = vp.to_local(x, y) if (vp and hasattr(vp, "to_local")) else (x, y)
 
-        if self.draw_service.is_active and self.draw_service.handle_release(local_x, local_y, button):
-            return
+        for svc in (self.pick_service, self.draw_service):
+            if svc.handle_release(local_x, local_y, button):
+                return
         if eng.input is not None:
             eng.input.on_mouse_button(button, False, mods, local_x, local_y)
 
@@ -283,7 +300,8 @@ class CadApp:
         eng = self.engine
         if eng is None:
             return
-        if self.draw_service.is_active and self.draw_service.handle_scroll(delta_y):
+        modal = self._modal
+        if modal is not None and modal.handle_scroll(delta_y):
             return
         if eng.input is not None:
             eng.input.on_scroll(delta_x, delta_y)
@@ -295,7 +313,8 @@ class CadApp:
             self.on_key_release(key, mods)
 
     def on_key_press(self, key: int, mods: int = 0) -> None:
-        if self.draw_service.is_active and self.draw_service.handle_key(key, mods):
+        modal = self._modal
+        if modal is not None and modal.handle_key(key, mods):
             return
         if self.engine is not None and self.engine.input is not None:
             self.engine.input.on_key(key, True, mods)
@@ -311,6 +330,8 @@ class CadApp:
             
     def shutdown(self) -> None:
         self.running = False
+        if self.pick_service.is_active:
+            self.pick_service.cancel(silent=True)
         if self.draw_service.is_active:
             self.draw_service.cancel()
         if self.engine is not None:

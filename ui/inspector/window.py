@@ -5,7 +5,7 @@ import app.commands as cmd
 from imgui_bundle import imgui
 
 from ui.inspector.controller import InspectorController
-from ui.inspector.schemas import PANEL_LINKS, CatalogAdapter
+from ui.helpers.schemas import PANEL_LINKS, CatalogAdapter
 from ui.inspector.topbar import TopBar
 from ui.inspector.widgets import _col, draw_schema_field
 from ui.base.panel_base import Category

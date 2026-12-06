@@ -1,32 +1,383 @@
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] case='SERVICE' patterns=2 dof_map=325 mesh_frames=0
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] assignments=2
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='DEAD' pat=True
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 0 -> 325, |F|=1.464e+04
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='SOIL' pat=True
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 325 -> 390, |F|=2.191e+04
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |F|=2.191480e+04, nonzero=390, free_dofs=900, num_dofs=1950
-2026-12-06 04:06:15 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |U|=1.058151e+00, |R|=6.941595e+04
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] case='SERVICE' patterns=2 dof_map=325 mesh_frames=0
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] assignments=2
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='DEAD' pat=True
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 0 -> 325, |F|=1.464e+04
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='SOIL' pat=True
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 325 -> 390, |F|=2.191e+04
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |F|=2.191480e+04, nonzero=390, free_dofs=900, num_dofs=1950
-2026-12-06 04:07:25 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |U|=1.058151e+00, |R|=6.941595e+04
-2026-12-06 04:07:42 [INFO    ] cad.app.analysis.solve_static: [load_case] case='SERVICE' patterns=2 dof_map=325 mesh_frames=0
-2026-12-06 04:07:42 [INFO    ] cad.app.analysis.solve_static: [load_case] assignments=2
-2026-12-06 04:07:42 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='DEAD' pat=True
-2026-12-06 04:07:43 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 0 -> 325, |F|=1.765e+04
-2026-12-06 04:07:43 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='SOIL' pat=True
-2026-12-06 04:07:43 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 325 -> 390, |F|=2.067e+04
-2026-12-06 04:07:43 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |F|=2.066938e+04, nonzero=390, free_dofs=900, num_dofs=1950
-2026-12-06 04:07:43 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |U|=5.553279e-01, |R|=6.605748e+04
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] case='SERVICE' patterns=2 dof_map=325 mesh_frames=0
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] assignments=2
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='DEAD' pat=True
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 0 -> 325, |F|=1.582e+04
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] item: ltype='load pattern' sf=1.000 name='SOIL' pat=True
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [load_case] after pattern: nonzero 325 -> 390, |F|=1.803e+04
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |F|=1.803461e+04, nonzero=390, free_dofs=900, num_dofs=1950
-2026-12-06 04:09:32 [INFO    ] cad.app.analysis.solve_static: [solve_static_case] SERVICE: |U|=3.435672e-01, |R|=5.753696e+04
+2026-12-07 02:35:28 [INFO    ] cad.app.cad_window: [CadWindow] Hazır: 1280x800
+2026-12-07 02:35:28 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: YENİ SAHNE
+2026-12-07 02:35:28 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-07 02:35:28 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-07 02:35:28 [INFO    ] cad.core.engine: GL_VERSION: b'3.3.0 NVIDIA 581.80'
+2026-12-07 02:35:29 [INFO    ] cad.render.global_axis_renderer: [GlobalAxis] Hazır (vao=1, u_mvp=0)
+2026-12-07 02:35:29 [INFO    ] cad.render.axes_renderer: [LocalAxes] Hazır — 6 vertex, u_mvp_loc=0
+2026-12-07 02:35:29 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:35:29 [INFO    ] cad.app.cad_app: [CadApp] Motor hazır
+2026-12-07 02:35:29 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (33 panel)
+2026-12-07 02:35:32 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='analysis_panel')
+2026-12-07 02:35:37 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:35:39 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-07 02:35:46 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='D:\\Program\\cad4\\examples\\model_2.cd4')
+2026-12-07 02:35:46 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: model_2.cd4
+2026-12-07 02:35:46 [DEBUG   ] cad.app.services.project_service: [Project Service] ui reset_all:
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] ui reset_all:
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] after reg
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] inspector:
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] inspector set_selection:
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] reset_scene
+2026-12-07 02:35:46 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:35:46 [DEBUG   ] cad.ui.ui_host: [UI] _ensure_default_viewport
+2026-12-07 02:35:46 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-07 02:35:46 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-07 02:35:46 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-07 02:35:50 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='analysis_panel')
+2026-12-07 02:35:52 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:35:52 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:35:52 [WARNING ] cad.analysis.solver: Otomatik burulma stabilizasyonu: 2 RX DOF sabitlendi (modelde hiç RX mesneti yok). Kalan serbest DOF=4.
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 4 serbest, 8 sabit
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[4, 5, 10, 11]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 3, 6, 7, 8, 9]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=4 dofs=12
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solver: K_red: shape=(4, 4) nnz=8 | sıfıra yakın köşegen=0 | min|diag|=1.851e+10 max|diag|=5.113e+10
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=4 dofs=12
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=4 dofs=12
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:35:52 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:35:52 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:35:52 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:36:39 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:36:53 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:36:54 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='iso')
+2026-12-07 02:36:59 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:37:02 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:37:04 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:37:09 [DEBUG   ] cad.app.cad_app: [App] OpenInspector()
+2026-12-07 02:37:13 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=185, changes={'restraint': {'ux': True, 'uy': True, 'uz': True, 'rx': True, 'ry': False, 'rz': False}})
+2026-12-07 02:37:15 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:37:20 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='analysis_panel')
+2026-12-07 02:37:21 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:37:21 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 5 serbest, 7 sabit
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=True ry=False rz=False]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[3, 4, 5, 10, 11]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 6, 7, 8, 9]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=5 dofs=12
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solver: K_red: shape=(5, 5) nnz=9 | sıfıra yakın köşegen=0 | min|diag|=4.548e+09 max|diag|=5.113e+10
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:21 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:21 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:37:21 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:37:23 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:37:24 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:37:24 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 5 serbest, 7 sabit
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=True ry=False rz=False]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[3, 4, 5, 10, 11]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 6, 7, 8, 9]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=5 dofs=12
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solver: K_red: shape=(5, 5) nnz=9 | sıfıra yakın köşegen=0 | min|diag|=4.548e+09 max|diag|=5.113e+10
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:24 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:24 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:37:24 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:37:47 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:37:47 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 5 serbest, 7 sabit
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=True ry=False rz=False]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[3, 4, 5, 10, 11]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 6, 7, 8, 9]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=5 dofs=12
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solver: K_red: shape=(5, 5) nnz=9 | sıfıra yakın köşegen=0 | min|diag|=4.548e+09 max|diag|=5.113e+10
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:47 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:47 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:37:47 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:37:49 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:37:51 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:37:51 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 5 serbest, 7 sabit
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=True ry=False rz=False]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[3, 4, 5, 10, 11]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 6, 7, 8, 9]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=5 dofs=12
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solver: K_red: shape=(5, 5) nnz=9 | sıfıra yakın köşegen=0 | min|diag|=4.548e+09 max|diag|=5.113e+10
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:37:51 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:37:51 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:37:51 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:38:35 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:38:39 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='viewport_view_dialog')
+2026-12-07 02:38:43 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='schema_panel', kwargs={'target': <viewport.viewport.ViewportFilterProxy object at 0x000002002BC13890>, 'schema': [Group(title='Eleman Tipleri', fields=[Field(key='show_nodes', kind='bool', label='Node', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_areas', kind='bool', label='Area', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_links', kind='bool', label='Link', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Yapısal Alt Tip', fields=[Field(key='only_beams', kind='bool', label='Sadece Kiriş', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_columns', kind='bool', label='Sadece Kolon', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_braces', kind='bool', label='Sadece Çapraz', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Metin Filtreleri', fields=[Field(key='name_pattern', kind='str', label='Etiket Deseni', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='sections', kind='str', label='Kesitler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='materials', kind='str', label='Malzemeler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True)], 'title': 'Filtre (iso)', 'live': False})
+2026-12-07 02:38:46 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:38:49 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:38:51 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:38:56 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:39:02 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:39:06 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:39:09 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:39:12 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:39:16 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:39:20 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:39:29 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:39:54 [DEBUG   ] cad.app.cad_app: [App] RunAnalysis(ensure_seismic=True)
+2026-12-07 02:39:54 [INFO    ] cad.analysis.validation: [Validation/WARN] Proje birim sistemi tanımsız; varsayılan N-mm kullanılacak.
+2026-12-07 02:39:54 [INFO    ] cad.analysis.validation: [Validation/WARN] Yalnızca 2 mesnetli düğüm; stabilite şüpheli.
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.mass_assembly: [Mass] self=3058.200 kg dead=0.000 kg live(etkin)=0.000 kg toplam=3058.200 kg (3.0582 ton) | n_live=0.30 nnz(M)=40
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static] mesh: 2 düğüm, 12 dof, 5 serbest, 7 sabit
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_187: dof=[0, 1, 2, 3, 4, 5] restraint=[ux=True uy=True uz=True rx=False ry=False rz=False]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static] N_188: dof=[6, 7, 8, 9, 10, 11] restraint=[ux=True uy=True uz=True rx=True ry=False rz=False]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static] free_dofs=[3, 4, 5, 10, 11]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static] fixed_dofs=[0, 1, 2, 6, 7, 8, 9]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] case='DEAD' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] 'DEAD' pattern='DEAD' sf=1.000 -> nonzero=4 |F_pat|=2.828e+07
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |F|=2.827551e+07 nonzero=4 free=5 dofs=12
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solver: K_red: shape=(5, 5) nnz=9 | sıfıra yakın köşegen=0 | min|diag|=4.548e+09 max|diag|=5.113e+10
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: |U|=1.096747e-03 |R|=2.120663e+04
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] DEAD: ΣF=[     0.         0.    -29990.697] ΣR=[    0.        0.    29990.697] ΣM(F+R)=[0.0000e+00 1.4552e-08 0.0000e+00]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEX' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEX' pattern='QUAKEX' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEX: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] case='QUAKEY' patterns=3 dof_map=2 frames=1 assignments=1
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [load_case] 'QUAKEY' pattern='QUAKEY' sf=1.000 -> nonzero=0 |F_pat|=0.000e+00
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |F|=0.000000e+00 nonzero=0 free=5 dofs=12
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: |U|=0.000000e+00 |R|=0.000000e+00
+2026-12-07 02:39:54 [DEBUG   ] cad.analysis.solve_static: [solve_static_case] QUAKEY: ΣF=[0. 0. 0.] ΣR=[0. 0. 0.] ΣM(F+R)=[0. 0. 0.]
+2026-12-07 02:39:54 [INFO    ] cad.analysis.material_takeoff: [Takeoff] 1 eleman, toplam 3058.200 kg (3.0582 ton)
+2026-12-07 02:39:56 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:39:58 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:40:01 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:40:04 [DEBUG   ] cad.app.cad_app: [App] StartDrawFrame(mode='frame', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:40:09 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Frame(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=218, pick_id=218, element_type='Frame', line=Line(label='', is_selected=False, is_visible=True, needs_update=True, color=(1.0, 1.0, 1.0), show_axes_override=None, unique_id=216, pick_id=216, element_type='Line', p1=Point(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=54, pick_id=54, element_type='Point'), p2=Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=215, pick_id=215, element_type='Point'), width=1.0, style='solid', is_column=False), node_i=Node(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=187, pick_id=187, element_type='Node'), node_j=Node(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=217, pick_id=217, element_type='Node'), section=Section(name='B300x500', material=Material(name='C30/37', mat_type=2, color=(0.65, 0.72, 0.78), grade='C30/37', sym_type='Isotropic', temp_depend=False, design_type='', notes='', E1=33000.0, E2=33000.0, E3=33000.0, G12=13750.0, G13=13750.0, G23=13750.0, nu12=0.2, nu13=0.2, nu23=0.2, density=2.5485e-09, fy=235.0, fu=360.0, eff_fy=0.0, eff_fu=0.0, ss_curve_opt='Simple', ss_hys_type='Kinematic', s_hard=0.0, s_max=0.0, s_rup=0.0, final_slope=-0.1, coup_mod_type='Von Mises', fc=30.0, efc=30.0, ltwt_conc=False, sfc=0.0, s_cap=0.0, f_angle=0.0, d_angle=0.0, rebar_fy=0.0, rebar_fys=0.0, ltwt_fact=1.0, rebar_ss_curve_opt='Simple', rebar_ss_hys_type='Kinematic', rebar_s_hard=0.0, rebar_s_cap=0.0, rebar_use_ct_def=False, tendon_ss_curve_opt='', tendon_ss_hys_type='Kinematic', modal_ratio=0.0, vis_mass=0.0, vis_stiff=0.0, hys_mass=0.0, hys_stiff=0.0, io_tens=0.0, ls_tens=0.0, cp_tens=0.0, io_comp=0.0, ls_comp=0.0, cp_comp=0.0, ignore_tens=False, yield_stress=0.0, lin_iso_hard=False, lin_kin_hard=False, nl_iso_sa_hard=False), profile_type=<SectionType.RECT: 'RECT'>, profile_params={'h': 500.0, 'b': 300.0, 'Area': 150000.0, 'I33': 3125000000.0, 'I22': 1125000000.0, 'J': 2646000000.0, 'AS2': 125000.0, 'AS3': 125000.0}, color=(0.35, 0.65, 0.9), catalog_props={}, catalog_source='', sd_section=None, cg_offset3=0.0, cg_offset2=0.0, ecc_v2=0.0, ecc_v3=0.0, from_file=False, notes='', rebar_column={}, rebar_beam={}, time_dependent={}), rotation_deg=0.0, release_i=None, release_j=None, point_loads=[], gravity_loads=[], temp_loads=[], dist_load_sets={}, cardinal_pt='10 (centroid)', mirror2=False, mirror3=False, transform=True, insertion_coord_sys='Local', jt_offset_i=(0.0, 0.0, 0.0), jt_offset_j=(0.0, 0.0, 0.0), offset_type='User', offset_length_i=0.0, offset_length_j=0.0, rigid_factor=0.0, station_type='MinNumSta', min_num_sta=3, add_at_elm_int=True, add_at_pt_load=True, max_sta_spcg=None, auto_mesh=False, mesh_at_joints=False, mesh_at_frames=False, mesh_num_segments=0, mesh_max_length=0.0, mesh_max_degrees=0.0, mirror_abt2=False, mirror_abt3=False, modifiers={}, design_proc='From Material', load_transfer=True, section_rebar={}, time_dependent={}))
+2026-12-07 02:40:14 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderMode(target='iso')
+2026-12-07 02:40:16 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:40:20 [DEBUG   ] cad.app.cad_app: [App] OpenInspector()
+2026-12-07 02:40:25 [DEBUG   ] cad.app.cad_app: [App] StartDrawFrame(mode='frame', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:40:28 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Frame(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=353, pick_id=353, element_type='Frame', line=Line(label='', is_selected=False, is_visible=True, needs_update=True, color=(1.0, 1.0, 1.0), show_axes_override=None, unique_id=351, pick_id=351, element_type='Line', p1=Point(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=215, pick_id=215, element_type='Point'), p2=Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=350, pick_id=350, element_type='Point'), width=1.0, style='solid', is_column=False), node_i=Node(label='', is_selected=False, is_visible=True, needs_update=False, color=None, show_axes_override=None, unique_id=217, pick_id=217, element_type='Node'), node_j=Node(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=352, pick_id=352, element_type='Node'), section=Section(name='B300x500', material=Material(name='C30/37', mat_type=2, color=(0.65, 0.72, 0.78), grade='C30/37', sym_type='Isotropic', temp_depend=False, design_type='', notes='', E1=33000.0, E2=33000.0, E3=33000.0, G12=13750.0, G13=13750.0, G23=13750.0, nu12=0.2, nu13=0.2, nu23=0.2, density=2.5485e-09, fy=235.0, fu=360.0, eff_fy=0.0, eff_fu=0.0, ss_curve_opt='Simple', ss_hys_type='Kinematic', s_hard=0.0, s_max=0.0, s_rup=0.0, final_slope=-0.1, coup_mod_type='Von Mises', fc=30.0, efc=30.0, ltwt_conc=False, sfc=0.0, s_cap=0.0, f_angle=0.0, d_angle=0.0, rebar_fy=0.0, rebar_fys=0.0, ltwt_fact=1.0, rebar_ss_curve_opt='Simple', rebar_ss_hys_type='Kinematic', rebar_s_hard=0.0, rebar_s_cap=0.0, rebar_use_ct_def=False, tendon_ss_curve_opt='', tendon_ss_hys_type='Kinematic', modal_ratio=0.0, vis_mass=0.0, vis_stiff=0.0, hys_mass=0.0, hys_stiff=0.0, io_tens=0.0, ls_tens=0.0, cp_tens=0.0, io_comp=0.0, ls_comp=0.0, cp_comp=0.0, ignore_tens=False, yield_stress=0.0, lin_iso_hard=False, lin_kin_hard=False, nl_iso_sa_hard=False), profile_type=<SectionType.RECT: 'RECT'>, profile_params={'h': 500.0, 'b': 300.0, 'Area': 150000.0, 'I33': 3125000000.0, 'I22': 1125000000.0, 'J': 2646000000.0, 'AS2': 125000.0, 'AS3': 125000.0}, color=(0.35, 0.65, 0.9), catalog_props={}, catalog_source='', sd_section=None, cg_offset3=0.0, cg_offset2=0.0, ecc_v2=0.0, ecc_v3=0.0, from_file=False, notes='', rebar_column={}, rebar_beam={}, time_dependent={}), rotation_deg=0.0, release_i=None, release_j=None, point_loads=[], gravity_loads=[], temp_loads=[], dist_load_sets={}, cardinal_pt='10 (centroid)', mirror2=False, mirror3=False, transform=True, insertion_coord_sys='Local', jt_offset_i=(0.0, 0.0, 0.0), jt_offset_j=(0.0, 0.0, 0.0), offset_type='User', offset_length_i=0.0, offset_length_j=0.0, rigid_factor=0.0, station_type='MinNumSta', min_num_sta=3, add_at_elm_int=True, add_at_pt_load=True, max_sta_spcg=None, auto_mesh=False, mesh_at_joints=False, mesh_at_frames=False, mesh_num_segments=0, mesh_max_length=0.0, mesh_max_degrees=0.0, mirror_abt2=False, mirror_abt3=False, modifiers={}, design_proc='From Material', load_transfer=True, section_rebar={}, time_dependent={}))
+2026-12-07 02:40:31 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderMode(target='iso')
+2026-12-07 02:40:36 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:40:41 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:40:45 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:40:48 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:40:53 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:40:54 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:04 [DEBUG   ] cad.app.cad_app: [App] StartDrawFrame(mode='frame', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:41:07 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Frame(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=489, pick_id=489, element_type='Frame', line=Line(label='', is_selected=False, is_visible=True, needs_update=True, color=(1.0, 1.0, 1.0), show_axes_override=None, unique_id=487, pick_id=487, element_type='Line', p1=Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=428, pick_id=428, element_type='Point'), p2=Point(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=215, pick_id=215, element_type='Point'), width=1.0, style='solid', is_column=False), node_i=Node(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=488, pick_id=488, element_type='Node'), node_j=Node(label='', is_selected=False, is_visible=True, needs_update=False, color=None, show_axes_override=None, unique_id=217, pick_id=217, element_type='Node'), section=Section(name='B300x500', material=Material(name='C30/37', mat_type=2, color=(0.65, 0.72, 0.78), grade='C30/37', sym_type='Isotropic', temp_depend=False, design_type='', notes='', E1=33000.0, E2=33000.0, E3=33000.0, G12=13750.0, G13=13750.0, G23=13750.0, nu12=0.2, nu13=0.2, nu23=0.2, density=2.5485e-09, fy=235.0, fu=360.0, eff_fy=0.0, eff_fu=0.0, ss_curve_opt='Simple', ss_hys_type='Kinematic', s_hard=0.0, s_max=0.0, s_rup=0.0, final_slope=-0.1, coup_mod_type='Von Mises', fc=30.0, efc=30.0, ltwt_conc=False, sfc=0.0, s_cap=0.0, f_angle=0.0, d_angle=0.0, rebar_fy=0.0, rebar_fys=0.0, ltwt_fact=1.0, rebar_ss_curve_opt='Simple', rebar_ss_hys_type='Kinematic', rebar_s_hard=0.0, rebar_s_cap=0.0, rebar_use_ct_def=False, tendon_ss_curve_opt='', tendon_ss_hys_type='Kinematic', modal_ratio=0.0, vis_mass=0.0, vis_stiff=0.0, hys_mass=0.0, hys_stiff=0.0, io_tens=0.0, ls_tens=0.0, cp_tens=0.0, io_comp=0.0, ls_comp=0.0, cp_comp=0.0, ignore_tens=False, yield_stress=0.0, lin_iso_hard=False, lin_kin_hard=False, nl_iso_sa_hard=False), profile_type=<SectionType.RECT: 'RECT'>, profile_params={'h': 500.0, 'b': 300.0, 'Area': 150000.0, 'I33': 3125000000.0, 'I22': 1125000000.0, 'J': 2646000000.0, 'AS2': 125000.0, 'AS3': 125000.0}, color=(0.35, 0.65, 0.9), catalog_props={}, catalog_source='', sd_section=None, cg_offset3=0.0, cg_offset2=0.0, ecc_v2=0.0, ecc_v3=0.0, from_file=False, notes='', rebar_column={}, rebar_beam={}, time_dependent={}), rotation_deg=0.0, release_i=None, release_j=None, point_loads=[], gravity_loads=[], temp_loads=[], dist_load_sets={}, cardinal_pt='10 (centroid)', mirror2=False, mirror3=False, transform=True, insertion_coord_sys='Local', jt_offset_i=(0.0, 0.0, 0.0), jt_offset_j=(0.0, 0.0, 0.0), offset_type='User', offset_length_i=0.0, offset_length_j=0.0, rigid_factor=0.0, station_type='MinNumSta', min_num_sta=3, add_at_elm_int=True, add_at_pt_load=True, max_sta_spcg=None, auto_mesh=False, mesh_at_joints=False, mesh_at_frames=False, mesh_num_segments=0, mesh_max_length=0.0, mesh_max_degrees=0.0, mirror_abt2=False, mirror_abt3=False, modifiers={}, design_proc='From Material', load_transfer=True, section_rebar={}, time_dependent={}))
+2026-12-07 02:41:13 [DEBUG   ] cad.app.cad_app: [App] StartDrawArea(mode='area', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:41:26 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Area(label='', is_selected=False, is_visible=True, needs_update=True, color=None, show_axes_override=None, unique_id=1010, pick_id=1010, element_type='Area', ref_temp=None, strain_loads=[], surface_pressures=[], temp_loads=[], gravity_loads=[], uniform_loads=[], uniform_to_frame_loads=[], wind_pressures=[]))
+2026-12-07 02:41:35 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:37 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:42 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:48 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:52 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:55 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-07 02:41:55 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:41:58 [DEBUG   ] cad.app.cad_app: [App] SetCameraPreset(preset='3d', target=None)
+2026-12-07 02:42:03 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:42:07 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:10 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:14 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:19 [DEBUG   ] cad.app.cad_app: [App] OpenViewport(preset='xy')
+2026-12-07 02:42:23 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:25 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:27 [DEBUG   ] cad.app.cad_app: [App] DeleteSelected()
+2026-12-07 02:42:29 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:42:44 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='steel_design_panel')
+2026-12-07 02:42:48 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-07 02:43:30 [DEBUG   ] cad.app.cad_app: [App] StartPlane2ptZ()
+2026-12-07 02:43:32 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:43:34 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:43:36 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:43:38 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:43:41 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:43:46 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='viewport_view_dialog')
+2026-12-07 02:44:06 [DEBUG   ] cad.app.cad_app: [App] OpenGridViewport(axis='x', ordinate=0.0, label='X1', depth_minus=500.0, depth_plus=500.0, is_2d=True)
+2026-12-07 02:44:15 [DEBUG   ] cad.app.cad_app: [App] ZoomExtents(target='X1')
+2026-12-07 02:44:19 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:44:21 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:44:30 [DEBUG   ] cad.app.cad_app: [App] StartDrawTool(mode='rectangle', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:44:34 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Polygon(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.8, 0.3, 0.8, 0.6], show_axes_override=None, unique_id=1186, pick_id=1186, element_type='Polygon', points=[Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1182, pick_id=1182, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1183, pick_id=1183, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1184, pick_id=1184, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1185, pick_id=1185, element_type='Point')], poly_type=<PolygonType.GENERIC: 1>, dist_type=<DistType.TWO_WAY: 'Two way'>, is_temporary=False, zone_children_by_direction={}, show_zones_direction=None, assoc_auto=True, assoc_depth=500.0, assoc_ignore_bounds=False, assoc_direction_filter=True, assoc_angle_tol_deg=10.0, associated=set(), excluded=set(), association_revision=0))
+2026-12-07 02:44:54 [DEBUG   ] cad.app.cad_app: [App] OpenGridViewport(axis='y', ordinate=0.0, label='Y1', depth_minus=500.0, depth_plus=500.0, is_2d=True)
+2026-12-07 02:45:01 [DEBUG   ] cad.app.cad_app: [App] StartDrawTool(mode='rectangle', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:45:04 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Polygon(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.8, 0.3, 0.8, 0.6], show_axes_override=None, unique_id=1327, pick_id=1327, element_type='Polygon', points=[Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1323, pick_id=1323, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1324, pick_id=1324, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1325, pick_id=1325, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1326, pick_id=1326, element_type='Point')], poly_type=<PolygonType.GENERIC: 1>, dist_type=<DistType.TWO_WAY: 'Two way'>, is_temporary=False, zone_children_by_direction={}, show_zones_direction=None, assoc_auto=True, assoc_depth=500.0, assoc_ignore_bounds=False, assoc_direction_filter=True, assoc_angle_tol_deg=10.0, associated=set(), excluded=set(), association_revision=0))
+2026-12-07 02:45:14 [DEBUG   ] cad.app.cad_app: [App] OpenGridViewport(axis='y', ordinate=5000.0, label='Y2', depth_minus=500.0, depth_plus=500.0, is_2d=True)
+2026-12-07 02:45:20 [DEBUG   ] cad.app.cad_app: [App] StartDrawTool(mode='rectangle', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:45:23 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Polygon(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.8, 0.3, 0.8, 0.6], show_axes_override=None, unique_id=1441, pick_id=1441, element_type='Polygon', points=[Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1437, pick_id=1437, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1438, pick_id=1438, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1439, pick_id=1439, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1440, pick_id=1440, element_type='Point')], poly_type=<PolygonType.GENERIC: 1>, dist_type=<DistType.TWO_WAY: 'Two way'>, is_temporary=False, zone_children_by_direction={}, show_zones_direction=None, assoc_auto=True, assoc_depth=500.0, assoc_ignore_bounds=False, assoc_direction_filter=True, assoc_angle_tol_deg=10.0, associated=set(), excluded=set(), association_revision=0))
+2026-12-07 02:45:37 [DEBUG   ] cad.app.cad_app: [App] OpenGridViewport(axis='z', ordinate=4000.0, label='Z2', depth_minus=500.0, depth_plus=500.0, is_2d=True)
+2026-12-07 02:45:44 [DEBUG   ] cad.app.cad_app: [App] StartDrawTool(mode='rectangle', section_name=None, rotation_deg=0.0, thickness=None, prop_name=None)
+2026-12-07 02:45:47 [DEBUG   ] cad.app.cad_app: [App] CommitDrawnElement(element=Polygon(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.8, 0.3, 0.8, 0.6], show_axes_override=None, unique_id=1559, pick_id=1559, element_type='Polygon', points=[Point(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1440, pick_id=1440, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=False, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1439, pick_id=1439, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1557, pick_id=1557, element_type='Point'), Point(label='', is_selected=False, is_visible=True, needs_update=True, color=[0.75, 0.85, 1.0], show_axes_override=None, unique_id=1558, pick_id=1558, element_type='Point')], poly_type=<PolygonType.GENERIC: 1>, dist_type=<DistType.TWO_WAY: 'Two way'>, is_temporary=False, zone_children_by_direction={}, show_zones_direction=None, assoc_auto=True, assoc_depth=500.0, assoc_ignore_bounds=False, assoc_direction_filter=True, assoc_angle_tol_deg=10.0, associated=set(), excluded=set(), association_revision=0))
+2026-12-07 02:45:51 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:45:53 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:45:55 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:46:04 [DEBUG   ] cad.app.cad_app: [App] OpenViewport(preset='iso')
+2026-12-07 02:46:07 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:46:10 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:46:12 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:46:40 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='inspector_panel')
+2026-12-07 02:46:56 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:47:02 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1182, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1183, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1184, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1185, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1323, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1324, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1325, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1326, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1437, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1438, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1439, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1440, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1558, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:09 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'color': [0.95, 0.85, 0.25, 1.0]})
+2026-12-07 02:47:10 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:47:25 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'poly_type': 'SURFACE'})
+2026-12-07 02:47:25 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'poly_type': 'SURFACE'})
+2026-12-07 02:47:25 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'poly_type': 'SURFACE'})
+2026-12-07 02:47:25 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'poly_type': 'SURFACE'})
+2026-12-07 02:47:26 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:47:29 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:47:35 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='wind')
+2026-12-07 02:47:42 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'show_zones_direction': '01'})
+2026-12-07 02:47:42 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'show_zones_direction': '01'})
+2026-12-07 02:47:42 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'show_zones_direction': '01'})
+2026-12-07 02:47:42 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'show_zones_direction': '01'})
+2026-12-07 02:47:42 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:47:46 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:47:51 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:47:54 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=True)
+2026-12-07 02:47:55 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:55 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:55 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:55 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'show_zones_direction': '02'})
+2026-12-07 02:47:55 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:48:00 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:48:01 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1186, changes={'show_zones_direction': '01'})
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1327, changes={'show_zones_direction': '01'})
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1441, changes={'show_zones_direction': '01'})
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] UpdateElementFields(element_uid=1559, changes={'show_zones_direction': '01'})
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:48:06 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=True)
+2026-12-07 02:48:12 [DEBUG   ] cad.app.cad_app: [App] RefreshGeometry()
+2026-12-07 02:48:14 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:48:21 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:48:26 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='schema_panel', kwargs={'target': <viewport.viewport.ViewportFilterProxy object at 0x000002002F2552B0>, 'schema': [Group(title='Eleman Tipleri', fields=[Field(key='show_nodes', kind='bool', label='Node', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_areas', kind='bool', label='Area', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_links', kind='bool', label='Link', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Yapısal Alt Tip', fields=[Field(key='only_beams', kind='bool', label='Sadece Kiriş', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_columns', kind='bool', label='Sadece Kolon', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_braces', kind='bool', label='Sadece Çapraz', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Metin Filtreleri', fields=[Field(key='name_pattern', kind='str', label='Etiket Deseni', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='sections', kind='str', label='Kesitler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='materials', kind='str', label='Malzemeler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True)], 'title': 'Filtre (Viewport)', 'live': False})
+2026-12-07 02:48:31 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:48:35 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='frame_transfer', kwargs={'polygon_id': 1186})
+2026-12-07 02:48:43 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='frame_transfer', kwargs={'polygon_id': 1559})
+2026-12-07 02:48:46 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='polygon_properties', kwargs={'polygon_id': 1559})
+2026-12-07 02:49:03 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:49:11 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:49:13 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:49:14 [DEBUG   ] cad.app.cad_app: [App] ToggleZones(enabled=None)
+2026-12-07 02:49:40 [DEBUG   ] cad.app.cad_app: [App] AssignPolygonAreaLoad(polygon_id=1559, pattern_name='DEAD', value_kn=0.0, direction=<LoadDirection.GRAVITY: 'GRAV'>, source_name='')
+2026-12-07 02:49:46 [DEBUG   ] cad.app.cad_app: [App] AssignPolygonAreaLoad(polygon_id=1559, pattern_name='DEAD', value_kn=2.0, direction=<LoadDirection.GRAVITY: 'GRAV'>, source_name='')
+2026-12-07 02:49:51 [DEBUG   ] cad.app.cad_app: [App] RemovePolygonAreaLoad(polygon_id=1559, index=0)
+2026-12-07 02:50:03 [DEBUG   ] cad.app.cad_app: [App] ElementToPlane(element_id=1559, kind='poly', name='', depth_minus=500.0, depth_plus=500.0, frame_local_12=True, activate=True)
+2026-12-07 02:50:14 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='plane_manager')
+2026-12-07 02:50:20 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:50:23 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='schema_panel', kwargs={'target': <viewport.viewport.ViewportFilterProxy object at 0x000002002F2552B0>, 'schema': [Group(title='Eleman Tipleri', fields=[Field(key='show_nodes', kind='bool', label='Node', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_areas', kind='bool', label='Area', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='show_links', kind='bool', label='Link', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Yapısal Alt Tip', fields=[Field(key='only_beams', kind='bool', label='Sadece Kiriş', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_columns', kind='bool', label='Sadece Kolon', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='only_braces', kind='bool', label='Sadece Çapraz', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Metin Filtreleri', fields=[Field(key='name_pattern', kind='str', label='Etiket Deseni', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='sections', kind='str', label='Kesitler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='materials', kind='str', label='Malzemeler (virgülle)', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True)], 'title': 'Filtre (Viewport)', 'live': False})
+2026-12-07 02:50:26 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:50:27 [DEBUG   ] cad.app.cad_app: [App] FitView(target='Viewport')
+2026-12-07 02:50:30 [DEBUG   ] cad.app.cad_app: [App] ToggleLocalAxes(target='Viewport')
+2026-12-07 02:50:32 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='grid', value=False, target=None)
+2026-12-07 02:50:32 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='plane', value=False, target=None)
+2026-12-07 02:50:34 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='grid', value=True, target=None)
+2026-12-07 02:50:35 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='grid', value=False, target=None)
+2026-12-07 02:50:36 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='plane', value=True, target=None)
+2026-12-07 02:50:36 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='plane', value=False, target=None)
+2026-12-07 02:50:37 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderFlag(flag='plane', value=True, target=None)
+2026-12-07 02:50:39 [DEBUG   ] cad.app.cad_app: [App] ToggleRenderMode(target='Viewport')
+2026-12-07 02:50:41 [DEBUG   ] cad.app.cad_app: [App] Toggle2D(target='Viewport')
+2026-12-07 02:50:42 [DEBUG   ] cad.app.cad_app: [App] Toggle2D(target='Viewport')
+2026-12-07 02:50:43 [DEBUG   ] cad.app.cad_app: [App] Toggle2D(target='Viewport')
+2026-12-07 02:50:45 [DEBUG   ] cad.app.cad_app: [App] Toggle2D(target='Viewport')
+2026-12-07 02:50:47 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='schema_panel', kwargs={'target': <viewport.viewport.ViewportUCSProxy object at 0x000002002F1EBFE0>, 'schema': [Group(title='UCS / Plan', fields=[Field(key='is_2d', kind='bool', label='2D Plan Modu', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='origin', kind='float3', label='Orijin', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='u', kind='float3', label='U Ekseni', choices=None, editable=True, step=0.1, format='%.3f', unit=None), Field(key='v', kind='float3', label='V Ekseni', choices=None, editable=True, step=0.1, format='%.3f', unit=None)], default_open=True), Group(title='Bilgi', fields=[Field(key='normal', kind='float3', label='Normal (salt okunur)', choices=None, editable=False, step=0.1, format='%.3f', unit=None)], default_open=False)], 'title': 'UCS (Viewport)', 'live': False})
+2026-12-07 02:50:49 [DEBUG   ] cad.app.cad_app: [App] OpenPanel(name='schema_panel', kwargs={'target': <viewport.viewport.ViewportVolumeProxy object at 0x000002002F1EBAD0>, 'schema': [Group(title='U / V Sınırları', fields=[Field(key='u_min', kind='float', label='U Min', choices=None, editable=True, step=10.0, format='%.3f', unit='mm'), Field(key='u_max', kind='float', label='U Max', choices=None, editable=True, step=10.0, format='%.3f', unit='mm'), Field(key='v_min', kind='float', label='V Min', choices=None, editable=True, step=10.0, format='%.3f', unit='mm'), Field(key='v_max', kind='float', label='V Max', choices=None, editable=True, step=10.0, format='%.3f', unit='mm')], default_open=True), Group(title='Derinlik (-N / +N)', fields=[Field(key='depth_minus', kind='float', label='Alt (-N)', choices=None, editable=True, step=10.0, format='%.3f', unit='mm'), Field(key='depth_plus', kind='float', label='Üst (+N)', choices=None, editable=True, step=10.0, format='%.3f', unit='mm'), Field(key='mode', kind='enum', label='Clip Modu', choices=['intersect', 'strict', 'clip'], editable=True, step=0.1, format='%.3f', unit=None)], default_open=True)], 'title': 'Hacim (Viewport)', 'live': False})
+2026-12-07 02:50:56 [DEBUG   ] cad.app.cad_app: [App] CloseProject()
+2026-12-07 02:50:56 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: BOŞ SAHNE
+2026-12-07 02:50:56 [DEBUG   ] cad.app.services.project_service: [Project Service] ui reset_all:
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] ui reset_all:
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] after reg
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] inspector:
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] inspector set_selection:
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] reset_scene
+2026-12-07 02:50:56 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-07 02:50:56 [DEBUG   ] cad.ui.ui_host: [UI] _ensure_default_viewport
+2026-12-07 02:50:56 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-07 02:50:56 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-07 02:50:56 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-07 02:51:00 [DEBUG   ] cad.app.cad_app: [App] QuitApp()

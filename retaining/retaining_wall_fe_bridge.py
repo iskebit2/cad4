@@ -4,17 +4,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
-from app.analysis.mass_assembly import build_mass
-from app.analysis.mesher import build_solver_mesh
-from app.analysis.solve_static import solve_static_case
-from app.analysis.solid_h8 import (
+from analysis.mass_assembly import build_mass
+from analysis.mesher import build_solver_mesh
+from analysis.solve_static import solve_static_case
+from analysis.solid_h8 import (
     _GAUSS_PTS,
     _GAUSS_WTS,
     _shape_functions,
     hexa8_gauss_stresses,
 )
-from app.analysis.solver import StructuralSolver
-from app.analysis.stiffness_assembly import build_stiffness, ensure_dof_indices
+from analysis.solver import StructuralSolver
+from analysis.stiffness_assembly import build_stiffness, ensure_dof_indices
 from core.units import G_M_S2, MEGAGRAM, UnitSystem
 from domain.definition import (
     LoadCase,

@@ -3,8 +3,11 @@ from dataclasses import dataclass
 
 from app.settings.categories import Category
 from ui.inspector.polygon.frame_assoc_tab import FrameAssocTab
+from ui.inspector.polygon.frame_transfer_panel import FrameTransferPanel
+from ui.inspector.polygon.polygon_panel import PolygonPanel
+from ui.inspector.window import InspectorWindow
+
 from ui.panels.analysis_panel import AnalysisManagerPanel
-# from ui.panels.area_to_frame_panel import AreaToFramePanel
 from ui.panels.command_panel import CommandPanel
 from ui.panels.debug_panel import DebugPanel
 from ui.panels.definition_panel import DefinitionPanel
@@ -14,35 +17,55 @@ from ui.panels.joint_load_panel import JointLoadPanel
 from ui.panels.load_assign_panel import LoadAssignPanel
 from ui.panels.load_display_panel import LoadDisplayPanel
 from ui.panels.load_manager_panel import LoadManagerPanel
-from ui.inspector.polygon.frame_transfer_panel import FrameTransferPanel
-from ui.inspector.polygon.polygon_panel import PolygonPanel
+from ui.panels.outliner_panel import OutlinerPanel
 from ui.panels.plane_manager_panel import PlaneManagerPanel
+from ui.panels.project_panels import ProjectConfigPanel, ProjectInfoPanel
 from ui.panels.report_panel import ReportPanel
 from ui.panels.s2k_panel import S2KPanel
+from ui.panels.sap2000_compare_panel import Sap2000ComparePanel
 from ui.panels.selection_panel import SelectionPanel
+from ui.panels.slab_analysis_panel import SlabAnalysisPanel
 from ui.panels.steel_design_panel import SteelDesignPanel
+from ui.panels.stock_panel import StockPanel
+from ui.panels.timber_design_panel import TimberDesignPanel
 from ui.panels.view_filter_panel import ViewFilterPanel
+from ui.panels.view_plane_dialog import ViewPlanePropertiesDialog
+from ui.panels.viewport_view_dialog import ViewportViewDialog
 from ui.panels.visibility_panel import VisibilityPanel
 from ui.panels.wind_analysis_panel import WindAnalysisPanel
-from ui.panels.project_panels import ProjectConfigPanel, ProjectInfoPanel
-from ui.panels.slab_analysis_panel import SlabAnalysisPanel
-from ui.panels.timber_design_panel import TimberDesignPanel
-from ui.panels.sap2000_compare_panel import Sap2000ComparePanel
-from ui.inspector.window import InspectorWindow
-from ui.panels.outliner_panel import OutlinerPanel
+from ui.base.schema_panel import SchemaPanel
 
 @dataclass
 class PanelSpec:
     cls: type
-    name: str
-    title: str
+    name: str | None = None
+    title: str | None = None
     order: int = 0
-    category: Category = Category.TOOLS
-    quick: bool = False
-    shortcut: str = ""
-    menu_label: str = ""
-    icon: str = ""
-    context: tuple[str, ...] = ()
+    category: Category | None = None
+    quick: bool | None = None
+    shortcut: str | None = None
+    menu_label: str | None = None
+    icon: str | None = None
+    context: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        c = self.cls
+        if self.name is None:
+            self.name = getattr(c, "panel_name", None) or c.__name__.lower()
+        if self.title is None:
+            self.title = getattr(c, "title", None) or self.name
+        if self.category is None:
+            self.category = getattr(c, "category", Category.TOOLS)
+        if self.quick is None:
+            self.quick = bool(getattr(c, "quick", False))
+        if self.shortcut is None:
+            self.shortcut = getattr(c, "shortcut", "")
+        if self.menu_label is None:
+            self.menu_label = getattr(c, "menu_label", None) or self.title
+        if self.icon is None:
+            self.icon = getattr(c, "icon", "")
+        if self.context is None:
+            self.context = tuple(getattr(c, "context", ()))
 
 
 PANELS: list[PanelSpec] = [
@@ -145,15 +168,15 @@ PANELS: list[PanelSpec] = [
         context=("project", "engine"),
         order=70,
     ),
-    # PanelSpec(
-    #     cls=FrameAssocTab,
-    #     name="frame_assoc_tab",
-    #     title="Area to Frame",
-    #     category=Category.LOADS,
-    #     icon="area_to_frame",
-    #     context=("project", "engine"),
-    #     order=80,
-    # ),
+    PanelSpec(
+        cls=FrameAssocTab,
+        name="frame_assoc_tab",
+        title="Area to Frame",
+        category=Category.LOADS,
+        icon="area_to_frame",
+        context=("project", "engine"),
+        order=80,
+    ),
     PanelSpec(
         cls=DebugPanel,
         name="debug_panel",
@@ -310,4 +333,30 @@ PANELS: list[PanelSpec] = [
                         icon="command_panel",
                         order = 270
                     ),
+    PanelSpec(
+        cls=ViewportViewDialog,
+        name="viewport_view_dialog",
+        title="Viewport View Properties",
+        category=Category.VIEW,
+        quick=True,
+        icon="command_panel",            
+        order=280,
+        ),
+    PanelSpec(
+            cls=ViewPlanePropertiesDialog,
+            name="view_plane_properties",
+            title="View Plane Properties",
+            category=Category.VIEW,
+            quick=True,
+            icon="command_panel",            
+            order=290,
+        ),
+    PanelSpec(
+                cls=StockPanel,        
+                order=300,
+            ),
+    PanelSpec(
+                cls=SchemaPanel,        
+                order=310,
+            ),
 ]

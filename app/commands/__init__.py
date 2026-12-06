@@ -13,6 +13,8 @@ from app.commands.registry import build_registry, command, factory, get_registry
 
 
 def __getattr__(name: str):
+    if name.startswith("_"):
+        raise AttributeError(f"module 'app.commands' has no attribute {name!r}")
     registry = get_registry()
     cmd_type = registry.get_type(name)
     if cmd_type is not None:

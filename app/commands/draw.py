@@ -7,12 +7,16 @@ from typing import Any
 from app.commands.base import CommandMeta, CommandResult, EditAction
 from app.commands.registry import command, factory
 from app.settings.categories import Category
-from domain.element import Line, Point, Polygon
+from domain.element import Area, Frame, Line, Link, Point, Polygon
 
 
 @dataclass
 class StartDrawTool:
     mode: str = "line"
+    section_name: str | None = None
+    rotation_deg: float = 0.0
+    thickness: float | None = None
+    prop_name: str | None = None
 
 
 @dataclass
@@ -29,6 +33,21 @@ class StartDrawLine(StartDrawTool):
 class StartDrawPoly(StartDrawTool):
     mode: str = "poly"
 
+@dataclass
+class StartDrawFrame(StartDrawTool):
+    mode: str = "frame"
+
+@dataclass
+class StartDrawArea(StartDrawTool):
+    mode: str = "area"
+
+@dataclass
+class StartDrawLink(StartDrawTool):
+    mode: str = "link"
+
+@dataclass
+class StartDrawSolid(StartDrawTool):
+    mode: str = "solid"
 
 @dataclass
 class CommitDrawnElement:
@@ -55,6 +74,10 @@ _DRAW_MODES = {
     "rectangle": "rectangle",
     "single": "single_point",
     "single_point": "single_point",
+    "frame": "frame",
+    "link": "link",
+    "area": "area",
+    "solid": "solid"
 }
 
 
@@ -112,7 +135,32 @@ class _CommitDrawnAction(EditAction):
                 math_model.add_polygon(self.element)
             else:
                 return CommandResult(handled=False, message="add_polygon bulunamadı", level="warn")
+        elif isinstance(self.element, (Frame, Link)):
+            line = self.element.line
+            if line is not None:
+                self._register_point_if_new(math_model, line.p1)
+                self._register_point_if_new(math_model, line.p2)
+                if getattr(line, "unique_id", None) not in getattr(math_model, "lines", {}):
+                    math_model.add_line(line)
+            for nd in (self.element.node_i, self.element.node_j):
+                if nd is not None and nd.unique_id not in math_model.nodes:
+                    math_model.add_node(nd)
+            if isinstance(self.element, Frame):
+                math_model.add_frame(self.element)
+            else:
+                math_model.add_link(self.element)
 
+        elif isinstance(self.element, Area):
+            poly = self.element.polygon
+            if poly is not None:
+                for pt in poly.points:
+                    self._register_point_if_new(math_model, pt)
+                if getattr(poly, "unique_id", None) not in getattr(math_model, "polygons", {}):
+                    math_model.add_polygon(poly)
+            for nd in self.element.nodes:
+                if nd is not None and nd.unique_id not in math_model.nodes:
+                    math_model.add_node(nd)
+            math_model.add_area(self.element)
         else:
             return CommandResult(
                 handled=False,
@@ -190,6 +238,41 @@ def _start_draw_line(app, cmd: StartDrawLine) -> CommandResult:
 def _start_draw_poly(app, cmd: StartDrawPoly) -> CommandResult:
     return _start_draw_mode(app, "poly")
 
+@command(
+    StartDrawFrame,
+    CommandMeta(
+        label="Draw Frame",
+        icon="line",
+        category=Category.DRAW,
+        visible_in_ui=True,
+    ),
+)
+def _start_draw_line(app, cmd: StartDrawFrame) -> CommandResult:
+    return _start_draw_mode(app, "frame")
+
+@command(
+    StartDrawLink,
+    CommandMeta(
+        label="Draw Link",
+        icon="line",
+        category=Category.DRAW,
+        visible_in_ui=True,
+    ),
+)
+def _start_draw_line(app, cmd: StartDrawLink) -> CommandResult:
+    return _start_draw_mode(app, "link")
+
+@command(
+    StartDrawArea,
+    CommandMeta(
+        label="Draw Area",
+        icon="poly",
+        category=Category.DRAW,
+        visible_in_ui=True,
+    ),
+)
+def _start_draw_poly(app, cmd: StartDrawArea) -> CommandResult:
+    return _start_draw_mode(app, "area")
 
 @command(CommitDrawnElement)
 def _commit_drawn_element(app, cmd: CommitDrawnElement) -> CommandResult:
@@ -262,7 +345,18 @@ def _f_draw_point(args: list[str]):
 def _f_draw_line(args: list[str]):
     return StartDrawLine()
 
+@factory("draw_frame")
+def _f_draw_frame(args: list[str]):
+    return StartDrawFrame()
+
+@factory("draw_link")
+def _f_draw_link(args: list[str]):
+    return StartDrawLink()
 
 @factory("draw_poly")
 def _f_draw_poly(args: list[str]):
     return StartDrawPoly()
+
+@factory("draw_area")
+def _f_draw_area(args: list[str]):
+    return StartDrawArea()

@@ -147,7 +147,13 @@ def _add_frame(app, cmd: AddFrame) -> CommandResult:
         return CommandResult(handled=False, message="Node bulunamadı", level="warn")
     from domain.element import Frame
     section = app.current_project.sections.get(cmd.section_name) if cmd.section_name else None
-    frame = Frame(ni, nj, section=section, rotation_deg=cmd.rotation_deg, label=cmd.label or None)
+    frame = Frame(
+        node_i=ni,
+        node_j=nj,
+        section=section,
+        rotation_deg=cmd.rotation_deg,
+        label=cmd.label or None,
+    )
     model.add_frame(frame)
     return CommandResult(handled=True, geometry_dirty=True, message="Frame eklendi.")
 
@@ -252,7 +258,7 @@ def _update_element_fields(app, cmd: UpdateElementFields) -> CommandResult:
     el = ctrl.scene.get_element_by_unique_id(cmd.element_uid)
     if el is None:
         return CommandResult(handled=False, message="Eleman bulunamadı", level="warn")
-    res = ctrl.update(el, cmd.changes)
+    res = ctrl.update_inspector(el, cmd.changes)
     return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
 
 

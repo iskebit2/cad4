@@ -7,13 +7,16 @@ from typing import TYPE_CHECKING
 import glfw
 
 import app.commands as PC
-from domain.element import Line, Point, Polygon
+from domain.element import Area, Frame, Line, Link, Node, Point, Polygon
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
 
 
-class DrawService:
+from app.services.snap_query import SnapQueryMixin
+
+
+class DrawService(SnapQueryMixin):
     MOVE_THROTTLE = 0.033
 
     def __init__(self, app: "CadApp | None" = None) -> None:
@@ -26,6 +29,13 @@ class DrawService:
         self.hover_snap_type = "default"
         self.mouse_world_pos: Point | None = None
         self._last_move = 0.0
+        self._consumed: set[int] = set()
+        # aktif çizim parametreleri:
+        self.frame_section_name: str | None = None
+        self.frame_rotation_deg: float = 0.0
+        self.area_section_name: str | None = None
+        self.area_thickness: float = 200.0
+        self.link_prop_name: str = "LINK1"
 
     @property
     def app(self) -> "CadApp | None":
@@ -36,92 +46,10 @@ class DrawService:
         if app is not None:
             app.put_command(command)
 
-    def _active_vp(self):
-        app = self.app
-        vm = getattr(app, "viewport_manager", None) if app is not None else None
-        return vm.active if vm is not None else None
-
-    def _is_2d_plane(self, vp) -> bool:
-        return bool(
-            vp is not None
-            and getattr(vp, "is_2d", False)
-            and getattr(vp, "ucs", None) is not None
-        )
-
-    @staticmethod
-    def _to_point(obj) -> Point | None:
-        if obj is None:
-            return None
-        if isinstance(obj, Point):
-            return obj
-        if hasattr(obj, "x") and hasattr(obj, "y") and hasattr(obj, "z"):
-            return Point(float(obj.x), float(obj.y), float(obj.z))
-        return None
-
-    def _project_to_ucs_plane(self, pt_xyz, vp) -> Point:
-        x, y, z = float(pt_xyz[0]), float(pt_xyz[1]), float(pt_xyz[2])
-        ucs = getattr(vp, "ucs", None) if vp is not None else None
-        if ucs is not None and self._is_2d_plane(vp):
-            loc = ucs.world_to_local((x, y, z))
-            world_pt = ucs.local_to_world((float(loc[0]), float(loc[1]), 0.0))
-            return Point(float(world_pt[0]), float(world_pt[1]), float(world_pt[2]))
-        return Point(x, y, z)
-
-    def _screen_to_plane_point(self, x: float, y: float, vp) -> Point | None:
-        app = self.app
-        eng = getattr(app, "engine", None) if app is not None else None
-        if eng is None:
-            return None
-        world = eng.screen_to_world(x, y, vp=vp)
-        if world is None:
-            return None
-        return self._project_to_ucs_plane((world.x, world.y, world.z), vp)
-
-    def _on_plane_snap(self, pt: Point | None, vp, tol_local: float = 1e-3) -> bool:
-        if pt is None:
-            return False
-        if not self._is_2d_plane(vp):
-            return True
-        ucs = vp.ucs
-        w_val = float(ucs.world_to_local((pt.x, pt.y, pt.z))[2])
-        vol = getattr(vp, "volume", None)
-        if vol is not None and not vol.is_unbounded:
-            d_minus = vol.depth_minus if vol.depth_minus is not None else tol_local
-            d_plus = vol.depth_plus if vol.depth_plus is not None else tol_local
-            return (-d_minus - tol_local) <= w_val <= (d_plus + tol_local)
-        return abs(w_val) <= tol_local
-
-    def _query_snap(self, x: float, y: float, active_vp):
-        app = self.app
-        eng = getattr(app, "engine", None) if app is not None else None
-        snap = getattr(eng, "snap", None) if eng is not None else None
-        if eng is None or snap is None:
-            return None, False, "default"
-
-        cam = active_vp.camera if active_vp is not None else eng.cam
-        size = (active_vp.width, active_vp.height) if active_vp is not None else (eng.w, eng.h)
-        ucs = getattr(active_vp, "ucs", None) if active_vp is not None else None
-        volume = getattr(active_vp, "volume", None) if active_vp is not None else None
-        visible_ids = getattr(active_vp, "visible_ids", None) if active_vp is not None else None
-        is_2d = bool(getattr(active_vp, "is_2d", False)) if active_vp is not None else False
-
-        raw_target, is_snap, snap_type = snap.find_snap(
-            eng,
-            x,
-            y,
-            magnetic=False,
-            cam=cam,
-            viewport_size=size,
-            ucs=ucs if is_2d else None,
-            volume=volume if is_2d else None,
-            visible_ids=visible_ids,
-        )
-        target = self._to_point(raw_target)
-        if target is not None and not self._on_plane_snap(target, active_vp):
-            return None, False, "default"
-        return target, is_snap, snap_type
-
     def start(self, mode: str = "sequential") -> None:
+        pick = getattr(self.app, "pick_service", None)
+        if pick is not None and pick.is_active:
+            pick.cancel(silent=True)
         self.is_active = True
         self.mode = mode
         self.points.clear()
@@ -138,9 +66,12 @@ class DrawService:
         self.hover_snap_type = "default"
         self.mouse_world_pos = None
 
+    def reset(self) -> None:
+        self.cancel()
+
     def close(self) -> None:
-        if self.mode == "line":
-            self._close_line()
+        if self.mode in ("line", "frame", "link"):
+            self._close_segment_element()
             return
         if self.mode == "rectangle":
             self._close_rectangle()
@@ -151,12 +82,12 @@ class DrawService:
         if len(self.points) < 3:
             self.cancel()
             return
-        self._finalize_polygon(Polygon(points=list(self.points), label=""))
+        self._finalize_polygon_or_area(list(self.points))
 
     def on_mouse_move(self, x: float, y: float) -> None:
         if not self.is_active:
             return
-        now = time.time()
+        now = time.perf_counter()
         if now - self._last_move < self.MOVE_THROTTLE:
             return
         self._last_move = now
@@ -184,12 +115,15 @@ class DrawService:
         if target is None:
             return True
 
+        # Sahnedeki mevcut Point ile koordinat eşleşmesi varsa o örneği kullan (ortak düğüm)
+        target = self._resolve_existing_point(target)
+
         if self.mode == "point":
             self._emit_drawn(target)
             self.cancel()
             return True
-        if self.mode == "line":
-            return self._click_line(target)
+        if self.mode in ("line", "frame", "link"):
+            return self._click_segment_element(target)
         if self.mode == "rectangle":
             self.points.append(target)
             if len(self.points) == 2:
@@ -199,6 +133,7 @@ class DrawService:
             self._polygon_from_inside(target)
             return True
 
+        # sequential (polygon) ve area modları
         if len(self.points) >= 3 and self._same(target, self.points[0]):
             self.close()
             return True
@@ -221,25 +156,140 @@ class DrawService:
             return True
         return False
 
-    def _click_line(self, target: Point) -> bool:
+    def _resolve_frame_section(self):
+        app = self.app
+        project = getattr(app, "current_project", None) if app is not None else None
+        sections = getattr(project, "sections", None) if project is not None else None
+        catalog = getattr(app, "section_catalog", None) if app is not None else None
+
+        # 1. Kullanıcının seçtiği aktif kesit adı varsa
+        if self.frame_section_name:
+            if isinstance(sections, dict) and self.frame_section_name in sections:
+                return sections[self.frame_section_name]
+            if catalog is not None and hasattr(catalog, "get_section"):
+                sec = catalog.get_section(self.frame_section_name)
+                if sec is not None:
+                    # Projeye de kopyala/ekle ki analizde bulunsun
+                    if isinstance(sections, dict):
+                        sections[sec.name] = sec
+                    return sec
+
+        # 2. Projede tanımlı ilk kesit
+        if isinstance(sections, dict) and sections:
+            return next(iter(sections.values()))
+
+        # 3. Kesit kataloğundaki (406 kesit) ilk uygun kesit
+        if catalog is not None:
+            all_secs = getattr(catalog, "sections", None)
+            if isinstance(all_secs, dict) and all_secs:
+                sec = next(iter(all_secs.values()))
+                if isinstance(sections, dict):
+                    sections[sec.name] = sec
+                return sec
+        return None
+
+    def _resolve_area_props(self):
+        app = self.app
+        project = getattr(app, "current_project", None) if app is not None else None
+        area_sections = getattr(project, "area_sections", None) if project is not None else None
+
+        if isinstance(area_sections, dict) and area_sections:
+            if self.area_section_name and self.area_section_name in area_sections:
+                sec = area_sections[self.area_section_name]
+            else:
+                sec = next(iter(area_sections.values()))
+            thick = getattr(sec, "thickness", None)
+            return sec, float(thick) if (thick and thick > 0) else float(self.area_thickness)
+
+        return None, float(self.area_thickness)
+
+    def _resolve_link_prop(self) -> str:
+        app = self.app
+        project = getattr(app, "current_project", None) if app is not None else None
+        link_props = getattr(project, "link_props", None) if project is not None else None
+        if isinstance(link_props, dict) and link_props:
+            if self.link_prop_name in link_props:
+                return self.link_prop_name
+            return next(iter(link_props.keys()))
+        return self.link_prop_name or "LINK1"
+    
+    def _resolve_existing_point(self, pt: Point) -> Point:
+        """Aynı koordinatta kayıtlı bir Point veya Node.point varsa onu döndürür."""
+        app = self.app
+        project = getattr(app, "current_project", None) if app is not None else None
+        math_model = getattr(project, "math_model", None) if project is not None else None
+        if math_model is None:
+            return pt
+
+        pts = getattr(math_model, "points", None)
+        if isinstance(pts, dict):
+            if getattr(pt, "unique_id", None) in pts:
+                return pts[pt.unique_id]
+            for existing in pts.values():
+                if self._same(existing, pt):
+                    return existing
+
+        nodes = getattr(math_model, "nodes", None)
+        if isinstance(nodes, dict):
+            for nd in nodes.values():
+                nd_pt = getattr(nd, "point", None)
+                if isinstance(nd_pt, Point) and self._same(nd_pt, pt):
+                    return nd_pt
+        return pt
+
+    def _ensure_node_for_point(self, pt: Point) -> Node:
+        """Point'in bağlı bir structural_node'u yoksa oluşturup bağlar."""
+        if pt.structural_node is not None:
+            return pt.structural_node
+        return Node(point=pt, label=pt.label)
+
+    def _click_segment_element(self, target: Point) -> bool:
         if not self.points:
             self.points.append(target)
             return True
         if self._same(target, self.points[0]):
             return True
         self.points.append(target)
-        self._close_line()
+        self._close_segment_element()
         return True
+
+    def _close_segment_element(self) -> None:
+        if len(self.points) < 2:
+            self.cancel()
+            return
+
+        p1 = self._resolve_existing_point(self.points[0])
+        p2 = self._resolve_existing_point(self.points[1])
+        line = Line(p1=p1, p2=p2)
+
+        if self.mode == "frame":
+            ni = self._ensure_node_for_point(p1)
+            nj = self._ensure_node_for_point(p2)
+            default_sec = self._resolve_frame_section()
+            rotation_deg=self.frame_rotation_deg
+            elem = Frame(line=line, node_i=ni, node_j=nj, section=default_sec)
+            self._emit_drawn(elem)
+
+        elif self.mode == "link":
+            ni = self._ensure_node_for_point(p1)
+            nj = self._ensure_node_for_point(p2)
+            propname=self._resolve_link_prop()
+            elem = Link(line=line, node_i=ni, node_j=nj, propname=propname)
+            self._emit_drawn(elem)
+        else:
+            self._emit_drawn(line)
+
+        self.cancel()
 
     def _close_rectangle(self) -> None:
         if len(self.points) < 2:
             self.cancel()
             return
         corners = [
-            Point(x, y, z)
+            self._resolve_existing_point(Point(x, y, z))
             for x, y, z in self.ucs_rectangle_corners(self.points[0], self.points[1])
         ]
-        self._finalize_polygon(Polygon(points=corners, label=""))
+        self._finalize_polygon_or_area(corners)
 
     def _polygon_from_inside(self, start: Point) -> None:
         app = self.app
@@ -248,9 +298,12 @@ class DrawService:
 
         pool: list[Point] = []
         if math_model is not None:
-            for nd in math_model.nodes.values():
+            if hasattr(math_model, "points"):
+                pool.extend(math_model.points.values())
+            for nd in getattr(math_model, "nodes", {}).values():
                 pt = getattr(nd, "point", None)
-                pool.append(pt if isinstance(pt, Point) else Point(nd.x, nd.y, nd.z))
+                if isinstance(pt, Point) and pt not in pool:
+                    pool.append(pt)
 
         if not pool:
             self.cancel()
@@ -265,17 +318,25 @@ class DrawService:
         if len(near) < 3:
             self.cancel()
             return
-        self._finalize_polygon(Polygon(points=near, label=""))
+        self._finalize_polygon_or_area(near)
 
-    def _close_line(self) -> None:
-        if len(self.points) < 2:
-            self.cancel()
-            return
-        self._emit_drawn(Line(p1=self.points[0], p2=self.points[1]))
-        self.cancel()
+    def _finalize_polygon_or_area(self, pts: list[Point]) -> None:
+        resolved = [self._resolve_existing_point(p) for p in pts]
+        polygon = Polygon(points=resolved, label="")
 
-    def _finalize_polygon(self, polygon: Polygon) -> None:
-        self._emit_drawn(polygon)
+        if self.mode == "area":
+            nodes = [self._ensure_node_for_point(p) for p in resolved]
+            area_sec, thick = self._resolve_area_props()
+            area = Area(
+                polygon=polygon,
+                nodes=nodes,
+                area_section=area_sec,
+                thickness=thick,
+            )
+            self._emit_drawn(area)
+        else:
+            self._emit_drawn(polygon)
+
         self.cancel()
 
     def _emit_drawn(self, element) -> None:
@@ -338,34 +399,39 @@ class DrawService:
         return [*u_a, *u_b, *v_a, *v_b]
 
     def handle_click(self, x: float, y: float, button: int) -> bool:
+        if button == 2:
+            if self.is_active:
+                self._consumed.add(button)
+            self.close()
+            return True
+        if button == 1:
+            if self.is_active:
+                self._consumed.add(button)
+            self.cancel()
+            return True
         if button != 0:
             return False
+        self._consumed.add(button)
         self.on_mouse_click(x, y)
         return True
 
     def handle_release(self, x: float, y: float, button: int) -> bool:
-        return False
+        if button not in self._consumed:
+            return False
+        self._consumed.discard(button)
+        return True
 
     def handle_move(self, x: float, y: float, dx: float, dy: float) -> bool:
         if not self.is_active:
             return False
-        app = self.app
-        eng = getattr(app, "engine", None) if app is not None else None
-        inp = getattr(app, "input_service", None) if app is not None else None
-        state = getattr(
-            getattr(inp, "input_manager", None) or getattr(eng, "input", None),
-            "state",
-            None,
-        )
-        if state is not None:
-            if state.buttons.get(2) or state.buttons.get(1):
-                return False
-            if state.buttons.get(0) and getattr(state, "shift", False):
-                return False
+        if self._navigation_gesture_active():
+            return False
         self.on_mouse_move(x, y)
         return True
 
     def handle_key(self, key, mods) -> bool:
+        if mods:
+            return False
         return self.on_key_press(key)
 
     def handle_scroll(self, delta) -> bool:

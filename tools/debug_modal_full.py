@@ -10,14 +10,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.analysis.mass_assembly import build_mass
-from app.analysis.solver import StructuralSolver
-from app.analysis.stiffness_assembly import (
+from analysis.mass_assembly import build_mass
+from analysis.solver import StructuralSolver
+from analysis.stiffness_assembly import (
     build_stiffness,
     local_stiffness,
     transformation_matrix,
 )
-from app.analysis.structuralanalysis import _collect_fixed_dofs
+from analysis.structuralanalysis import _collect_fixed_dofs
 from core.units import MEGAGRAM
 
 
@@ -364,7 +364,7 @@ def report_modal(scn, stiff, mass, fixed_dofs, sap_file: str | None = None):
     # ------------------------------------------------------------------
     # --- Kütle tutarlılığı (consistent-aware) ---
     #print("\n--- Kütle tutarlılığı ---")
-    from app.analysis.validation import _total_mass_consistent
+    from analysis.validation import _total_mass_consistent
 
     M_total_ton = _total_mass_consistent(mass.M_global)   # Σ_ij M_ij (UX bloğu)
     node_total_ton = sum(mass.node_masses.values()) / MEGAGRAM

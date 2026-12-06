@@ -16,21 +16,27 @@ class Light:
 class LightingSettings:
     lights: list[Light] = field(default_factory=lambda: [
         Light(
-            direction=[-0.45, -0.60, 1.00],
-            color=[1.00, 0.97, 0.92],
-            intensity=1.25,
+            direction=[-0.45, -0.65, 0.85],
+            color=[1.00, 0.98, 0.94],
+            intensity=1.10,
             name="Key",
         ),
         Light(
-            direction=[0.65, 0.35, 0.55],
-            color=[0.82, 0.88, 1.00],
-            intensity=0.35,
+            direction=[0.70, 0.35, 0.45],
+            color=[0.85, 0.90, 1.00],
+            intensity=0.45,
             name="Fill",
         ),
+        Light(
+            direction=[0.20, 0.60, -0.75],
+            color=[0.90, 0.93, 1.00],
+            intensity=0.30,
+            name="Back",
+        ),
     ])
-    ambient: float = 0.23
-    diffuse: float = 1.00
-    specular: float = 0.22
+    ambient: float = 0.50
+    diffuse: float = 0.55
+    specular: float = 0.25
     shininess: float = 32.0
     brightness: float = 1.0
 

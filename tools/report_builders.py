@@ -874,8 +874,8 @@ class DriftSectionBuilder:
         return cfg is not None
 
     def _ensure_drift_results(self, project: Any) -> list[str]:
-        from app.analysis.seismic_combos import ensure_seismic_cases_and_combos
-        from app.analysis.structuralanalysis import _evaluate_combinations
+        from analysis.seismic_combos import ensure_seismic_cases_and_combos
+        from analysis.structuralanalysis import _evaluate_combinations
 
         res = project.analysis_results
         cfg = project.config.seismic

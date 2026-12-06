@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ui.helpers.schemas import viewport_ucs_schema, viewport_volume_schema, viewport_filter_schema
 from imgui_bundle import imgui
-
 import app.commands as cmd
 from assets.themes import ICONS
+from ui.panels.viewport_view_dialog import ViewportViewDialog
 
 if TYPE_CHECKING:
     from ui.ui_host import UIHost
@@ -49,6 +50,28 @@ class ViewportPanel:
         self._item_size = imgui.ImVec2(0.0, 0.0)
 
         name = self.viewport_name
+        vp = self.manager.get(name)
+
+        def _open_schema(schema, title_suffix: str, proxy_attr: str):
+            """Butona basıldığında komut üretir; hedefi (proxy'yi) o an çeker."""
+            def _factory():
+                current = self.manager.get(name)
+                if current is None:
+                    return None
+                target = getattr(current, proxy_attr, None)
+                if target is None:
+                    return None
+                return cmd.OpenPanel(
+                    name="schema_panel",
+                    kwargs={
+                        "target": target,
+                        "schema": schema,
+                        "title": f"{title_suffix} ({name})",
+                        "live": False,
+                    },
+                )
+            return _factory
+
         self._buttons = [
             ("fit", "fit", "Fit",
              lambda: cmd.FitView(target=name),
@@ -75,8 +98,16 @@ class ViewportPanel:
              lambda: cmd.Toggle2D(target=name),
              lambda: bool((self.manager.get(name) is not None)
                           and self.manager.get(name).is_2d)),
+            ("ucs_panel", "axes", "UCS / Plan",
+             _open_schema(viewport_ucs_schema, "UCS", "ucs_proxy"),
+             None),
+            ("volume_panel", "plane", "Hacim / Clip",
+             _open_schema(viewport_volume_schema, "Hacim", "volume_proxy"),
+             None),
+            ("filter_panel", "command", "Eleman Filtresi",
+             _open_schema(viewport_filter_schema, "Filtre", "filter_proxy"),
+             None),
         ]
-
     # ------------------------------------------------------------------
     def _emit(self, command) -> None:
         if command is None:

@@ -5,6 +5,17 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from app.commands.base import BulkPlan, CommandManager, CommandResult, EditAction
+from core.selection_policy import SelectionMode
+
+
+def _copy_inspector_values(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _copy_inspector_values(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_inspector_values(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_copy_inspector_values(item) for item in value)
+    return value
 
 
 @dataclass
@@ -109,6 +120,36 @@ class _UpdateFieldsAction(EditAction):
             self.element.mark_dirty()
 
 
+class _UpdateInspectorValuesAction(EditAction):
+    def __init__(
+        self,
+        element: Any,
+        before: dict[str, Any],
+        after: dict[str, Any],
+        apply_values: Callable[[Any, dict[str, Any]], None],
+        changed_count: int,
+    ) -> None:
+        self.element = element
+        self.before = before
+        self.after = after
+        self.apply_values = apply_values
+        self.changed_count = changed_count
+
+    def execute(self) -> CommandResult:
+        self.apply_values(self.element, self.after)
+        if hasattr(self.element, "mark_dirty"):
+            self.element.mark_dirty()
+        return CommandResult(
+            geometry_dirty=True,
+            message=f"{self.changed_count} alan güncellendi",
+        )
+
+    def undo(self) -> None:
+        self.apply_values(self.element, self.before)
+        if hasattr(self.element, "mark_dirty"):
+            self.element.mark_dirty()
+
+
 class _BulkUpdateAction(EditAction):
     def __init__(self, plans: list[BulkPlan], setter: Callable[[Any, str, Any], None]) -> None:
         self.plans = plans
@@ -209,8 +250,8 @@ class _ReplicateAction(EditAction):
                     nj = node_map.get(getattr(el.node_j, "unique_id", None))
                     if ni is not None and nj is not None:
                         cloned = Frame(
-                            ni,
-                            nj,
+                            node_i=ni,
+                            node_j=nj,
                             section=getattr(el, "section", None),
                             rotation_deg=float(getattr(el, "rotation_deg", 0.0)),
                         )
@@ -347,8 +388,8 @@ class EditController:
             sections = getattr(proj, "sections", None) or getattr(sc, "sections", {}) or {}
             section = sections.get(sec_name) if sec_name else None
             frame = Frame(
-                ni,
-                nj,
+                node_i=ni,
+                node_j=nj,
                 section=section,
                 rotation_deg=float(values.get("rotation_deg", 0.0)),
                 label=values.get("label") or None,
@@ -404,6 +445,40 @@ class EditController:
         result = self.commands.execute(_UpdateFieldsAction(element, before, after))
         return EditResult(result.handled, element=element, message=result.message)
 
+    def update_inspector(self, element: Any, changes: dict[str, Any]) -> EditResult:
+        if element is None:
+            return EditResult(False, message="Eleman yok")
+
+        from ui.inspector.adapters import element_to_values, values_to_element
+
+        catalog = getattr(getattr(self._app, "project_service", None), "catalog", None)
+        before = _copy_inspector_values(
+            element_to_values(
+                element,
+                analysis_data=getattr(element, "analysis_data", None),
+                catalog=catalog,
+            )
+        )
+        after = _copy_inspector_values(before)
+        after.update(_copy_inspector_values(changes))
+        if before == after:
+            return EditResult(True, element=element, message="Değişiklik yok")
+
+        def apply_values(target: Any, values: dict[str, Any]) -> None:
+            values_to_element(
+                target,
+                values,
+                analysis_data=getattr(target, "analysis_data", None),
+                catalog=catalog,
+            )
+
+        result = self.commands.execute(
+            _UpdateInspectorValuesAction(
+                element, before, after, apply_values, changed_count=len(changes)
+            )
+        )
+        return EditResult(result.handled, element=element, message=result.message)
+
     def delete(self, elements: Any) -> EditResult:
         if not elements:
             return EditResult(False, message="Eleman yok")
@@ -450,33 +525,12 @@ class EditController:
         result = self.commands.execute(_BulkUpdateAction(plans, fn))
         return EditResult(result.handled, message=result.message)
 
-    def replicate(
-        self,
-        elements: Any,
-        dx: float,
-        dy: float,
-        dz: float,
-        count: int = 1,
-        select_created: bool = True,
-    ) -> EditResult:
-        if not elements:
-            return EditResult(False, message="Seçili eleman yok")
-        if not isinstance(elements, (list, tuple)):
-            elements = [elements]
-        action = _ReplicateAction(self.scene, list(elements), dx=dx, dy=dy, dz=dz, count=count)
-        result = self.commands.execute(action)
-        created = action.all_created
-        eng = getattr(self._app, "engine", None)
-        if select_created and created and eng is not None and getattr(eng, "sel_mgr", None) is not None:
-            from core.selection_policy import SelectionMode
+    def replicate(self, elements, dx, dy, dz, count=1, select_created=True) -> EditResult:
+        from .transform_math import translation
 
-            eng.sel_mgr.select_multiple(created, mode=SelectionMode.REPLACE)
-        return EditResult(
-            result.handled,
-            element=created,
-            message=result.message,
-            created=result.handled,
-        )
+        count = max(1, int(count))
+        xforms = [translation(dx * k, dy * k, dz * k) for k in range(1, count + 1)]
+        return self.copy(elements, xforms, select_created, label=f"{count}x çoğalt")
 
     def undo(self) -> EditResult:
         result = self.commands.undo()
@@ -489,3 +543,44 @@ class EditController:
         if result.handled:
             self._prune_selection()
         return EditResult(result.handled, message=result.message)
+
+    def transform(self, elements: Any, fn, label: str = "Taşı") -> EditResult:
+        from .transform_actions import _MoveNodesAction
+        from .transform_math import collect_movables
+
+        if not elements:
+            return EditResult(False, message="Seçili eleman yok")
+        if not isinstance(elements, (list, tuple)):
+            elements = [elements]
+        targets = collect_movables(elements)
+        if not targets:
+            return EditResult(False, message="Dönüştürülecek nokta bulunamadı")
+        try:
+            action = _MoveNodesAction(self.scene, targets, fn, label)
+        except ValueError as exc:
+            return EditResult(False, message=str(exc))
+        if action.is_noop:
+            return EditResult(True, message="Değişiklik yok")
+        result = self.commands.execute(action)
+        return EditResult(result.handled, element=targets, message=result.message)
+
+    def copy(
+        self,
+        elements: Any,
+        xforms: list,
+        select_created: bool = True,
+        label: str = "Kopyala",
+    ) -> EditResult:
+        from .transform_actions import _CloneAction
+
+        if not elements:
+            return EditResult(False, message="Seçili eleman yok")
+        if not isinstance(elements, (list, tuple)):
+            elements = [elements]
+        action = _CloneAction(self.scene, list(elements), list(xforms), label)
+        result = self.commands.execute(action)
+        created = action.all_created
+        eng = getattr(self._app, "engine", None)
+        if select_created and created and eng is not None and getattr(eng, "sel_mgr", None) is not None:
+            eng.sel_mgr.select_multiple(created, mode=SelectionMode.REPLACE)
+        return EditResult(result.handled, element=created, message=result.message, created=result.handled)

@@ -5,14 +5,27 @@ import dataclasses
 import importlib
 import pkgutil
 import re
-from typing import Any, Callable, get_args, get_origin, get_type_hints
+import types
+from typing import Any, Callable, Union, get_args, get_origin, get_type_hints
 
 from app.commands.base import CommandMeta, CommandResult
+from logging_config import CadLogger
+
+logger = CadLogger.get(__name__)
 
 
 _BOOL_TRUE = {"1", "true", "yes", "on", "evet", "e"}
 _BOOL_FALSE = {"0", "false", "no", "off", "hayir", "hayır", "h"}
 _SNAKE_RE = re.compile(r"(?<!^)(?=[A-Z])")
+
+
+def _unwrap_optional(target: Any) -> Any:
+    origin = get_origin(target)
+    if origin in (Union, types.UnionType):
+        args = [arg for arg in get_args(target) if arg is not type(None)]
+        if len(args) == 1:
+            return args[0]
+    return target
 
 CommandHandler = Callable[[Any, Any], CommandResult]
 CommandFactory = Callable[[list[str]], Any | None]
@@ -23,19 +36,23 @@ def _snake(name: str) -> str:
 
 
 def _can_parse_scalar(raw: str, target: Any) -> bool:
+    target = _unwrap_optional(target)
+    raw = raw.strip()
     if target is bool:
         return raw.lower() in _BOOL_TRUE or raw.lower() in _BOOL_FALSE
     if target is int:
-        s = raw.strip()
-        if s.startswith(("+", "-")):
-            s = s[1:]
-        return s.isdigit()
+        try:
+            int(raw, 10)
+            return True
+        except (TypeError, ValueError):
+            return False
     if target is float:
-        s = raw.strip()
-        if s.startswith(("+", "-")):
-            s = s[1:]
-        parts = s.split(".")
-        return len(parts) <= 2 and any(p.isdigit() for p in parts) and all(p.isdigit() or p == "" for p in parts)
+        normalized = raw.replace(",", ".")
+        try:
+            float(normalized)
+            return True
+        except (TypeError, ValueError):
+            return False
     if target is str:
         return True
     origin = get_origin(target)
@@ -48,12 +65,13 @@ def _can_parse_scalar(raw: str, target: Any) -> bool:
 
 
 def _parse_scalar(raw: str, target: Any) -> Any:
+    target = _unwrap_optional(target)
     if target is bool:
         return raw.lower() in _BOOL_TRUE
     if target is int:
         return int(raw)
     if target is float:
-        return float(raw)
+        return float(raw.strip().replace(",", "."))
     if target is str:
         return raw
     origin = get_origin(target)
@@ -99,7 +117,7 @@ def _usage_for(cmd_type: type) -> str:
             f.default is not dataclasses.MISSING
             or f.default_factory is not dataclasses.MISSING
         )
-        t = hints.get(f.name, str)
+        t = _unwrap_optional(hints.get(f.name, str))
         name = getattr(t, "__name__", "str")
         parts.append(f"[{f.name}:{name}]" if has_default else f"<{f.name}:{name}>")
     return " ".join(parts)
@@ -152,7 +170,20 @@ class CommandRegistry:
                 message=f"Handler bulunamadı: {type(cmd).__name__}",
                 level="error",
             )
-        return handler(app, cmd)
+        try:
+            result = handler(app, cmd)
+            return result if isinstance(result, CommandResult) else CommandResult(
+                handled=False,
+                message=f"{type(cmd).__name__}: İşleyici geçersiz CommandResult döndürdü",
+                level="error",
+            )
+        except Exception as exc:
+            logger.exception("Komut hatası: %s", type(cmd).__name__)
+            return CommandResult(
+                handled=False,
+                level="error",
+                message=f"{type(cmd).__name__}: {exc}",
+            )
 
     def get_type(self, class_name: str) -> type | None:
         return self._types_by_class.get(class_name)
@@ -236,7 +267,8 @@ def factory(cli_name: str):
     return decorator
 
 
-_SKIP_MODULES = {"__init__", "base", "registry", "edit_controller"}
+_SKIP_MODULES = {"__init__", "base", "registry", "edit_controller",
+                 "transform_math", "transform_actions"}
 
 
 def _discover_package(pkg_name: str = "app.commands") -> None:

@@ -198,7 +198,7 @@ def _combo_catalog_items(names: list[str], cur: str, mixed: bool) -> tuple[bool,
 
 def draw_schema_field(controller, field, catalog, app=None) -> bool:
     from ui.inspector.adapters import MIXED
-    from ui.inspector.schemas import get_path
+    from ui.helpers.schemas import get_path
 
     key = field.key
     value = get_path(controller.draft_values(), key)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import os
 from typing import TYPE_CHECKING
 
 from core.design.steel_check import (
@@ -12,14 +13,14 @@ from core.design.steel_check import (
 )
 from core.units import UnitSystem, convert_project_units
 from domain.project import Project
-from logging_config import CadLogger
+
 from tools.project_catalog import ProjectCatalog
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
-
 
 @dataclass
 class ProjectState:
@@ -33,6 +34,8 @@ class ProjectService:
         self.app = app
         self.state = ProjectState()
         self.catalog = ProjectCatalog(self.state.project)
+        self.dirty = False
+        self._base_title = "CAD4"
 
     @property
     def project(self) -> Project:
@@ -57,12 +60,33 @@ class ProjectService:
         self.state.project = project
         self.catalog = ProjectCatalog(project)
         self.state.file_path = path or None
+        self.dirty = False
+        for name in ("pick_service", "draw_service"):
+            svc = getattr(self.app, name, None)
+            if svc is not None and svc.is_active:
+                (svc.cancel(silent=True) if name == "pick_service" else svc.cancel())
         if model_text is not None:
             self.state.model_text = model_text
 
         if getattr(self.app, "ui", None) is not None:
             logger.debug(f"[Project Service] ui reset_all:")
             self.app.ui.reset_all()
+
+        # Proje değişiminde pencere durumlarını da sıfırla.
+        for service_name in ("visibility_service", "plane_service", "draw_service"):
+            service = getattr(self.app, service_name, None)
+            if service is not None:
+                reset = getattr(service, "reset", None)
+                if callable(reset):
+                    reset()
+                elif service_name == "visibility_service":
+                    clear = getattr(service, "clear", None)
+                    if callable(clear):
+                        clear()
+        analysis = getattr(self.app, "analysis_service", None)
+        reset_analysis = getattr(analysis, "reset", None)
+        if callable(reset_analysis):
+            reset_analysis()
 
         logger.debug(f"[Project Service] _bind_engine_project:")
         self._bind_engine_project(project)
@@ -93,12 +117,62 @@ class ProjectService:
         if target.suffix.lower() != ".cd4":
             target = target.with_suffix(".cd4")
         target_path = str(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
 
-        self._save_sidecar_results(target)
-        self.state.project.save(target_path)
+        main_tmp = target.with_name(f"{target.stem}.save_tmp.cd4")
+        des_tmp: Path | None = None
+        proj = self.state.project
+        try:
+            proj.save(str(main_tmp))
+
+            if getattr(proj, "steel_design_results", None):
+                des_tmp = target.with_name(f"{target.stem}.save_tmp.cd4des")
+                current_hash = proj.steel_design_hash or compute_model_geometry_hash(proj)
+                saved_des = save_steel_design_results(
+                    des_tmp,
+                    proj.steel_design_results,
+                    geometry_hash=current_hash,
+                    design_method=proj.config.steel.design_method,
+                )
+                proj.steel_design_path = saved_des.name
+                proj.steel_design_hash = current_hash
+
+            os.replace(str(main_tmp), target_path)
+            if des_tmp is not None:
+                os.replace(str(des_tmp), str(target.with_suffix(".cd4des")))
+        finally:
+            for tmp in (main_tmp, des_tmp):
+                if tmp is not None:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
         self.state.file_path = target_path
         self.state.model_text = f"MODEL: {target.name}"
+        self.mark_clean()
         return target_path
+
+    def mark_dirty(self) -> None:
+        self.dirty = True
+        cad_window = getattr(self.app, "cad_window", None)
+        window = getattr(cad_window, "window", None)
+        if cad_window is not None and window is not None:
+            try:
+                import glfw
+                glfw.set_window_title(window, f"{cad_window.title.rstrip('*')}*")
+            except Exception:
+                pass
+
+    def mark_clean(self) -> None:
+        self.dirty = False
+        cad_window = getattr(self.app, "cad_window", None)
+        window = getattr(cad_window, "window", None)
+        if cad_window is not None and window is not None:
+            try:
+                import glfw
+                glfw.set_window_title(window, cad_window.title.rstrip("*"))
+            except Exception:
+                pass
 
     def save_current(self) -> bool:
         if not self.state.file_path:

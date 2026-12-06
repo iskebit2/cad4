@@ -174,7 +174,15 @@ def _hydrate_point(instance: Point, decoded: dict[str, Any]) -> Point:
     decoded.pop("_dependents", None)
     decoded.pop("structural_node", None)
     label = decoded.pop("label", "")
-    point = Point(float(x), float(y), float(z), label=label, **decoded)
+    allowed = {
+        "is_visible", "needs_update", "color", "show_axes_override",
+        "unique_id", "pick_id", "element_type",
+    }
+    point = Point(
+        float(x), float(y), float(z),
+        label=label,
+        **{k: v for k, v in decoded.items() if k in allowed},
+    )
     point._dependents = weakref.WeakSet()
     point.structural_node = None
     return point
@@ -643,15 +651,8 @@ def load_project_file(path: Path):
             _register_solid(element)
 
     for element in decoded_solids:
-        if isinstance(element, SolidElement):
-            if isinstance(element.solid, Solid):
-                element.solid = _register_solid(element.solid)
-                element.solid.structural_elem = element
-            element.nodes = [
-                node for node in (_resolve(ref) for ref in element.nodes)
-                if node is not None
-            ]
-            math_model.add_solid(element)
+        if type(element) is Solid:
+            _register_solid(element)
 
     proj.transfer_grid_step = float(payload.get("transfer_grid_step", 0.0))
     proj.transfer_grid_bins = int(payload.get("transfer_grid_bins", 12))
@@ -670,7 +671,7 @@ def load_project_file(path: Path):
             logger.warning("[Serializer] %s", proj.analysis_results_warning)
         else:
             try:
-                from app.analysis.force_recovery import load_report_analysis_results
+                from analysis.force_recovery import load_report_analysis_results
 
                 proj.analysis_results = load_report_analysis_results(result_path)
             except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:

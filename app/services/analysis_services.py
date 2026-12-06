@@ -5,13 +5,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from app.analysis.force_recovery import (
+from analysis.force_recovery import (
     FrameForceResult,
     recover_frame_forces,
     save_analysis_results,
 )
-from app.analysis.run import AnalysisBundle, AnalysisOptions, AnalysisService as CoreAnalysisRunner
-from app.analysis.seismic_combos import (
+from analysis.run import AnalysisBundle, AnalysisOptions, AnalysisService as CoreAnalysisRunner
+from analysis.seismic_combos import (
     ensure_seismic_cases_and_combos,
     inspect_seismic_setup,
 )

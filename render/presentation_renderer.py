@@ -105,8 +105,8 @@ class PresentationRenderer:
 
         if self.math_model_renderer is not None and scene is not None:
             lighting = getattr(scene, "lighting", None)
-            if lighting is not None:
-                self.math_model_renderer.set_lighting(lighting)
+        #     if lighting is not None:
+        #         self.math_model_renderer.set_lighting(lighting)
 
         if polygons is None:
             if self.math_model is not None and hasattr(self.math_model, "polygons"):

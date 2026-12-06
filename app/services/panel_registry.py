@@ -29,7 +29,7 @@ class PanelRegistry:
         return cls()
 
     def _register_builtin_panels(self):
-        from ui.panels.polygon_tabs_panels import (
+        from ui.inspector.polygon.polygon_tabs_panels import (
                 FrameAssocPanel, AssignLoadPanel, LoadManagerPanel,
                 WindZonesPanel, FrameTransferPanelTab, GeometryPanel,
             )

@@ -90,11 +90,15 @@ def values_to_point(obj, v: dict[str, Any]) -> None:
         r = v.get("restraint")
         if isinstance(r, dict):
             from domain.definition import Restraint
-            if st.restraint is None:
+            overrides = {
+                k: bool(r.get(k, False))
+                for k in ("ux", "uy", "uz", "rx", "ry", "rz")
+            }
+            if st.restraint is None and any(overrides.values()):
                 st.restraint = Restraint()
-            for k in ("ux", "uy", "uz", "rx", "ry", "rz"):
-                if k in r:
-                    setattr(st.restraint, k, bool(r[k]))
+            if st.restraint is not None:
+                for k, value in overrides.items():
+                    setattr(st.restraint, k, value)
         if hasattr(st, "mark_dirty"):
             st.mark_dirty()
 
@@ -234,6 +238,16 @@ def values_to_polygon(obj, v: dict[str, Any], analysis_data=None, catalog=None) 
         geom.show_zones_direction = str(v["show_zones_direction"]) or None
 
     if st is not None:
+        if "section_name" in v:
+            section_name = str(v["section_name"] or "")
+            st.section_name = section_name
+            section = (
+                catalog.get_area_section(section_name)
+                if catalog is not None and section_name
+                else None
+            )
+            st.area_section = section
+            st.material = getattr(section, "material", None) if section is not None else None
         if "thickness" in v:
             st.thickness = float(v["thickness"])
         if hasattr(st, "mark_dirty"):

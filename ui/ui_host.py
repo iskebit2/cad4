@@ -15,11 +15,11 @@ from assets.themes import _apply_dark_theme, _load_fonts
 from logging_config import CadLogger
 from ui.context_menu import ContextMenuManager
 from ui.context_resolvers import resolve_context
-from ui.inspector.schemas import CatalogAdapter
+from ui.helpers.schemas import CatalogAdapter
 from ui.widgets.file_dialog import ImGuiFileDialog
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.toolbar import Toolbar
-from ui.widgets.viewport_view_dialog import ViewportViewDialog
+from ui.panels.viewport_view_dialog import ViewportViewDialog
 from viewport.viewport_panel import ViewportPanel
 
 if TYPE_CHECKING:

@@ -203,7 +203,15 @@ def _open_viewport(app, cmd: OpenViewport) -> CommandResult:
         ui.on_viewport_created(vp.name)
     return CommandResult(handled=True, message=f"Viewport: {vp.name}")
 
-@command(OpenGridViewport, CommandMeta(...))
+@command(
+    OpenGridViewport,
+    CommandMeta(
+        label="Grid Görünümü Aç",
+        icon="grid_view",
+        category=Category.VIEW,
+        tooltip="Seçili eksende grid viewport aç",
+    ),
+)
 def _open_grid_viewport(app, cmd: OpenGridViewport) -> CommandResult:
     vp = app.view_service.open_grid_viewport(
         axis=cmd.axis, ordinate=cmd.ordinate, label=cmd.label,

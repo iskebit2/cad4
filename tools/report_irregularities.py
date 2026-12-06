@@ -6,8 +6,8 @@ from typing import Any
 
 import numpy as np
 
-from app.analysis.seismic_combos import ensure_seismic_cases_and_combos
-from app.analysis.structuralanalysis import _evaluate_combinations
+from analysis.seismic_combos import ensure_seismic_cases_and_combos
+from analysis.structuralanalysis import _evaluate_combinations
 from core.report.report_dataframe import ReportDataFrame
 from core.report.report_tree import ReportSection, SectionStatus
 

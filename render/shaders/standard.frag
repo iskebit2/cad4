@@ -29,8 +29,8 @@ layout(std140, binding = 0) uniform LightData {
     float shininess;
     float globalBrightness;
 } lights;
-uniform float rimPower;
-uniform float rimIntensity;
+uniform float rimPower = 3.5;
+uniform float rimIntensity = 0.15;
 bool is_selected_color(vec3 c) {
     return abs(c.r - SELECTION_COLOR.r) < SELECTION_EPS &&
            abs(c.g - SELECTION_COLOR.g) < SELECTION_EPS &&
@@ -54,23 +54,31 @@ bool clip_discard() {
     }
     return false;
 }
+// shade() fonksiyonu
 vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
     if (selected || renderMode == 0) {
         return baseColor;
     }
 
-    vec3 color = baseColor * lights.ambientStrength;
+    // 1) Gökyüzü - Yer (Hemisphere) yumuşak ortam ışığı: siyah katmanı tamamen yok eder
+    float hemi = norm.z * 0.5 + 0.5;
+    vec3 hemiAmbient = mix(vec3(0.82, 0.85, 0.90), vec3(1.0, 1.0, 1.0), hemi);
+    vec3 color = baseColor * hemiAmbient * lights.ambientStrength;
+
     int numLights = clamp(lights.lightCount, 0, MAX_LIGHTS);
+    vec3 viewDir = normalize(lights.viewPos.xyz - FragPos);
 
     for (int i = 0; i < numLights; ++i) {
         vec3  lightDir   = normalize(lights.lightPositions[i].xyz);
         vec3  lightColor = lights.lightColors[i].xyz;
-        float NdotL      = max(dot(norm, lightDir), 0.0);
 
-        color += baseColor * lightColor * NdotL * lights.diffuseStrength;
+        // 2) Wrapped Diffuse (Half-Lambert): sert siyah gölgeleri yumuşatır
+        float rawNdotL = dot(norm, lightDir);
+        float wrapNdotL = max(rawNdotL * 0.5 + 0.5, 0.0);
+        color += baseColor * lightColor * (wrapNdotL * wrapNdotL) * lights.diffuseStrength;
 
-        if (lights.specularStrength > 0.0 && NdotL > 0.0) {
-            vec3  viewDir    = normalize(lights.viewPos.xyz - FragPos);
+        // 3) Temiz metalik specular (sadece ön yüzlerde)
+        if (lights.specularStrength > 0.0 && rawNdotL > 0.0) {
             vec3  halfwayDir = normalize(lightDir + viewDir);
             float NdotH      = max(dot(norm, halfwayDir), 0.0);
             float spec       = pow(NdotH, max(lights.shininess, 1.0));
@@ -78,14 +86,14 @@ vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
         }
     }
 
+    // 4) Kenar ayrımı için hafif rim light
     if (rimIntensity > 0.0) {
-        vec3  viewDir  = normalize(lights.viewPos.xyz - FragPos);
-        float NdotV    = max(dot(norm, viewDir), 0.0);
-        float fresnel  = pow(1.0 - NdotV, max(rimPower, 1.0));
-        color += baseColor * fresnel * rimIntensity;
+        float NdotV   = max(dot(norm, viewDir), 0.0);
+        float fresnel = pow(1.0 - NdotV, max(rimPower, 1.0));
+        color += vec3(0.95, 0.97, 1.0) * fresnel * rimIntensity;
     }
 
-    return tonemap(color * lights.globalBrightness);
+    return clamp(color * lights.globalBrightness, 0.0, 1.0);
 }
 void main() {
     if (clip_discard()) {

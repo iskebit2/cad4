@@ -789,8 +789,13 @@ class Plane:
                 if project is not None else None
             )
         if sec is None: raise ValueError("section yok")
-        return Frame(ni, nj, sec, rotation_deg=float(data.get("rotation_deg", 0.0)),
-                     label=data.get("label", ""))
+        return Frame(
+            node_i=ni,
+            node_j=nj,
+            section=sec,
+            rotation_deg=float(data.get("rotation_deg", 0.0)),
+            label=data.get("label", ""),
+        )
 
     def _build_poly(self, data, math_model, draft_map, project=None):
         from data.enums import PolygonType

@@ -175,7 +175,6 @@ class ViewService:
         return vm.create_viewport(name=name, ucs=ucs, volume=volume, is_2d=is_2d)
 
     def ensure_default_viewport(self) -> str | None:
-        """'iso' viewport'u yoksa oluşturur; adını döner."""
         vm = self.app.viewport_manager
         if vm is None:
             return None

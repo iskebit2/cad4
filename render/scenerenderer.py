@@ -1,8 +1,11 @@
 # render/scenerenderer.py
 from __future__ import annotations
 
+from OpenGL.GL import GL_UNIFORM_BUFFER, glBindBufferBase
 from pyglm import glm
 
+from render.light_ubo import LightUBO
+from render.lightingsystem import LightingSystem
 from render.presentation_renderer import PresentationRenderer
 
 
@@ -18,6 +21,10 @@ class SceneRenderer:
             grid_shader, label_shader, math_model_renderer,
         )
         self.engine = None
+        self.projection: str = "3d"
+        self.lighting = LightingSystem()
+        self.light_ubo = LightUBO()
+        self.use_lights = True
 
     def __getattr__(self, name):
         presentation = self.__dict__.get("presentation_renderer")
@@ -37,6 +44,24 @@ class SceneRenderer:
         self.presentation_renderer.set_engine(engine)
         if self.math_model_renderer is not None and hasattr(self.math_model_renderer, "bind_show"):
             self.math_model_renderer.bind_show(engine.show)
+
+    def set_lighting(self, lighting):
+        self.lighting = lighting
+
+    def set_use_lights(self, enabled: bool):
+        self.use_lights = bool(enabled)
+
+    def _sync_lighting_ubo(self, camera):
+        if not self.use_lights or self.light_ubo is None or camera is None:
+            return
+        scene = getattr(self.engine, "scene", None) if self.engine else None
+        active_lighting = getattr(scene, "lighting", None) or self.lighting
+        if active_lighting is None:
+            return
+        cpos = (camera.position.x, camera.position.y, camera.position.z)
+        self.light_ubo.update(active_lighting, cpos)
+        if getattr(self.light_ubo, "ubo", 0):
+            glBindBufferBase(GL_UNIFORM_BUFFER, self.light_ubo.BINDING_POINT, self.light_ubo.ubo)
 
     def set_cam(self, camera):
         if self.math_model_renderer:
@@ -83,6 +108,8 @@ class SceneRenderer:
     def render(self, camera, target_fbo=0, force_id_pass=False,
                viewport_name=None, ucs=None, clip_planes=None,
                visible_ids=None, viewport_size=None):
+        self._sync_lighting_ubo(camera)
+
         if not self.engine:
             if self.math_model_renderer:
                 self.math_model_renderer.render(
@@ -136,6 +163,8 @@ class SceneRenderer:
         pass
 
     def cleanup(self):
+        if self.light_ubo and hasattr(self.light_ubo, "cleanup"):
+            self.light_ubo.cleanup()
         self.presentation_renderer.cleanup()
         if self.math_model_renderer:
             self.math_model_renderer.cleanup()

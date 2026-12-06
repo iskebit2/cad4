@@ -6,7 +6,7 @@ from typing import Any
 
 from imgui_bundle import imgui
 
-from app.analysis.sap2000_exchange import (
+from analysis.sap2000_exchange import (
     Sap2000ComparisonBundle,
     apply_sap2000_to_project,
     build_sap2000_comparison,

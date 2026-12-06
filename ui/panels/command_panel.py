@@ -335,5 +335,5 @@ class CommandPanel(PanelBase):
         for name, usage in catalog:
             line = f"  {name:<24} {usage}".rstrip()
             # Tıklanabilir link: sadece komut adı değil, tüm satır
-            print(line)
+            print(f"cmd: {name}, usage: {usage}")
             self._append(line, COLOR_LINK, command_link=name)

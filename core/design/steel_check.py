@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from app.analysis.force_recovery import FrameForceResult, FrameStationForce
+from analysis.force_recovery import FrameForceResult, FrameStationForce
 from core.report.report_dataframe import ReportDataFrame
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import MatType, SectionType

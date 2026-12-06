@@ -1,11 +1,7 @@
 # ui/panels/visibility_panel.py
-"""
-VisibilityPanel — PanelBase türevi. Sahne elemanlarını tip bazlı gruplarla listeler.
-"""
 from imgui_bundle import imgui
 
 from ui.base.panel_base import PanelBase, Category
-
 
 class VisibilityPanel(PanelBase):
 

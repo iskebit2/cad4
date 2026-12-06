@@ -15,6 +15,13 @@ from domain.definition import (
     QuadDefinition, ReportManager, ResponseSpectrumCase, ResponseSpectrumLoadAssignment, Section, SectionCut,
     SiteInformation, SpectrumFunction, SpectrumSourceType, SteelMemberSpec,
     StoryDefinition, TimberFloorSpec, get_tsc2018_site_coefficients,
+    DEFAULT_CONCRETE_MATERIAL,
+    DEFAULT_MATERIAL,
+    LinkPropLinear,
+    StaticLoadAssignment,
+    create_default_area_section,
+    create_default_frame_section,
+    create_default_link_prop,
 )
 from domain.element import Polygon
 from domain.grid import Grid
@@ -72,9 +79,62 @@ class Project:
         if self.scene.grid is not None:
             self.scene.grid.scene = self.scene
         self.math_model.units = self.unit_system.value
+        self.ensure_defaults()
 
+    def ensure_defaults(self) -> None:
+        """SAP2000 mantığıyla projede temel malzeme, kesit, link ve yük tanımlarını garanti eder."""
+        if not self.materials:
+            self.add_material(DEFAULT_MATERIAL)
+            self.add_material(DEFAULT_CONCRETE_MATERIAL)
 
-    
+        default_mat = (
+            self.materials.get("C30/37")
+            or self.materials.get("DEFAULT_STEEL")
+            or next(iter(self.materials.values()))
+        )
+
+        if not self.sections:
+            self.add_section(create_default_frame_section(default_mat))
+
+        if not self.area_sections:
+            self.add_area_section(create_default_area_section(default_mat))
+
+        if not self.link_props:
+            self.add_link_prop(create_default_link_prop())
+
+        if "DEAD" not in self.load_patterns:
+            self.add_load_pattern(LoadPattern(name="DEAD", design_type="Dead", self_wt_mult=1.0))
+
+        if "DEAD" not in self.load_cases:
+            self.add_load_case(
+                LoadCase(
+                    name="DEAD",
+                    case_type="LinStatic",
+                    design_type="Dead",
+                    static_assignments=[
+                        StaticLoadAssignment(load_type="Load pattern", load_name="DEAD", load_sf=1.0)
+                    ],
+                )
+            )
+
+    @property
+    def default_section(self) -> Section:
+        if not self.sections:
+            self.ensure_defaults()
+        return next(iter(self.sections.values()))
+
+    @property
+    def default_area_section(self) -> AreaSection:
+        if not self.area_sections:
+            self.ensure_defaults()
+        return next(iter(self.area_sections.values()))
+
+    @property
+    def default_link_prop(self) -> LinkProp:
+        if not self.link_props:
+            self.ensure_defaults()
+        return next(iter(self.link_props.values()))
+   
     @property
     def grid(self) -> Grid:
         return self.scene.grid
