@@ -1,20 +1,12 @@
 # tools/font_atlas.py
-"""
-Basit font atlas — TTF'den bitmap atlas üretir.
-- Her karakter için UV + advance + bearing saklar.
-- Tek texture olarak GPU'ya yüklenir.
-- Binlerce label için tek draw call'lık sistemin temelidir.
-"""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from logging_config import CadLogger
-
 logger = CadLogger.get(__name__)
 
 @dataclass(frozen=True)
@@ -31,14 +23,6 @@ class Glyph:
 
 
 class FontAtlas:
-    """
-    Tek texture'da birden fazla glyph barındıran bitmap font atlası.
-
-    Kullanım:
-        atlas = FontAtlas("C:/Windows/Fonts/consola.ttf", size=32)
-        atlas.upload()
-        atlas.glyphs['A'].u0 ...
-    """
 
     # Atlas'a koyulacak karakterler. İhtiyaca göre genişlet.
     DEFAULT_CHARS = (
@@ -54,26 +38,13 @@ class FontAtlas:
                  chars: str | None = None,
                  padding: int = 2,
                  supersample: int = 1):
-        """
-        Parameters
-        ----------
-        ttf_path : str | None
-            None ise PIL default font kullanılır (küçük ve çirkin ama çalışır).
-        size : int
-            Font boyutu (piksel).
-        chars : str | None
-            Atlas'a dahil edilecek karakterler.
-        padding : int
-            Karakterler arası boşluk (bleeding'i önler).
-        supersample : int
-            >1 ise font SS× büyük render edilir, sonra küçültülür (daha yumuşak).
-        """
+
         self.ttf_path = ttf_path
         self.size = size
         self.padding = padding
         self.supersample = max(1, supersample)
         self.chars = chars if chars is not None else self.DEFAULT_CHARS
-
+        
         # Font yükle
         render_size = self.size * self.supersample
         if ttf_path and os.path.isfile(ttf_path):
@@ -100,6 +71,7 @@ class FontAtlas:
         self.width: int = 0
         self.height: int = 0
         self.pixels: np.ndarray | None = None
+        self.solid_uv: tuple[float, float] = (0.0, 0.0)
 
         # Baseline bilgisi (satır yüksekliği)
         try:
@@ -200,6 +172,10 @@ class FontAtlas:
                 for ch, g in self.glyphs.items()
             }
 
+        if self.pixels is not None and self.width >= 2 and self.height >= 2:
+            self.pixels[0:2, 0:2] = 255
+            self.solid_uv = (0.5 / float(self.width), 0.5 / float(self.height))
+
     # ------------------------------------------------------------------
     def upload(self):
         from OpenGL.GL import (
@@ -220,16 +196,9 @@ class FontAtlas:
             glTexImage2D,
             glTexParameteri,
         )
-
+        
         if self.texture_id:
             return self.texture_id
-
-        # ---- DEBUG: atlas'ı diske kaydet ----
-        # try:
-        #     from PIL import Image
-        #     Image.fromarray(self.pixels, mode="L").save("assets/_atlas_debug.png")
-        # except Exception as e:
-        #     logger.error(f"[Atlas] debug kaydedilemedi: {e}")
 
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
 

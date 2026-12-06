@@ -461,7 +461,7 @@ class LoadRenderer:
         if self.line_count > 0:
             if loc_a != -1:
                 glUniform1f(loc_a, 1.0)
-            glLineWidth(float(self.line_width))
+            #glLineWidth(float(self.line_width))
             glBindVertexArray(self.vao_line)
             glDrawArrays(GL_LINES, 0, self.line_count)
             glBindVertexArray(0)

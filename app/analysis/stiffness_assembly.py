@@ -23,6 +23,7 @@ class StiffnessAssembly:
     area_count: int = 0
     link_count: int = 0
     spring_node_count: int = 0
+    solid_count: int = 0
     skipped: list[tuple[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -439,6 +440,13 @@ def build_stiffness(
         else:
             skipped.append((str(getattr(link, "label", f"Link {link_key}")), err))
 
+    solid_count = 0
+    for solid_key, solid_elem in getattr(math_model, "solids", {}).items():
+        err = _assemble_solid(solid_elem, project, rows, cols, vals, num_dofs)
+        if err is None:
+            solid_count += 1
+        else:
+            skipped.append((str(getattr(solid_elem, "label", f"Solid {solid_key}")), err))
     if rows:
         K = sparse.coo_matrix(
             (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
@@ -455,6 +463,7 @@ def build_stiffness(
         area_count=area_count,
         link_count=link_count,
         spring_node_count=spring_node_count,
+        solid_count=solid_count,   # <-- Eksik olan satır
         skipped=skipped,
         warnings=warnings,
     )
@@ -594,4 +603,63 @@ def _assemble_area(
 
         _push_block(rows, cols, vals, tri_dofs, k_tri_glob)
 
+    return None
+
+def _resolve_solid_material(solid_elem, project):
+    mat = getattr(solid_elem, "material", None)
+    if mat is not None:
+        return mat
+    prop_name = getattr(solid_elem, "solid_prop", "") or ""
+    if prop_name and project is not None:
+        solid_props = getattr(project, "solid_props", None) or {}
+        sp = solid_props.get(prop_name)
+        if sp is not None:
+            mat_name = getattr(sp, "material", None)
+            if isinstance(mat_name, str):
+                mats = getattr(project, "materials", None) or {}
+                return mats.get(mat_name)
+            return mat_name
+    return None
+
+
+def _assemble_solid(
+    solid_elem,
+    project,
+    rows: list[np.ndarray],
+    cols: list[np.ndarray],
+    vals: list[np.ndarray],
+    num_dofs: int,
+) -> str | None:
+    from app.analysis.solid_h8 import hexa8_stiffness_3d
+
+    nodes = getattr(solid_elem, "nodes", None) or []
+    if len(nodes) != 8:
+        return f"H8 Solid için 8 düğüm gerekir (mevcut={len(nodes)})"
+
+    mat = _resolve_solid_material(solid_elem, project)
+    if mat is None:
+        return "solid material tanımlı değil"
+
+    E = float(getattr(mat, "E1", 0.0) or 0.0)
+    nu = float(getattr(mat, "nu12", 0.2) or 0.2)
+    if E <= 0.0:
+        return f"Geçersiz solid E1={E}"
+
+    coords = np.array([[nd.x, nd.y, nd.z] for nd in nodes], dtype=float)
+    try:
+        k_glob = hexa8_stiffness_3d(coords, E=E, nu=nu)
+    except ValueError as exc:
+        return str(exc)
+
+    solid_dofs: list[int] = []
+    for nd in nodes:
+        dofs = getattr(nd, "dof_indices", None)
+        if not dofs or len(dofs) < 3:
+            return "solid düğüm dof_indices eksik"
+        solid_dofs.extend(dofs[:3])
+
+    if len(solid_dofs) != 24 or any(d is None or d < 0 or d >= num_dofs for d in solid_dofs):
+        return "solid dof sınır dışı"
+
+    _push_block(rows, cols, vals, solid_dofs, k_glob)
     return None

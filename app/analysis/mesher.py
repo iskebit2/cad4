@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass, field
 
 from domain.definition import FrameDistributedLoad, FrameGravityLoad, LoadSegment
-from domain.element import Area, Frame, Link, Node
+from domain.element import Area, Frame, Link, Node, SolidElement
 
 _DEFAULT_MESH_MAX_LENGTH = 1000.0
 
@@ -16,6 +16,7 @@ class SolverMesh:
     frames: dict[str, Frame] = field(default_factory=dict)
     areas: dict[str, Area] = field(default_factory=dict)
     links: dict[str, Link] = field(default_factory=dict)
+    solids: dict[str, SolidElement] = field(default_factory=dict)
     frame_children: dict[int, list[str]] = field(default_factory=dict)
     parent_frame_id: dict[str, int] = field(default_factory=dict)
     internal_node_keys: set[str] = field(default_factory=set)
@@ -258,6 +259,7 @@ def build_solver_mesh(math_model, coord_tol: float = 1e-4) -> SolverMesh:
     raw_frames = list((getattr(math_model, "frames", None) or {}).values())
     raw_areas = list((getattr(math_model, "areas", None) or {}).values())
     raw_links = list((getattr(math_model, "links", None) or {}).values())
+    raw_solids = list((getattr(math_model, "solids", None) or {}).values())
 
     coord_index: dict[tuple[int, int, int], Node] = {}
     uid_to_node: dict[int, Node] = {}
@@ -389,4 +391,21 @@ def build_solver_mesh(math_model, coord_tol: float = 1e-4) -> SolverMesh:
             unique_id=link.unique_id,
         )
 
+    for solid_elem in raw_solids:
+        raw_s_nodes = getattr(solid_elem, "nodes", None) or []
+        if len(raw_s_nodes) != 8:
+            continue
+        mapped_nodes = [
+            uid_to_node.get(nd.unique_id) or _get_or_create_point_node(nd.x, nd.y, nd.z)
+            for nd in raw_s_nodes
+        ]
+        s_key = f"S_{solid_elem.unique_id}"
+        mesh.solids[s_key] = SolidElement(
+            solid=solid_elem.solid,
+            nodes=mapped_nodes,
+            material=solid_elem.material,
+            solid_prop=solid_elem.solid_prop,
+            label=solid_elem.label,
+            unique_id=solid_elem.unique_id,
+        )
     return mesh

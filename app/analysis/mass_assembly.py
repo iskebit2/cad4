@@ -480,6 +480,38 @@ def build_mass(
                 _lump_to_node(lumped_diag, nd, per_node, num_dofs)
             _contrib("area_to_frame", area.unique_id, area.label, pat, mass_kg)
 
+    # 3b. Solid (3B) öz kütleleri
+    for solid_elem in getattr(math_model, "solids", {}).values():
+        nodes = getattr(solid_elem, "nodes", None) or []
+        if len(nodes) != 8:
+            continue
+
+        from app.analysis.stiffness_assembly import _resolve_solid_material
+        from app.analysis.solid_h8 import hexa8_volume
+
+        mat = _resolve_solid_material(solid_elem, project)
+        if mat is None:
+            continue
+        rho = float(getattr(mat, "density", 0.0) or 0.0)
+        if rho <= 0.0:
+            continue
+
+        coords = np.array([[nd.x, nd.y, nd.z] for nd in nodes], dtype=float)
+        try:
+            vol = hexa8_volume(coords)
+        except ValueError:
+            continue
+        if vol <= 0.0:
+            continue
+
+        m_ton = vol * rho
+        m_kg = m_ton * MEGAGRAM
+        per_node_kg = m_kg / 8.0
+        for nd in nodes:
+            _add(node_key_map.get(getattr(nd, "unique_id", None)), per_node_kg)
+            _lump_to_node(lumped_diag, nd, per_node_kg, num_dofs)
+        _contrib("solid_self", solid_elem.unique_id, solid_elem.label, "", m_kg)
+        
     for key, node in math_model.nodes.items():
         for load in getattr(node, "loads", []) or []:
             pat = getattr(load, "pattern_name", "")

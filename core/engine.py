@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "render" / "shaders"
-SHADER_NAMES = ("pick", "standard", "node", "simple", "2d_overlay", "preview", "grid", "axes")
+SHADER_NAMES = ("pick", "standard", "node", "simple", "2d_overlay", "preview", "grid", "axes","label")
 
 _DEFAULT_SHOW: dict[str, bool] = {
     "scene": True,
@@ -371,6 +371,7 @@ class RendererPipeline:
             overlay_shader=s["2d_overlay"],
             simple_shader=s["simple"],
             grid_shader=s["grid"],
+            label_shader=s["label"],
             math_model_renderer=mmr,
         )
         self.pick_pass = self.renderer.pick_pass

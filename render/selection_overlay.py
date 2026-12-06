@@ -23,9 +23,9 @@ class SelectionOverlay:
     """
 
     # --- halo ---
-    HALO_WIDTH_PX = 12.0
+    HALO_WIDTH_PX = 10.0
     HALO_ALPHA = 0.28
-    HALO_COLOR = (0.20, 0.55, 1.00)
+    HALO_COLOR = (0.66, 0.66, 0.66)
     CORE_WIDTH_PX = 3.0          # sahnedeki çizginin kalınlığına yakın tut
 
     # --- node halkası ---
@@ -33,7 +33,7 @@ class SelectionOverlay:
     RING_THICKNESS_PX = 2.0
     RING_DASH_COUNT = 16.0
     RING_DASH_FILL = 0.60
-    RING_COLOR = (0.20, 0.55, 1.00)
+    RING_COLOR = (0.66, 0.66, 0.66)
     RING_ALPHA = 1.00
 
     # Bu renderer'lar nokta tipidir: çizgi yerine halka alır (AABB kutusu çizilmez)

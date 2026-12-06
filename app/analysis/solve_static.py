@@ -23,7 +23,8 @@ from domain.definition import (
     PointLoad,
     StaticLoadAssignment,
 )
-from domain.element import Area, Frame, Node
+from domain.element import Area, Frame, Node, Solid
+from domain.project import Project
 
 from logging_config import CadLogger
 logger = CadLogger.get(__name__)
@@ -353,6 +354,49 @@ def _area_load_force_vector(
 
     return np.array([0.0, 0.0, -v])
 
+def _assemble_solid_loads(
+    F: np.ndarray,
+    dof_map: dict[str, int],
+    solid_elem,
+    project,
+    scale: float,
+    self_weight_mult: float,
+) -> None:
+    if self_weight_mult == 0.0 or scale == 0.0:
+        return
+
+    nodes = getattr(solid_elem, "nodes", None) or []
+    if len(nodes) != 8:
+        return
+
+    from app.analysis.solid_h8 import hexa8_volume
+    from app.analysis.stiffness_assembly import _resolve_solid_material
+
+    mat = _resolve_solid_material(solid_elem, project)
+    if mat is None:
+        return
+
+    rho = float(getattr(mat, "density", 0.0) or 0.0)  # ton/mm³
+    if rho <= 0.0:
+        return
+
+    bases = [_node_dof_base(dof_map, nd) for nd in nodes]
+    if any(b is None for b in bases):
+        return
+
+    coords = np.array([[nd.x, nd.y, nd.z] for nd in nodes], dtype=float)
+    try:
+        vol = hexa8_volume(coords)  # mm³
+    except ValueError:
+        return
+    if vol <= 0.0:
+        return
+
+    # rho [ton/mm³] * vol [mm³] = mass [ton]; * 1000 = kg; * 9.80665 m/s² = N
+    sw_force_N = vol * rho * 1000.0 * 9.80665
+    fz_node = -(scale * self_weight_mult * sw_force_N) / 8.0
+    for base in bases:
+        F[base + 2] += fz_node
 
 def _assemble_area_loads(
     F: np.ndarray,
@@ -438,6 +482,7 @@ def _assemble_area_loads(
 
 
 def assemble_pattern_load_vector(
+        project: Project,
     mesh: SolverMesh,
     dof_map: dict[str, int],
     num_dofs: int,
@@ -535,6 +580,9 @@ def assemble_pattern_load_vector(
     for area in mesh.areas.values():
         _assemble_area_loads(F, dof_map, area, pattern_name, scale, sw_mult)
 
+    for solid_elem in getattr(mesh, "solids", {}).values():
+        _assemble_solid_loads(F, dof_map, solid_elem, project, scale, sw_mult)
+
     return F
 
 
@@ -581,7 +629,7 @@ def assemble_load_case_vector(project, mesh, dof_map, num_dofs, load_case, M_glo
             pat = patterns.get(item.load_name)
             n_before = np.count_nonzero(np.abs(F) > 1e-9)
             F += assemble_pattern_load_vector(
-                mesh=mesh, dof_map=dof_map, num_dofs=num_dofs,
+                project=project, mesh=mesh, dof_map=dof_map, num_dofs=num_dofs,
                 pattern_name=item.load_name, pattern=pat, scale=sf,
             )
             n_after = np.count_nonzero(np.abs(F) > 1e-9)
@@ -695,7 +743,7 @@ def run_static_analysis(project, case_names=None, *, n_live=0.3, validate=True, 
     )
 
     all_cases = getattr(project, "load_cases", None) or {}
-    targets = case_names if case_names is not None else [...]
+    targets = case_names if case_names is not None else list(all_cases.keys())
     results = {}
     for cname in targets:
         results[cname] = solve_static_case(project, solver, mesh, cname)

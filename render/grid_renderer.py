@@ -109,8 +109,23 @@ class GridRenderer:
             self._rebuild()
         if not self._count:
             return
+
+        prev_depth_mask = bool(glGetBooleanv(GL_DEPTH_WRITEMASK))
+        prev_depth_func = glGetIntegerv(GL_DEPTH_FUNC)
+        prev_blend = glIsEnabled(GL_BLEND)
+
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glDepthMask(GL_FALSE)
+        glDepthFunc(GL_LESS)  # Eşit Z'deki çubukların üstüne binmesini engeller
+
         self._bind(mvp)
         self._buf.draw(GL_LINES, self._count)
+
+        glDepthFunc(prev_depth_func)
+        glDepthMask(GL_TRUE if prev_depth_mask else GL_FALSE)
+        if not prev_blend:
+            glDisable(GL_BLEND)
 
     def _bind(self, mvp):
         self.shader.use()

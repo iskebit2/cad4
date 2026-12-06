@@ -80,6 +80,11 @@ class StructuralSolver:
                         if getattr(r, name, False) and i < len(dofs) and dofs[i] is not None:
                             resolved_fixed.add(int(dofs[i]))
 
+        if self.num_dofs > 0:
+            k_diag = np.abs(self.K.diagonal())
+            zero_dofs = np.flatnonzero(k_diag <= 1e-15)
+            resolved_fixed.update(int(d) for d in zero_dofs)
+
         self.fixed_dofs = resolved_fixed
         all_dofs = set(range(self.num_dofs))
         self.free_dofs = np.array(sorted(all_dofs - self.fixed_dofs), dtype=np.intp)

@@ -10,12 +10,12 @@ class SceneRenderer:
 
     def __init__(
         self, standard_shader, axes_shader, overlay_shader, simple_shader,
-        grid_shader, math_model_renderer=None,
+        grid_shader, label_shader, math_model_renderer=None,
     ):
         self.math_model_renderer = math_model_renderer
         self.presentation_renderer = PresentationRenderer(
             standard_shader, axes_shader, overlay_shader, simple_shader,
-            grid_shader, math_model_renderer,
+            grid_shader, label_shader, math_model_renderer,
         )
         self.engine = None
 
@@ -94,6 +94,19 @@ class SceneRenderer:
         engine = self.engine
         show = engine.show
         vw, vh = viewport_size if viewport_size is not None else (engine.w, engine.h)
+
+        # 1) ÖNCE sahne geometrisi ve yapısal elemanları çiz
+        if self.math_model_renderer:
+            base = self.math_model_renderer
+            if hasattr(base, "bind_show"):
+                base.bind_show(show)
+            if show.get("scene", False):
+                base.render(
+                    camera, target_fbo, force_id_pass=force_id_pass,
+                    clip_planes=clip_planes, visible_ids=visible_ids,
+                )
+
+        # 2) SONRA sunum katmanını (grid, yükler, eksenler, etiketler) en üste çiz
         if show.get("presentation_any", False) and engine.scene is not None:
             model = (
                 self.math_model_renderer.model_mat
@@ -103,17 +116,6 @@ class SceneRenderer:
                 camera, model,
                 engine.scene, engine.math_model, vw, vh,
                 show, engine.active_wind_vector,
-            )
-
-        if not self.math_model_renderer:
-            return
-        base = self.math_model_renderer
-        if hasattr(base, "bind_show"):
-            base.bind_show(show)
-        if show.get("scene", False):
-            base.render(
-                camera, target_fbo, force_id_pass=force_id_pass,
-                clip_planes=clip_planes, visible_ids=visible_ids,
             )
 
     def render_scene_visuals(self, *args, **kwargs):

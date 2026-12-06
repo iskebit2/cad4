@@ -14,7 +14,7 @@ from OpenGL.GL import (
     glClear, glClearColor, glCompileShader, glCreateProgram, glCreateShader,
     glDeleteBuffers, glDeleteProgram, glDeleteShader, glDeleteVertexArrays,
     glDrawArrays, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glLineWidth, glLinkProgram, glShaderSource,
+    glGetUniformLocation, glLinkProgram, glShaderSource,
     glUniform3f, glUseProgram, glVertexAttribPointer, glViewport,
 )
 
@@ -220,7 +220,7 @@ class GlfwDebugOverlay:
 
         glUseProgram(self._prog)
         glBindVertexArray(self._vao)
-        glLineWidth(2.0)
+        #glLineWidth(1.0)
 
         if clear_bg:
             grid = []

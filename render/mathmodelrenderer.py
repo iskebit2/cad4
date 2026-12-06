@@ -23,7 +23,7 @@ from render.gl_utils import mat4_data
 from render.light_ubo import LightUBO
 from render.lightingsystem import LightingSystem
 from render.pickpass import PickPass
-from render.selection_overlay import SelectionOverlay
+
 
 from logging_config import CadLogger
 logger = CadLogger.get(__name__)
@@ -96,9 +96,6 @@ class MathModelRenderer:
         self._sel_overlay_dirty = True
         self._sel_overlay_color = (1.0, 0.7, 0.2)
         self._sel_overlay_alpha = 1.0
-
-        self.sel_overlay = SelectionOverlay()
-        self.sel_overlay.bind_pairs_provider(self._renderer_element_pairs)
 
         self._bind_color_func()
 
@@ -287,7 +284,7 @@ class MathModelRenderer:
                 renderer.update_colors(elements, get_color)
             if renderer.simple_cbo is not None:
                 renderer.update_simple_colors(elements, get_color)
-        self.sel_overlay.mark_dirty()
+        # self.sel_overlay.mark_dirty()
 
     def _renderer_element_pairs(self):
         return (
@@ -446,9 +443,24 @@ class MathModelRenderer:
             self.light_ubo.update(self.lighting, (cpos.x, cpos.y, cpos.z))
 
         glEnable(GL_DEPTH_TEST)
+        glDepthMask(GL_TRUE)
+        glDisable(GL_CULL_FACE)
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
+        # Önceki pass'lerden (presentation / interaction) sızan uniform'ları sıfırla
+        for sh in (self.standard_shader, self.simple_shader):
+            if sh is None:
+                continue
+            sh.use()
+            loc_vc = sh.get_loc("useVertexColor")
+            if loc_vc != -1:
+                glUniform1i(loc_vc, 1)
+            loc_a = sh.get_loc("alpha")
+            if loc_a != -1:
+                glUniform1f(loc_a, 1.0)
+        glUseProgram(0)
+        
         mode = 1 if self.render_mode == "shaded" else 0
         for r in (self.frame_r, self.node_r, self.area_r, self.link_r, self.solid_r):
             if r:
@@ -461,8 +473,8 @@ class MathModelRenderer:
         else:
             self._render_simple(mvp, visible_ids)
 
-        self.sel_overlay.render(mvp, self.w, self.h)
-        # self._render_selection_overlay(mvp)          # ← TAM BURADA
+        
+        
 
         if force_id_pass and self.pick_s is not None:
             self._render_id_pass(mvp, visible_ids)
@@ -608,7 +620,7 @@ class MathModelRenderer:
         self.size = float(np.linalg.norm(hi - lo)) or 1.0
 
     def cleanup(self):
-        self.sel_overlay.cleanup()
+        # self.sel_overlay.cleanup()
         if self._sel_overlay_vbo and glIsBuffer(self._sel_overlay_vbo):
             glDeleteBuffers(1, [int(self._sel_overlay_vbo)])
         if self._sel_overlay_vao and glIsVertexArray(self._sel_overlay_vao):

@@ -22,7 +22,7 @@ logger = CadLogger.get(__name__)
 class PresentationRenderer:
 
     def __init__(self, standard_shader, axes_shader, overlay_shader,
-                 simple_shader, grid_shader, math_model_renderer=None):
+                 simple_shader, grid_shader, label_shader, math_model_renderer=None):
         self.math_model_renderer = math_model_renderer
         self.scene = None
         self.math_model = None
@@ -46,7 +46,7 @@ class PresentationRenderer:
         self.axes.init_gl()
 
         self.font = FontAtlas(None, size=32, supersample=2)
-        self.labels = LabelBatch(self.font)
+        self.labels = LabelBatch(label_shader, self.font)
         self.labels.init_gl()
 
         self.zone_vao = None
@@ -165,6 +165,13 @@ class PresentationRenderer:
 
         if show.get("labels", False):
             self._draw_labels(camera, scene, math_model, height)
+
+        # Bir sonraki karenin veya interaction pass'in state'ini bozmamak için sıfırla
+        glUseProgram(0)
+        glDepthMask(GL_TRUE)
+        glEnable(GL_DEPTH_TEST)
+        glDisable(GL_POLYGON_OFFSET_FILL)
+        glDisable(GL_POLYGON_OFFSET_LINE)
 
     def update_polygons(self, polygons):
         self._update_zones(polygons)
@@ -355,11 +362,15 @@ class PresentationRenderer:
                 glUniform1f(a, 1.0)
             glEnable(GL_POLYGON_OFFSET_LINE)
             glPolygonOffset(-1.0, -1.0)
-            glLineWidth(1.0)
+            #glLineWidth(1.0)
             glBindVertexArray(self.zone_outline_vao)
             glDrawArrays(GL_LINES, 0, self.zone_outline_vcount)
             glBindVertexArray(0)
             glDisable(GL_POLYGON_OFFSET_LINE)
+            vc = sh.get_loc("useVertexColor")
+            if vc != -1:
+                glUniform1i(vc, 1)
+            glUseProgram(0)
 
     def _draw_global_axis(self, cam, w, h):
         self.global_axis.begin_frame(cam, w, h, projection=self._projection)
@@ -440,7 +451,216 @@ class PresentationRenderer:
         if self.show.get("grid_labels", False):
             self._grid_labels(cam)
         if self.show.get("selected_labels", False):
-            self._frame_labels(cam, math_model, screen_h)
+            self._selected_element_labels(cam, scene, math_model, screen_h)
+
+    def _line_label_axes(self, p1, p2, cam_pos, view_mat):
+        """
+        1B elemanlar için ekran izdüşümü tabanlı (u, v) baz vektörleri üretir:
+        - Eleman ekranda uzadıkça lokal 1 eksenine tam hizalanır.
+        - Zenit/uçtan bakışta (ekran izdüşümü kısaldığında) billboard'a yumuşak geçiş yapar, kaybolmaz.
+        - Sağ-el kuralını ekran düzleminde garanti ettiği için asla ters/aynalı dönmez.
+        """
+        u_world = np.array(
+            [float(p2.x - p1.x), float(p2.y - p1.y), float(p2.z - p1.z)],
+            dtype=np.float32,
+        )
+        length = float(np.linalg.norm(u_world))
+        if length < 1e-6:
+            u_world = np.array([1.0, 0.0, 0.0], dtype=np.float32)
+        else:
+            u_world /= length
+
+        cam_right = np.array([view_mat[0][0], view_mat[1][0], view_mat[2][0]], dtype=np.float32)
+        cam_up    = np.array([view_mat[0][1], view_mat[1][1], view_mat[2][1]], dtype=np.float32)
+
+        # Lokal 1 ekseninin ekran düzlemindeki (2B) izdüşümü
+        ux = float(np.dot(u_world, cam_right))
+        uy = float(np.dot(u_world, cam_up))
+        proj_len = math.hypot(ux, uy)
+
+        # Zenit / tam uçtan bakış: eleman ekranda nokta gibiyse yatay billboard olarak göster
+        if proj_len < 0.22:
+            return cam_right, cam_up
+
+        ux /= proj_len
+        uy /= proj_len
+
+        # Okunabilirlik kuralı (teknik resim standardı):
+        # - Yatay/eğik elemanlarda soldan sağa (ux >= 0)
+        # - Düşey elemanlarda aşağıdan yukarıya (uy >= 0)
+        if abs(ux) >= abs(uy):
+            if ux < 0.0:
+                ux, uy = -ux, -uy
+        else:
+            if uy < 0.0:
+                ux, uy = -ux, -uy
+
+        # 2B'de +90 derece saat yönü tersi dik vektör: det([ux, vx; uy, vy]) = +1 (asla aynalanmaz)
+        vx, vy = -uy, ux
+
+        # Eğer eğik durumda v ekran aşağısına bakıyorsa, çubuğun üstünde kalması için v'yi yukarı al
+        # (sadece yataya yakın açılarda; düşeyde vx = -uy sola bakar ki yazı kolonun sol üstünde dursun)
+        u_screen = cam_right * ux + cam_up * uy
+        v_screen = cam_right * vx + cam_up * vy
+        return u_screen, v_screen
+
+    def _element_label_text(self, el, prefix: str) -> str:
+        lbl = getattr(el, "label", "") or ""
+        return self._ascii_safe(lbl if lbl else f"{prefix}{el.unique_id}")
+
+    def _selected_element_labels(self, cam, scene, math_model, screen_h):
+        cam_pos = (cam.position.x, cam.position.y, cam.position.z)
+        view = cam.get_view_matrix()
+        proj = cam.get_projection_matrix()
+        fov_rad = math.radians(getattr(cam, "fov", 45.0))
+        bg_dark = (0.08, 0.10, 0.14, 0.84)
+
+        # 1) 1B ELEMANLAR (Frame, Link, Line) -> Lokal 1 eksenine hizalı, ortasının hemen üstünde
+        linear_items = []
+
+        if math_model is not None:
+            for f in getattr(math_model, "frames", {}).values():
+                if getattr(f, "is_selected", False) and getattr(f, "is_visible", True):
+                    c = (
+                        (f.node_i.x + f.node_j.x) * 0.5,
+                        (f.node_i.y + f.node_j.y) * 0.5,
+                        (f.node_i.z + f.node_j.z) * 0.5,
+                    )
+                    u, v = self._line_label_axes(f.node_i, f.node_j, cam_pos, view)
+                    linear_items.append((c, self._element_label_text(f, "F"), (1.0, 1.0, 0.3, 1.0), u, v))
+
+            for lk in getattr(math_model, "links", {}).values():
+                if getattr(lk, "is_selected", False) and getattr(lk, "is_visible", True):
+                    c = (
+                        (lk.node_i.x + lk.node_j.x) * 0.5,
+                        (lk.node_i.y + lk.node_j.y) * 0.5,
+                        (lk.node_i.z + lk.node_j.z) * 0.5,
+                    )
+                    u, v = self._line_label_axes(lk.node_i, lk.node_j, cam_pos, view)
+                    linear_items.append((c, self._element_label_text(lk, "L"), (0.45, 1.0, 0.65, 1.0), u, v))
+
+        if scene is not None:
+            for ln in getattr(scene, "lines", {}).values():
+                if not getattr(ln, "is_selected", False) or not getattr(ln, "is_visible", True):
+                    continue
+                if getattr(ln, "structural_elem", None) is not None:
+                    continue
+                p1 = getattr(ln, "p1", None) or getattr(ln, "v1", None)
+                p2 = getattr(ln, "p2", None) or getattr(ln, "v2", None)
+                if p1 is not None and p2 is not None:
+                    c = ((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5, (p1.z + p2.z) * 0.5)
+                    u, v = self._line_label_axes(p1, p2, cam_pos, view)
+                    linear_items.append((c, self._element_label_text(ln, "LN"), (0.85, 0.92, 1.0, 1.0), u, v))
+
+        if linear_items:
+            self.labels.begin(
+                view=view, proj=proj, cam_pos=cam_pos,
+                screen_h=screen_h, fov_y_rad=fov_rad, mode="element",
+            )
+            for center, text, color, u_axis, v_axis in linear_items:
+                dist = math.dist(center, cam_pos)
+                wpp = (2.0 * max(dist, 1e-3) * math.tan(fov_rad * 0.5)) / max(1, screen_h)
+                lift = v_axis * (7.0 * wpp)  # Eleman çizgisinin 7 px yukarısı
+                pos_above = (
+                    center[0] + float(lift[0]),
+                    center[1] + float(lift[1]),
+                    center[2] + float(lift[2]),
+                )
+                self.labels.add(
+                    world_pos=pos_above,
+                    text=text,
+                    color=color,
+                    pixel_size=13.0,
+                    anchor="bottom-center",
+                    u_axis=u_axis,
+                    v_axis=v_axis,
+                    bg_color=bg_dark,
+                    border_color=(color[0], color[1], color[2], 0.65),
+                    padding_px=(5.0, 2.5),
+                )
+            self.labels.flush(disable_depth=True)
+
+        # 2) 0B / 2B / 3B ELEMANLAR (Node, Point, Area, Polygon, Solid)
+        billboard_items = []
+
+        if math_model is not None:
+            for nd in getattr(math_model, "nodes", {}).values():
+                if getattr(nd, "is_selected", False) and getattr(nd, "is_visible", True):
+                    billboard_items.append(
+                        ((nd.x, nd.y, nd.z), self._element_label_text(nd, "N"), (0.35, 0.85, 1.0, 1.0), "bottom-center", 9.0)
+                    )
+
+            for ar in getattr(math_model, "areas", {}).values():
+                if getattr(ar, "is_selected", False) and getattr(ar, "is_visible", True):
+                    pts = getattr(ar, "nodes", None) or getattr(ar, "points", ())
+                    if pts:
+                        cx = sum(p.x for p in pts) / len(pts)
+                        cy = sum(p.y for p in pts) / len(pts)
+                        cz = sum(p.z for p in pts) / len(pts)
+                        billboard_items.append(
+                            ((cx, cy, cz), self._element_label_text(ar, "A"), (1.0, 0.72, 0.30, 1.0), "center", 0.0)
+                        )
+
+        if scene is not None:
+            for pt in getattr(scene, "points", {}).values():
+                if not getattr(pt, "is_selected", False) or not getattr(pt, "is_visible", True):
+                    continue
+                if getattr(pt, "structural_node", None) is not None:
+                    continue
+                billboard_items.append(
+                    ((pt.x, pt.y, pt.z), self._element_label_text(pt, "P"), (0.55, 0.90, 1.0, 1.0), "bottom-center", 9.0)
+                )
+
+            for pg in getattr(scene, "polygons", {}).values():
+                if not getattr(pg, "is_selected", False) or not getattr(pg, "is_visible", True):
+                    continue
+                if getattr(pg, "structural_elem", None) is not None:
+                    continue
+                pts = getattr(pg, "points", None) or getattr(pg, "nodes", ())
+                if pts:
+                    cx = sum(p.x for p in pts) / len(pts)
+                    cy = sum(p.y for p in pts) / len(pts)
+                    cz = sum(p.z for p in pts) / len(pts)
+                    billboard_items.append(
+                        ((cx, cy, cz), self._element_label_text(pg, "PG"), (0.95, 0.55, 0.95, 1.0), "center", 0.0)
+                    )
+
+            for sd in getattr(scene, "solids", {}).values():
+                if not getattr(sd, "is_selected", False) or not getattr(sd, "is_visible", True):
+                    continue
+                pts = getattr(sd, "points", ())
+                if pts:
+                    cx = sum(p.x for p in pts) / len(pts)
+                    cy = sum(p.y for p in pts) / len(pts)
+                    cz = sum(p.z for p in pts) / len(pts)
+                    billboard_items.append(
+                        ((cx, cy, cz), self._element_label_text(sd, "S"), (1.0, 0.65, 0.25, 1.0), "center", 0.0)
+                    )
+
+        if billboard_items:
+            cam_up = np.array([view[0][1], view[1][1], view[2][1]], dtype=np.float32)
+            self.labels.begin(
+                view=view, proj=proj, cam_pos=cam_pos,
+                screen_h=screen_h, fov_y_rad=fov_rad, mode="billboard",
+            )
+            for center, text, color, anchor, lift_px in billboard_items:
+                pos = center
+                if lift_px > 0.0:
+                    dist = math.dist(center, cam_pos)
+                    wpp = (2.0 * max(dist, 1e-3) * math.tan(fov_rad * 0.5)) / max(1, screen_h)
+                    off = cam_up * (lift_px * wpp)
+                    pos = (center[0] + float(off[0]), center[1] + float(off[1]), center[2] + float(off[2]))
+                self.labels.add(
+                    world_pos=pos,
+                    text=text,
+                    color=color,
+                    pixel_size=13.0,
+                    anchor=anchor,
+                    bg_color=bg_dark,
+                    border_color=(color[0], color[1], color[2], 0.65),
+                    padding_px=(5.0, 2.5),
+                )
+            self.labels.flush(disable_depth=True)
 
     def _grid_labels(self, cam):
         dg = self.grid.grid
@@ -483,34 +703,15 @@ class PresentationRenderer:
             )
         self.labels.flush(disable_depth=True)
 
-    def _frame_labels(self, cam, math_model, screen_h):
-        frames = [f for f in math_model.frames.values() if f.is_selected]
-        if not frames:
-            return
-        n = len(frames)
-        pos = np.empty((n, 3), dtype=np.float32)
-        off = np.tile(np.array([20.0, 20.0, 20.0], dtype=np.float32), (n, 1))
-        texts = [""] * n
-        for i, f in enumerate(frames):
-            pos[i] = ((f.node_i.x + f.node_j.x) * 0.5,
-                      (f.node_i.y + f.node_j.y) * 0.5,
-                      (f.node_i.z + f.node_j.z) * 0.5)
-            texts[i] = self._ascii_safe(f"F{f.unique_id}")
-
-        self.labels.begin(
-            view=cam.get_view_matrix(),
-            proj=cam.get_projection_matrix(),
-            cam_pos=(cam.position.x, cam.position.y, cam.position.z),
-            screen_h=screen_h,
-            fov_y_rad=math.radians(getattr(cam, "fov", 45.0)),
-            mode="billboard",
-        )
-        self.labels.add_many(
-            positions=pos, texts=texts,
-            colors=np.array([1.0, 1.0, 0.3, 1.0], dtype=np.float32),
-            pixel_sizes=13.0, anchors="bottom-center", world_offsets=off,
-        )
-        self.labels.flush()
+    def _frame_label_axes(self, frame):
+        x = np.asarray(frame.get_axis(), dtype=np.float32)
+        ref = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        # Eleman düşeyse global Z yerine global Y kullan
+        if abs(np.dot(x, ref)) > 0.99:
+            ref = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+        y = np.cross(ref, x)
+        y /= np.linalg.norm(y)
+        return x, y
 
     def _draw_wind_vector(self, mvp, vec, scene, math_model=None):
         if not vec:
@@ -596,7 +797,7 @@ class PresentationRenderer:
         a = sh.get_loc("alpha")
         if a != -1:
             glUniform1f(a, 1.0)
-        glLineWidth(3.0)
+        #glLineWidth(1.0)
 
         vao = glGenVertexArrays(1)
         vbo = glGenBuffers(1)
@@ -611,7 +812,11 @@ class PresentationRenderer:
         glBindVertexArray(0)
         glDeleteBuffers(1, [vbo])
         glDeleteVertexArrays(1, [vao])
-        glLineWidth(1.0)
+        #glLineWidth(1.0)
+        vc = sh.get_loc("useVertexColor")
+        if vc != -1:
+            glUniform1i(vc, 1)
+        glUseProgram(0)
 
     @staticmethod
     def _ascii_safe(text: str) -> str:

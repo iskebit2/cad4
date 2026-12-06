@@ -5,8 +5,7 @@ import numpy as np
 from OpenGL.GL import *
 from pyglm import glm
 
-from domain.element import Area, Frame, Node
-from domain.element import Point, Line, Polygon
+from domain.element import Point, Line, Polygon, Solid, Area, Frame, Node, Link
 from render.snapsquare import SnapSquareRenderer
 
 
@@ -23,17 +22,33 @@ class InteractionRenderer:
         "area":     {"color": (1.00, 0.55, 0.12, 1.00), "scale": 1.10, "shape": "diamond"},
         "polygon":  {"color": (0.95, 0.35, 0.90, 1.00), "scale": 1.10, "shape": "diamond"},
         "line":     {"color": (0.95, 0.95, 0.95, 1.00), "scale": 1.00, "shape": "square"},
-        "point": {"color": (0.20, 0.72, 1.00, 1.00), "scale": 1.00, "shape": "square_dot"},
-        "solid": {"color": (1.00, 0.65, 0.20, 1.00), "scale": 1.10, "shape": "diamond"}
+        "point":    {"color": (0.20, 0.72, 1.00, 1.00), "scale": 1.00, "shape": "square_dot"},
+        "solid":    {"color": (1.00, 0.65, 0.20, 1.00), "scale": 1.10, "shape": "diamond"},
     }
+
+    _SEL_LINE_COLOR = (1.00, 0.78, 0.12, 0.95)
+    _SEL_GRIP_START = (0.20, 0.95, 0.65, 1.00)
+    _SEL_GRIP_END   = (1.00, 0.48, 0.15, 1.00)
+    _SEL_GRIP_NODE  = (0.25, 0.85, 1.00, 1.00)
 
     def __init__(self, overlay_shader):
         self.overlay_shader = overlay_shader
         self._overlay_mvp_loc = overlay_shader.get_loc("mvp") if overlay_shader else -1
-        self._overlay_color_loc = overlay_shader.get_loc("color") if overlay_shader else -1
+        self._overlay_dashed_loc = overlay_shader.get_loc("u_dashed") if overlay_shader else -1
+        self._overlay_color_loc = -1
+        if overlay_shader:
+            for uname in ("color", "uColor", "objectColor"):
+                loc = overlay_shader.get_loc(uname)
+                if loc != -1:
+                    self._overlay_color_loc = loc
+                    break
 
         self._dyn_vao = None
         self._dyn_vbo = None
+
+    def _set_dashed(self, enabled: bool) -> None:
+        if self._overlay_dashed_loc != -1:
+            glUniform1i(self._overlay_dashed_loc, 1 if enabled else 0)
 
     @staticmethod
     def _get_draw_service(engine):
@@ -51,6 +66,9 @@ class InteractionRenderer:
         if not show.get("interaction", False):
             return
 
+        prev_blend = glIsEnabled(GL_BLEND)
+        prev_depth = glIsEnabled(GL_DEPTH_TEST)
+
         camera = camera or engine.cam
         if mouse_pos is None and viewport_name is None and engine.input:
             mouse_pos = (
@@ -58,11 +76,16 @@ class InteractionRenderer:
                 engine.input.state.mouse_pos.y,
             )
 
+        # 1) Seçili elemanların kesikli çizgileri + uç tutamaçları
+        self._draw_selection(engine, w, h, camera, visible_ids=visible_ids)
+
         draw_svc = self._get_draw_service(engine)
 
+        # 2) Hover / Snap imleci
         if show.get("snap", False) and engine.snap and getattr(engine, "hover_visual_enabled", True):
             self._draw_snap(engine, draw_svc, w, h, camera, mouse_pos, visible_ids=visible_ids)
 
+        # 3) Aktif çizim aracı önizlemesi
         if show.get("tool_preview", False):
             mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
             if draw_svc is not None and draw_svc.is_active:
@@ -70,6 +93,189 @@ class InteractionRenderer:
             vp_tool = getattr(engine, "viewport_create_tool", None)
             if vp_tool is not None and vp_tool.is_active:
                 vp_tool.render_preview(mvp, engine.preview_s)
+
+        if self.overlay_shader:
+            self.overlay_shader.use()
+            self._set_dashed(False)
+        glUseProgram(0)
+        glBindVertexArray(0)
+        glDepthMask(GL_TRUE)
+        if prev_depth:
+            glEnable(GL_DEPTH_TEST)
+        else:
+            glDisable(GL_DEPTH_TEST)
+        if prev_blend:
+            glEnable(GL_BLEND)
+        else:
+            glDisable(GL_BLEND)
+
+    # ------------------------------------------------------------------
+    # Seçim Görselleştirme: Kesikli Eksen + Uç Tutamaçlar (Grips)
+    # ------------------------------------------------------------------
+    def _iter_selected_elements(self, engine, visible_ids=None):
+        seen: set[int] = set()
+        pools = []
+        mm = getattr(engine, "math_model", None)
+        if mm is not None:
+            for attr in ("frames", "links", "areas", "nodes"):
+                d = getattr(mm, attr, None)
+                if d:
+                    pools.append(d.values())
+        scn = getattr(engine, "scene", None)
+        if scn is not None:
+            for attr in ("lines", "polygons", "solids", "points"):
+                d = getattr(scn, attr, None)
+                if d:
+                    pools.append(d.values())
+
+        for pool in pools:
+            for el in pool:
+                if not getattr(el, "is_selected", False):
+                    continue
+                if not getattr(el, "is_visible", True):
+                    continue
+                uid = getattr(el, "unique_id", id(el))
+                if uid in seen:
+                    continue
+                if visible_ids is not None and uid not in visible_ids:
+                    continue
+                seen.add(uid)
+                yield el
+
+    def _draw_selection(self, engine, w: int, h: int, camera, visible_ids=None) -> None:
+        if self.overlay_shader is None or camera is None or w <= 0 or h <= 0:
+            return
+
+        selected = list(self._iter_selected_elements(engine, visible_ids=visible_ids))
+        if not selected:
+            return
+
+        self._ensure_dynamic_buffers()
+
+        line_verts: list[float] = []
+        start_grips: list[tuple[float, float, float]] = []
+        end_grips: list[tuple[float, float, float]] = []
+        node_grips: list[tuple[float, float, float]] = []
+
+        for el in selected:
+            if isinstance(el, (Frame, Link)):
+                ni = getattr(el, "node_i", None)
+                nj = getattr(el, "node_j", None)
+                if ni is not None and nj is not None:
+                    line_verts.extend([ni.x, ni.y, ni.z, nj.x, nj.y, nj.z])
+                    start_grips.append((ni.x, ni.y, ni.z))
+                    end_grips.append((nj.x, nj.y, nj.z))
+
+            elif isinstance(el, Line):
+                p1 = getattr(el, "p1", None) or getattr(el, "v1", None)
+                p2 = getattr(el, "p2", None) or getattr(el, "v2", None)
+                if p1 is not None and p2 is not None:
+                    line_verts.extend([p1.x, p1.y, p1.z, p2.x, p2.y, p2.z])
+                    start_grips.append((p1.x, p1.y, p1.z))
+                    end_grips.append((p2.x, p2.y, p2.z))
+
+            elif isinstance(el, (Area, Polygon)):
+                pts = getattr(el, "points", None) or getattr(el, "nodes", None) or ()
+                n = len(pts)
+                if n >= 2:
+                    for i in range(n):
+                        a = pts[i]
+                        b = pts[(i + 1) % n]
+                        line_verts.extend([a.x, a.y, a.z, b.x, b.y, b.z])
+                        node_grips.append((a.x, a.y, a.z))
+
+            elif isinstance(el, Solid):
+                pts = getattr(el, "points", None) or ()
+                faces = getattr(el, "faces", None) or ()
+                seen_edges: set[tuple[int, int]] = set()
+                for face in faces:
+                    m = len(face)
+                    for i in range(m):
+                        ia, ib = face[i], face[(i + 1) % m]
+                        key = (min(ia, ib), max(ia, ib))
+                        if key in seen_edges:
+                            continue
+                        seen_edges.add(key)
+                        if 0 <= ia < len(pts) and 0 <= ib < len(pts):
+                            pa, pb = pts[ia], pts[ib]
+                            line_verts.extend([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z])
+                for p in pts:
+                    node_grips.append((p.x, p.y, p.z))
+
+            elif isinstance(el, (Node, Point)):
+                node_grips.append((el.x, el.y, el.z))
+
+        self.overlay_shader.use()
+        if self._overlay_color_loc == -1:
+            return
+
+        glDisable(GL_DEPTH_TEST)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+
+        # 1) 3B Uzayda Kesikli Seçim Eksenleri / Kenarları
+        if line_verts:
+            mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
+            if self._overlay_mvp_loc != -1:
+                glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(mvp))
+            self._set_dashed(True)
+            self._upload_and_draw(
+                self._dyn_vao,
+                self._dyn_vbo,
+                np.array(line_verts, dtype=np.float32),
+                GL_LINES,
+                len(line_verts) // 3,
+                self._SEL_LINE_COLOR,
+                self._overlay_color_loc,
+            )
+
+        # 2) Ekran-Uzayında Sabit Piksel Boyutlu Kare Tutamaçlar (Grips)
+        self._set_dashed(False)
+        ortho = glm.ortho(0.0, float(w), float(h), 0.0, -1.0, 1.0)
+        if self._overlay_mvp_loc != -1:
+            glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(ortho))
+
+        self._draw_grip_squares(camera, start_grips, w, h, radius=4.0, fill_color=self._SEL_GRIP_START)
+        self._draw_grip_squares(camera, end_grips, w, h, radius=4.0, fill_color=self._SEL_GRIP_END)
+        self._draw_grip_squares(camera, node_grips, w, h, radius=3.5, fill_color=self._SEL_GRIP_NODE)
+
+        glBindVertexArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+
+    def _draw_grip_squares(self, camera, world_pts, w: int, h: int,
+                           radius: float, fill_color: tuple) -> None:
+        if not world_pts:
+            return
+        bg_tris: list[float] = []
+        fg_tris: list[float] = []
+        r_out = radius + 1.2
+        r_in = radius
+
+        for wx, wy, wz in world_pts:
+            sc = self._project(camera, wx, wy, wz, w, h)
+            if sc is None:
+                continue
+            px, py = sc
+            bg_tris.extend([
+                px - r_out, py - r_out, 0.0,  px + r_out, py - r_out, 0.0,  px + r_out, py + r_out, 0.0,
+                px - r_out, py - r_out, 0.0,  px + r_out, py + r_out, 0.0,  px - r_out, py + r_out, 0.0,
+            ])
+            fg_tris.extend([
+                px - r_in, py - r_in, 0.0,  px + r_in, py - r_in, 0.0,  px + r_in, py + r_in, 0.0,
+                px - r_in, py - r_in, 0.0,  px + r_in, py + r_in, 0.0,  px - r_in, py + r_in, 0.0,
+            ])
+
+        if bg_tris:
+            arr_bg = np.array(bg_tris, dtype=np.float32)
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo, arr_bg,
+                GL_TRIANGLES, len(arr_bg) // 3, (0.04, 0.05, 0.08, 0.90), self._overlay_color_loc,
+            )
+            arr_fg = np.array(fg_tris, dtype=np.float32)
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo, arr_fg,
+                GL_TRIANGLES, len(arr_fg) // 3, fill_color, self._overlay_color_loc,
+            )
 
     def _draw_draw_service_preview(self, draw_svc, mvp, shader) -> None:
         if shader is None or not draw_svc.points:
@@ -259,18 +465,18 @@ class InteractionRenderer:
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-        glLineWidth(3.5)
+        #glLineWidth(1.0)
         self._upload_and_draw(
             self._dyn_vao, self._dyn_vbo, verts.reshape(-1),
             GL_LINES, len(verts), (0.04, 0.05, 0.08, 0.85), self._overlay_color_loc,
         )
-        glLineWidth(1.8)
+        #glLineWidth(1.0)
         self._upload_and_draw(
             self._dyn_vao, self._dyn_vbo, verts.reshape(-1),
             GL_LINES, len(verts), style["color"], self._overlay_color_loc,
         )
 
-        glLineWidth(1.0)
+        #glLineWidth(1.0)
         glBindVertexArray(0)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         glEnable(GL_DEPTH_TEST)
@@ -335,7 +541,7 @@ class InteractionRenderer:
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glDisable(GL_DEPTH_TEST)
-        glLineWidth(3.0)
+        #glLineWidth(1.0)
         self._upload_and_draw(
             self._dyn_vao,
             self._dyn_vbo,
@@ -345,7 +551,7 @@ class InteractionRenderer:
             color,
             self._overlay_color_loc,
         )
-        glLineWidth(1.0)
+        #glLineWidth(1.0)
         glBindVertexArray(0)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         glEnable(GL_DEPTH_TEST)
