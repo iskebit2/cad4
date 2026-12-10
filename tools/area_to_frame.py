@@ -33,11 +33,9 @@ class TransferBatch:
             for pats in self.staged_loads.values()
             for ls in pats.values()
         )
-
     @property
     def pattern_names(self) -> list[str]:
-        return sorted({p for pats in self.staged_loads.values() for p in pats})
-
+        return sorted({ls.pattern_name for pats in self.staged_loads.values() for ls in pats.values()})
 
 @dataclass
 class AssocPreview:

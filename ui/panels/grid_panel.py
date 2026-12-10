@@ -16,10 +16,10 @@ _FLOAT_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 class GridPanel(PanelBase):
     __abstract__ = False
     panel_name = "grid"
-    title = "Grid Settings"
+    title = "Grid Panel"
     category = Category.VIEW
     quick = True
-    menu_label = "Grid Settings"
+    menu_label = "Grid Panel"
     icon = "hash"
     shortcut = "CTRL+G"
     context = ("project", "scene")

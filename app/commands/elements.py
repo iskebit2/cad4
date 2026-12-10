@@ -295,6 +295,21 @@ def _bulk_update(app, cmd: BulkUpdate) -> CommandResult:
     if ctrl is None:
         return CommandResult(handled=False)
     res = ctrl.execute_bulk_plans(cmd.plans, setter=cmd.setter)
+
+    proj = getattr(app, "current_project", None)
+    math_model = getattr(proj, "math_model", None) if proj is not None else None
+    if res.ok and math_model is not None and hasattr(math_model, "mark_dirty_from_node"):
+        for plan in cmd.plans:
+            el = plan.element
+            tname = type(el).__name__
+            nd = (
+                getattr(el, "structural_node", None)
+                if tname == "Point"
+                else (el if tname == "Node" else None)
+            )
+            if nd is not None:
+                math_model.mark_dirty_from_node(nd)
+
     return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
 
 

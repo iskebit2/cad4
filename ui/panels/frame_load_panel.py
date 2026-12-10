@@ -57,7 +57,7 @@ def _color_u32(r, g, b, a=1.0):
 class FrameLoadPanel(PanelBase):
     __abstract__ = False
     panel_name = "frame_load"
-    title = "Frame Distributed Load"
+    title = "Frame Load"
     category = Category.LOADS
     quick = False
     context = ("selection_frames", "patterns", "math_model")
@@ -133,20 +133,40 @@ class FrameLoadPanel(PanelBase):
         first = self.target_frames[0]
         sets = getattr(first, "dist_load_sets", {}) or {}
 
-        if self.pattern_name in sets:
-            raw = sets[self.pattern_name]
+        candidate_keys = [k for k in sets.keys()
+                  if isinstance(k, tuple) and len(k) >= 4 and k[0] == self.pattern_name]
+        target_key = None
+        for k in candidate_keys:
+            if k[1] == self.load_dir and k[2] == self.coord_sys and k[3] == "Force":
+                target_key = k
+                break
+        if target_key is None and candidate_keys:
+            target_key = candidate_keys[0]
+
+        if target_key is not None:
+            raw = sets[target_key]
             self.active_set = self._ensure_set_type(raw)
             self.coord_sys = self.active_set.coord_sys
             self.load_dir = self.active_set.load_dir
             self.mode = self.active_set.mode
         else:
+            # Fallback: SAP satırlarından grupla
             existing = [dl for dl in getattr(first, "dist_loads", [])
                         if dl.pattern_name == self.pattern_name]
             if existing:
-                self.active_set = FrameDistributedLoad.from_sap_loads(existing)
-                self.coord_sys = self.active_set.coord_sys
-                self.load_dir = self.active_set.load_dir
-                self.mode = self.active_set.mode
+                # Aynı key grubunu al (load_dir'a göre filtre)
+                same = [dl for dl in existing if str(dl.load_dir) == str(self.load_dir)]
+                pool = same or existing
+                groups = FrameDistributedLoad.group_sap_loads(pool)
+                target_key2 = next(iter(groups)) if groups else None
+                if target_key2 is not None:
+                    self.active_set = groups[target_key2]
+                    self.coord_sys = self.active_set.coord_sys
+                    self.load_dir = self.active_set.load_dir
+                    self.mode = self.active_set.mode
+                else:
+                    self.active_set = self._new_empty_set()
+                    self._ensure_default_segments()
             else:
                 self.active_set = self._new_empty_set()
                 self._ensure_default_segments()
@@ -154,7 +174,6 @@ class FrameLoadPanel(PanelBase):
         self._update_q_range()
 
     def _ensure_set_type(self, raw):
-        """dict gelirse FrameDistributedLoad'a çevir + segment'leri düzelt."""
         if isinstance(raw, FrameDistributedLoad):
             s = raw
         elif isinstance(raw, dict):
@@ -166,36 +185,28 @@ class FrameLoadPanel(PanelBase):
                 is_relative=raw.get("is_relative", True),
             )
             raw_segs = raw.get("segments", [])
-            fixed = []
-            for seg in raw_segs:
-                if isinstance(seg, LoadSegment):
-                    fixed.append(seg)
-                elif isinstance(seg, dict):
-                    fixed.append(LoadSegment(
-                        x1=float(seg.get("x1", 0.0)),
-                        x2=float(seg.get("x2", 1.0)),
-                        q1=float(seg.get("q1", 0.0)),
-                        q2=float(seg.get("q2", 0.0)),
-                    ))
-            s.segments = fixed
+            s.segments = [self._coerce_segment(seg) for seg in raw_segs]
             return s
         else:
             return self._new_empty_set()
 
-        # Segment'lerin kesinlikle LoadSegment olduğundan emin ol
-        fixed = []
-        for seg in s.segments:
-            if isinstance(seg, LoadSegment):
-                fixed.append(seg)
-            elif isinstance(seg, dict):
-                fixed.append(LoadSegment(
-                    x1=float(seg.get("x1", 0.0)),
-                    x2=float(seg.get("x2", 1.0)),
-                    q1=float(seg.get("q1", 0.0)),
-                    q2=float(seg.get("q2", 0.0)),
-                ))
-        s.segments = fixed
+        # FrameDistributedLoad için de normalize et
+        if s.segments:
+            s.segments = [self._coerce_segment(seg) for seg in s.segments]
         return s
+
+    @staticmethod
+    def _coerce_segment(seg):
+        if isinstance(seg, LoadSegment):
+            return seg
+        if isinstance(seg, dict):
+            return LoadSegment(
+                x1=float(seg.get("x1", 0.0)),
+                x2=float(seg.get("x2", 1.0)),
+                q1=float(seg.get("q1", 0.0)),
+                q2=float(seg.get("q2", 0.0)),
+            )
+        return LoadSegment(0.0, 1.0, 0.0, 0.0)
 
     def _new_empty_set(self):
         return FrameDistributedLoad(
@@ -203,6 +214,8 @@ class FrameLoadPanel(PanelBase):
             coord_sys=self.coord_sys,
             load_dir=self.load_dir,
             mode=self.mode,
+            force_or_moment="Force",
+            is_relative=self.is_relative,
         )
 
     def _ensure_default_segments(self):
@@ -252,6 +265,7 @@ class FrameLoadPanel(PanelBase):
             for pat in self.available_patterns:
                 sel = (pat == self.pattern_name)
                 if imgui.selectable(pat, sel)[0]:
+                    # Kullanıcı değişiklikleri varsa uyar
                     self.pattern_name = pat
                     self.active_set.pattern_name = pat
                     self._load_from_target()
@@ -269,6 +283,7 @@ class FrameLoadPanel(PanelBase):
         ch, nidx = imgui.combo("##coord", cidx, coord_opts)
         if ch:
             self.coord_sys = coord_opts[nidx]
+            self.active_set.coord_sys = self.coord_sys
         imgui.pop_item_width()
 
         imgui.same_line(440)
@@ -280,6 +295,7 @@ class FrameLoadPanel(PanelBase):
         ch, nidx = imgui.combo("##mode", midx, mode_opts)
         if ch:
             self.mode = mode_opts[nidx]
+            self.active_set.mode = self.mode
         imgui.pop_item_width()
 
         # --- Satır 2: Direction | DistType ---
@@ -292,7 +308,7 @@ class FrameLoadPanel(PanelBase):
         ch, nidx = imgui.combo("##dir", didx, dir_labels)
         if ch:
             self.load_dir = dir_keys[nidx]
-            # Local <-> Global uyumluluk kontrolü
+            self.active_set.load_dir = self.load_dir
             if self.coord_sys == "Local" and self.load_dir in ("4", "5", "6", "7"):
                 imgui.open_popup("coord_warn")
         imgui.pop_item_width()
@@ -718,13 +734,18 @@ class FrameLoadPanel(PanelBase):
 
         from copy import deepcopy
         queue = self.queue()
+        key = (self.pattern_name, self.load_dir, self.coord_sys, "Force")
         for frame in self.target_frames:
             uid = getattr(frame, "unique_id", None)
             if uid is None:
                 continue
-            # Mevcut dist_load_sets kopyası + yeni pattern
             cur = dict(getattr(frame, "dist_load_sets", {}) or {})
-            cur[self.pattern_name] = deepcopy(self.active_set)
+            new_set = deepcopy(self.active_set)
+            new_set.pattern_name = self.pattern_name
+            new_set.load_dir = self.load_dir
+            new_set.coord_sys = self.coord_sys
+            new_set.mode = self.mode
+            cur[new_set.key] = new_set
             queue.put(cmd.UpdateElementFields(uid, {"dist_load_sets": cur}))
 
     def refresh_targets(self):

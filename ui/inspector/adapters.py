@@ -184,23 +184,28 @@ def values_to_line(obj, v: dict[str, Any]) -> None:
 def polygon_to_values(obj, analysis_data=None, catalog=None) -> dict[str, Any]:
     geom, st = _resolve_geom_and_struct(obj)
     pt = getattr(geom, "poly_type", None)
+    dt = getattr(geom, "dist_type", None)
     pts = getattr(geom, "points", None) or getattr(geom, "nodes", [])
     assoc_ids = (
         analysis_data.associated_frame_ids
         if analysis_data is not None
         else getattr(geom, "associated", [])
     )
+    assigned_loads = getattr(analysis_data, "assigned_loads", []) if analysis_data is not None else []
+    zones_by_dir = getattr(geom, "zone_children_by_direction", None) or {}
 
     vals: dict[str, Any] = {
         "label": getattr(geom, "label", ""),
         "is_visible": bool(getattr(geom, "is_visible", True)),
         "color": list(geom.color[:3]) if getattr(geom, "color", None) else [0.8, 0.3, 0.8],
         "poly_type": pt.name if hasattr(pt, "name") else str(pt or "GENERIC"),
+        "dist_type": dt.name if hasattr(dt, "name") else str(dt or "TWO_WAY"),
         "vertex_count": len(pts),
         "assoc_count": len(assoc_ids),
+        "load_count": len(assigned_loads),
+        "zone_dirs": ", ".join(sorted(zones_by_dir.keys())) or "—",
         "show_zones_direction": getattr(geom, "show_zones_direction", None) or "",
     }
-
     if st is not None:
         sec = getattr(st, "area_section", None)
         sec_name = getattr(sec, "name", "") or getattr(st, "section_name", "") or ""
@@ -212,31 +217,36 @@ def polygon_to_values(obj, analysis_data=None, catalog=None) -> dict[str, Any]:
             sec_info = f"{sec_name} (tanımsız)"
         else:
             sec_info = "—"
-
         vals.update({
             "section_name": sec_name,
             "area_section": sec_info,
             "material_info": mat_name,
             "thickness": float(getattr(st, "thickness", 0.0) or 0.0),
         })
-
     return vals
 
 
 def values_to_polygon(obj, v: dict[str, Any], analysis_data=None, catalog=None) -> None:
+    from data.enums import DistType
     geom, st = _resolve_geom_and_struct(obj)
     _sync_common_fields(geom, st, v)
-
     pt = v.get("poly_type")
     if pt and hasattr(geom, "poly_type"):
         try:
             geom.poly_type = PolygonType[pt]
         except KeyError:
             pass
-
+    dt = v.get("dist_type")
+    if dt and hasattr(geom, "dist_type"):
+        try:
+            new_dt = DistType[dt]
+            geom.dist_type = new_dt
+            if analysis_data is not None:
+                analysis_data.transfer_dist_type = new_dt
+        except KeyError:
+            pass
     if "show_zones_direction" in v and hasattr(geom, "show_zones_direction"):
         geom.show_zones_direction = str(v["show_zones_direction"]) or None
-
     if st is not None:
         if "section_name" in v:
             section_name = str(v["section_name"] or "")
@@ -252,7 +262,6 @@ def values_to_polygon(obj, v: dict[str, Any], analysis_data=None, catalog=None) 
             st.thickness = float(v["thickness"])
         if hasattr(st, "mark_dirty"):
             st.mark_dirty()
-
     if hasattr(geom, "mark_dirty"):
         geom.mark_dirty()
 

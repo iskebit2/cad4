@@ -10,22 +10,37 @@ from render.presentation_renderer import PresentationRenderer
 
 
 class SceneRenderer:
-
     def __init__(
-        self, standard_shader, axes_shader, overlay_shader, simple_shader,
-        grid_shader, label_shader, math_model_renderer=None,
+        self,
+        standard_shader=None,
+        axes_shader=None,
+        overlay_shader=None,
+        simple_shader=None,
+        grid_shader=None,
+        label_shader=None,
+        math_model_renderer=None,
     ):
         self.math_model_renderer = math_model_renderer
+
         self.presentation_renderer = PresentationRenderer(
-            standard_shader, axes_shader, overlay_shader, simple_shader,
-            grid_shader, label_shader, math_model_renderer,
+            standard_shader,
+            axes_shader,
+            overlay_shader,
+            simple_shader,
+            grid_shader,
+            label_shader,
+            math_model_renderer,
         )
+
         self.engine = None
         self.projection: str = "3d"
-        self.lighting = LightingSystem()
-        self.light_ubo = LightUBO()
         self.use_lights = True
 
+    def init_gl(self):
+        self.presentation_renderer.init_gl()
+        self.lighting = LightingSystem()
+        self.light_ubo = LightUBO()
+        
     def __getattr__(self, name):
         presentation = self.__dict__.get("presentation_renderer")
         if presentation is not None and hasattr(presentation, name):

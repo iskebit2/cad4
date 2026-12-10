@@ -20,7 +20,7 @@ class PanelRegistry:
         self._broken: dict[str, str] = {}
         if app is not None:
             self.load_from_specs(PANELS)
-            self._register_builtin_panels()
+            # self._register_builtin_panels()
     @staticmethod
     def _create_instance(cls: type, app) -> Any:
         sig = inspect.signature(cls.__init__)
@@ -28,22 +28,22 @@ class PanelRegistry:
             return cls(app=app)
         return cls()
 
-    def _register_builtin_panels(self):
-        from ui.inspector.polygon.polygon_tabs_panels import (
-                FrameAssocPanel, AssignLoadPanel, LoadManagerPanel,
-                WindZonesPanel, FrameTransferPanelTab, GeometryPanel,
-            )
-        spec = PanelSpec(
-                cls=FrameAssocPanel,
-                name="frame_assoc_panel",
-                title="Frame Assoc Panel",
-                category=Category.MANAGEMENT,
-                icon="area_to_frame",
-                context=("project", "engine"),
-                order=80,
-            )
-        instance = self._create_instance(spec.cls, self.app)
-        self.register(spec, instance)
+    # def _register_builtin_panels(self):
+    #     from ui.inspector.polygon_tabs_panels import (
+    #             FrameAssocPanel, AssignLoadPanel, LoadManagerPanel,
+    #             WindZonesPanel, FrameTransferPanelTab, GeometryPanel,
+    #         )
+    #     spec = PanelSpec(
+    #             cls=FrameAssocPanel,
+    #             name="frame_assoc_panel",
+    #             title="Frame Assoc Panel",
+    #             category=Category.MANAGEMENT,
+    #             icon="area_to_frame",
+    #             context=("project", "engine"),
+    #             order=80,
+    #         )
+    #     instance = self._create_instance(spec.cls, self.app)
+    #     self.register(spec, instance)
         
         
     def load_from_specs(self, specs: list[PanelSpec]) -> None:
@@ -79,9 +79,32 @@ class PanelRegistry:
         inst = self._instances.get(name)
         if inst is None:
             return False
-        if self.app is not None and getattr(self.app, "ui", None) is not None and hasattr(self.app.ui, "prepare_panel"):
+        if (
+            self.app is not None
+            and getattr(self.app, "ui", None) is not None
+            and hasattr(self.app.ui, "prepare_panel")
+        ):
             self.app.ui.prepare_panel(name, inst)
-        inst.open(**kwargs)
+
+        open_fn = getattr(inst, "open", None)
+        if callable(open_fn):
+            sig = inspect.signature(open_fn)
+            accepts_kwargs = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            )
+            if accepts_kwargs:
+                open_fn(**kwargs)
+            else:
+                accepted = {k: v for k, v in kwargs.items() if k in sig.parameters}
+                open_fn(**accepted)
+                for k, v in kwargs.items():
+                    if k not in accepted:
+                        setattr(inst, k, v)
+        else:
+            for k, v in kwargs.items():
+                setattr(inst, k, v)
+            inst.visible = True
         return True
 
     def close(self, name: str) -> bool:

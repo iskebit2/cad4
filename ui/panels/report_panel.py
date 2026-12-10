@@ -7,11 +7,11 @@ from imgui_bundle import imgui
 from app.settings.categories import Category
 from core.report.report_dataframe import ReportDataFrame
 from core.report.report_tree import ReportSection, ReportTree, ReportTreeNode
-from logging_config import CadLogger
 from tools.report_builders import ReportBuildResult, build_project_report_tree
 from tools.report_export import export_docx
 from ui.base.panel_base import PanelBase
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 
@@ -21,7 +21,6 @@ class ReportPanel(PanelBase):
     title = "Reports"
     category = Category.MANAGEMENT
     quick = True
-    menu_label = "Reports"
     icon = "file-text"
     context = ("scene", "project")
 

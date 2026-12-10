@@ -12,6 +12,13 @@ if TYPE_CHECKING:
 
 
 class ViewPlanePropertiesDialog:
+    panel_name = "view_plane_dialog"
+    title = "View Plane Properties Dialog"
+    context = ("app",)
+    default_width = 300.0
+    default_height = 400.0
+    default_pos = (20.0, 20.0)
+
 
     def __init__(self, app: "CadApp") -> None:
         self.app = app

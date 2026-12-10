@@ -35,15 +35,15 @@ class UnifiedSpec:
 class ToolbarBuilder:
     def __init__(
         self,
-        cmd_registry: CommandRegistry,
-        panel_registry: PanelRegistry,
-        layout_store: LayoutStore,
-        shortcut_store: ShortcutStore,
-    ) -> None:
-        self.cmd_registry = cmd_registry
-        self.panel_registry = panel_registry
-        self.layout_store = layout_store
-        self.shortcut_store = shortcut_store
+        cmd_registry=None,
+        panel_registry=None,
+        layout_store=None,
+        shortcut_store=None,
+    ):
+        self.cmd_registry = (cmd_registry if cmd_registry is not None else CommandRegistry())
+        self.panel_registry = (panel_registry if panel_registry is not None else PanelRegistry())
+        self.layout_store = (layout_store if layout_store is not None else LayoutStore())
+        self.shortcut_store = (shortcut_store if shortcut_store is not None else ShortcutStore())
 
     def build(self) -> list[UnifiedSpec]:
         layout = self.layout_store.load()

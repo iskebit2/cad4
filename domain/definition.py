@@ -7,7 +7,7 @@ from typing import Any, Iterator
 from pyglm import glm
 import numpy as np
 
-from core.units import DENSITY_STEEL, Dimension
+from core.units import DENSITY_STEEL, Dimension, UnitSystem
 from data.enums import (
     DistType, LinkPropType, LoadDirection, MatType, PropAreaType,
     SectionCutDefinedBy, SectionCutResultType, SectionType,
@@ -334,42 +334,75 @@ class Restraint:
     def as_int_mask(self):
         return sum(1 << i for i, d in enumerate(self.DOF_ORDER) if getattr(self, d))
 
+@dataclass
+class Spring:
+    u1: float = 0.0
+    u2: float = 0.0
+    u3: float = 0.0
+    r1: float = 0.0
+    r2: float = 0.0
+    r3: float = 0.0
+
+    DOF_ORDER = ("u1", "u2", "u3", "r1", "r2", "r3")
+    __unit_schema__ = {
+        "u1": Dimension.FORCE, "u2": Dimension.FORCE, "u3": Dimension.FORCE,
+        "r1": Dimension.MOMENT, "r2": Dimension.MOMENT, "r3": Dimension.MOMENT,
+    }
+    def is_zero(self) -> bool:
+        return all(abs(getattr(self, d)) <= 1e-12 for d in self.DOF_ORDER)
+
+    def as_list(self) -> list[float]:
+        return [getattr(self, d) for d in self.DOF_ORDER]
+
+    def as_dict(self) -> dict[str, float]:
+        return {d: getattr(self, d) for d in self.DOF_ORDER}
 
 @dataclass
-class WindConfig:
-    v_b0: float = 28.0
-    terrain: str = "Kategori III"
-    rho: float = 1.25
-    ct: float = 1.0
-    kI: float = 1.0
-    z0: float = 0.0
-    z1: float = 5.27
-    z2: float = 6.92
-    cpi_positive: float = 0.2
-    cpi_negative: float = -0.3
+class Mass:
+    m1: float = 0.0
+    m2: float = 0.0
+    m3: float = 0.0
+    i1: float = 0.0
+    i2: float = 0.0
+    i3: float = 0.0
 
-    @property
-    def vb0(self) -> float:
-        return self.v_b0
-
-    @vb0.setter
-    def vb0(self, val: float):
-        self.v_b0 = val
-
-    @property
-    def terrain_category(self) -> str:
-        return self.terrain
-
-    @terrain_category.setter
-    def terrain_category(self, val: str):
-        self.terrain = val
-
+    DOF_ORDER = ("m1", "m2", "m3", "i1", "i2", "i3")
     __unit_schema__ = {
-        "z0": Dimension.LENGTH,
-        "z1": Dimension.LENGTH,
-        "z2": Dimension.LENGTH,
+        "m1": Dimension.MASS, "m2": Dimension.MASS, "m3": Dimension.MASS,
+        "i1": Dimension.MASS_INERTIA, "i2": Dimension.MASS_INERTIA, "i3": Dimension.MASS_INERTIA,
     }
+    def is_zero(self) -> bool:
+        return all(abs(getattr(self, d)) <= 1e-12 for d in self.DOF_ORDER)
 
+    def as_list(self) -> list[float]:
+        return [getattr(self, d) for d in self.DOF_ORDER]
+
+    def as_dict(self) -> dict[str, float]:
+        return {d: getattr(self, d) for d in self.DOF_ORDER}
+
+
+@dataclass
+class NodalMass:
+    m1: float = 0.0
+    m2: float = 0.0
+    m3: float = 0.0
+    i1: float = 0.0
+    i2: float = 0.0
+    i3: float = 0.0
+
+    DOF_ORDER = ("m1", "m2", "m3", "i1", "i2", "i3")
+    __unit_schema__ = {
+        "m1": Dimension.MASS, "m2": Dimension.MASS, "m3": Dimension.MASS,
+        "i1": Dimension.MASS_INERTIA, "i2": Dimension.MASS_INERTIA, "i3": Dimension.MASS_INERTIA,
+    }
+    def is_zero(self) -> bool:
+        return all(abs(getattr(self, d)) <= 1e-12 for d in self.DOF_ORDER)
+
+    def as_list(self) -> list[float]:
+        return [getattr(self, d) for d in self.DOF_ORDER]
+
+    def as_dict(self) -> dict[str, float]:
+        return {d: getattr(self, d) for d in self.DOF_ORDER}
 
 @dataclass
 class SnowConfig:
@@ -476,6 +509,50 @@ class ProjectInfo:
     description: str = ""
     author: str = ""
 
+@dataclass
+class WindConfig:
+    v_b0: float = 28.0
+    terrain: str = "Kategori III"
+    rho: float = 1.25
+    ct: float = 1.0
+    kI: float = 1.0
+    z0: float = 0.0
+    z1: float = 5.27
+    z2: float = 6.92
+    cpi_positive: float = 0.2
+    cpi_negative: float = -0.3
+
+    @property
+    def vb0(self) -> float:
+        return self.v_b0
+
+    @vb0.setter
+    def vb0(self, val: float):
+        self.v_b0 = val
+
+    @property
+    def terrain_category(self) -> str:
+        return self.terrain
+
+    @terrain_category.setter
+    def terrain_category(self, val: str):
+        self.terrain = val
+
+    __unit_schema__ = {
+        "z0": Dimension.LENGTH,
+        "z1": Dimension.LENGTH,
+        "z2": Dimension.LENGTH,
+    }
+
+@dataclass
+class WindDirectionResult:
+    w_dir: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    q_p: float = 0.0
+    q_b: float = 0.0
+    z_ref: float = 0.0
+    e: float = 0.0
+    geometry: dict[str, Any] = field(default_factory=dict)
+    zones_data: list[dict[str, Any]] = field(default_factory=list)
 
 @dataclass
 class WindResult:
@@ -486,17 +563,224 @@ class WindResult:
     e: float = 0.0
     zones_cpe10: list[dict] = field(default_factory=list)
     zones_cpe1: list[dict] = field(default_factory=list)
+    unit_system: UnitSystem = UnitSystem.KN_M
+
+    __unit_schema__ = {
+        "q_p": Dimension.AREA_LOAD,
+        "q_b": Dimension.AREA_LOAD,
+        "z_ref": Dimension.LENGTH,
+        "e": Dimension.LENGTH,
+    }
+
+@dataclass
+class WindZone:
+    label: str = ""
+    surface: str = ""
+    table_type: str = ""
+    table_type_dir: str = ""
+    pitch: float = 0.0
+    coords: list[list[float]] = field(default_factory=list)
+    cpe10: tuple[float, float] = (0.0, 0.0)
+    cpe1: tuple[float, float] = (0.0, 0.0)
+
+    __unit_schema__ = {"coords": Dimension.LENGTH}
+
+@dataclass
+class WindZoneSpec:
+    zone_id: str                             # "F", "G", "H", "I", "J"
+    polygon_points: list[tuple[float, float]] = field(default_factory=list)
+    cpe_10: float = 0.0
+    cpe_1: float | None = None
+    area_m2: float = 0.0
+
+
+@dataclass
+class WindLoadSpec:
+    polygon_id: int
+    direction_key: str                       # "01", "02", "X+", "Y-"
+    qp: float = 0.0                          # Tepe hız basıncı
+    cpe_kind: str = "cpe10"                  # "cpe10" | "cpe1"
+    cpi_values: tuple[float, ...] = (0.2, -0.3)
+    zones: list[WindZoneSpec] = field(default_factory=list)
+    unit_system: UnitSystem = UnitSystem.KN_M
+
+    __unit_schema__ = {"qp": Dimension.AREA_LOAD}
+
+    def net_pressure(self, zone: WindZoneSpec, cpi: float) -> float:
+        cpe = (
+            zone.cpe_1
+            if (self.cpe_kind == "cpe1" and zone.cpe_1 is not None)
+            else zone.cpe_10
+        )
+        return self.qp * (cpe - cpi)
+
+
+@dataclass
+class SnowLoadSpec:
+    polygon_id: int
+    pattern_name: str = "SNOW"
+    s_k: float = 0.0                         # Karakteristik zemin kar yükü
+    mu_1: float = 0.8                        # Çatı eğim katsayısı
+    c_e: float = 1.0                         # Maruziyet katsayısı
+    c_t: float = 1.0                         # Isıl katsayı
+    is_projected: bool = True                # Yatay izdüşüm mü eğik yüzey mi?
+    unit_system: UnitSystem = UnitSystem.KN_M
+
+    __unit_schema__ = {"s_k": Dimension.AREA_LOAD}
+
+    @property
+    def design_load(self) -> float:
+        return self.mu_1 * self.c_e * self.c_t * self.s_k
+
+
+@dataclass
+class AreaLoadTransfer:
+    polygon_id: int
+    load: AreaUniformLoad
+    transfer_target: str = "frames"          # "frames" | "areas"
+    dist_type: DistType = DistType.ONE_WAY_U1
+    source_type: str = "uniform"             # "uniform" | "wind" | "snow"
+    source_key: str = ""
+    unit_system: UnitSystem | None = None    # Proje biriminden farklıysa (örn. UnitSystem.KN_M)
+
+    def __post_init__(self):
+        self.polygon_id = int(self.polygon_id)
+        if not isinstance(self.dist_type, DistType):
+            self.dist_type = DistType.from_input(self.dist_type)
+        if not self.source_key:
+            self.source_key = f"polygon:{self.polygon_id}"
+
+    # Eski dict arayüzüyle (t["load"], t.get("polygon_id")) geriye dönük uyumluluk
+    def get(self, key: str, default: Any = None) -> Any:
+        val = getattr(self, key, default)
+        return val.value if isinstance(val, DistType) else val
+
+    def __getitem__(self, key: str) -> Any:
+        if not hasattr(self, key):
+            raise KeyError(key)
+        val = getattr(self, key)
+        return val.value if isinstance(val, DistType) else val
+
+
+@dataclass
+class FrameTransferRecord:
+    polygon_id: int
+    frame_id: int
+    pattern_name: str
+    distributed_load: FrameDistributedLoad
+    source_type: str = "uniform"             # "uniform" | "wind" | "snow"
+    source_key: str = ""
+    unit_system: UnitSystem | None = None
+
+    def __post_init__(self):
+        self.polygon_id = int(self.polygon_id)
+        self.frame_id = int(self.frame_id)
+        if not self.source_key:
+            self.source_key = f"polygon:{self.polygon_id}"
+
+
+@dataclass
+class FrameBaseLoadRecord:
+    frame_id: int
+    pattern_name: str
+    distributed_load: FrameDistributedLoad
+    unit_system: UnitSystem | None = None
+
+    def __post_init__(self):
+        self.frame_id = int(self.frame_id)
 
 
 @dataclass
 class LoadManager:
     wind_zones: dict[str, list[Any]] = field(default_factory=dict)
+    wind_specs: dict[str, WindLoadSpec] = field(default_factory=dict)
     wind_results: dict[str, WindResult] = field(default_factory=dict)
-    snow_loads: list[dict] = field(default_factory=list)
-    area_load_transfers: list[dict] = field(default_factory=list)
-    area_frame_transfers: list[dict] = field(default_factory=list)
-    area_frame_base_loads: list[dict] = field(default_factory=list)
-    auto_seismic: dict[str, Any] = field(default_factory=dict)
+    snow_loads: list[SnowLoadSpec] = field(default_factory=list)
+    area_load_transfers: list[AreaLoadTransfer] = field(default_factory=list)
+    area_frame_transfers: list[FrameTransferRecord] = field(default_factory=list)
+    area_frame_base_loads: list[FrameBaseLoadRecord] = field(default_factory=list)
+    auto_seismic: dict[str, AutoSeismicTSC2018] = field(default_factory=dict)
+
+    def __post_init__(self):
+        # Eski .cd4 kayıtlarından gelebilecek ham dict listelerini sınıf örneklerine yükselt
+        upgraded_transfers: list[AreaLoadTransfer] = []
+        for item in self.area_load_transfers:
+            if isinstance(item, AreaLoadTransfer):
+                upgraded_transfers.append(item)
+            elif isinstance(item, dict) and "polygon_id" in item and "load" in item:
+                upgraded_transfers.append(AreaLoadTransfer(
+                    polygon_id=int(item["polygon_id"]),
+                    load=item["load"],
+                    transfer_target=item.get("transfer_target", "frames"),
+                    dist_type=DistType.from_input(item.get("dist_type", DistType.ONE_WAY_U1)),
+                    source_type=item.get("source_type", "uniform"),
+                    source_key=item.get("source_key", ""),
+                    unit_system=item.get("unit_system"),
+                ))
+        self.area_load_transfers = upgraded_transfers
+
+        upgraded_frame_tr: list[FrameTransferRecord] = []
+        for item in self.area_frame_transfers:
+            if isinstance(item, FrameTransferRecord):
+                upgraded_frame_tr.append(item)
+            elif isinstance(item, dict) and "frame_id" in item and "distributed_load" in item:
+                upgraded_frame_tr.append(FrameTransferRecord(
+                    polygon_id=int(item.get("polygon_id", -1)),
+                    frame_id=int(item["frame_id"]),
+                    pattern_name=item.get("pattern_name", ""),
+                    distributed_load=item["distributed_load"],
+                    source_type=item.get("source_type", "uniform"),
+                    source_key=item.get("source_key", ""),
+                    unit_system=item.get("unit_system"),
+                ))
+        self.area_frame_transfers = upgraded_frame_tr
+
+        upgraded_base: list[FrameBaseLoadRecord] = []
+        for item in self.area_frame_base_loads:
+            if isinstance(item, FrameBaseLoadRecord):
+                upgraded_base.append(item)
+            elif isinstance(item, dict) and "frame_id" in item and "distributed_load" in item:
+                upgraded_base.append(FrameBaseLoadRecord(
+                    frame_id=int(item["frame_id"]),
+                    pattern_name=item.get("pattern_name", ""),
+                    distributed_load=item["distributed_load"],
+                    unit_system=item.get("unit_system"),
+                ))
+        self.area_frame_base_loads = upgraded_base
+
+        # wind_results içindeki ham dict kayıtlarını WindResult'a yükselt
+        upgraded_results: dict[str, WindResult] = {}
+        for dkey, res in (self.wind_results or {}).items():
+            if isinstance(res, WindResult):
+                upgraded_results[dkey] = res
+            elif isinstance(res, dict):
+                fields = {f.name for f in fields(WindResult)}
+                upgraded_results[dkey] = WindResult(**{k: v for k, v in res.items() if k in fields})
+        self.wind_results = upgraded_results
+
+        # wind_zones içindeki ham dict kayıtlarını WindZone'a yükselt
+        upgraded_zones: dict[str, list[WindZone]] = {}
+        for dkey, zlist in (self.wind_zones or {}).items():
+            out_list: list[WindZone] = []
+            for z in (zlist or []):
+                if isinstance(z, WindZone):
+                    out_list.append(z)
+                elif isinstance(z, dict):
+                    fields = {f.name for f in fields(WindZone)}
+                    out_list.append(WindZone(**{k: v for k, v in z.items() if k in fields}))
+                elif hasattr(z, "label") and hasattr(z, "coords"):
+                    out_list.append(WindZone(
+                        label=str(getattr(z, "label", "")),
+                        surface=str(getattr(z, "surface", "")),
+                        table_type=str(getattr(z, "table_type", "")),
+                        table_type_dir=str(getattr(z, "table_type_dir", "")),
+                        pitch=float(getattr(z, "pitch", 0.0)),
+                        coords=np.asarray(getattr(z, "coords", []), dtype=float).tolist(),
+                        cpe10=tuple(getattr(z, "cpe10", (0.0, 0.0))),
+                        cpe1=tuple(getattr(z, "cpe1", (0.0, 0.0))),
+                    ))
+            upgraded_zones[dkey] = out_list
+        self.wind_zones = upgraded_zones
 
     def add_area_load_transfer(
         self,
@@ -506,7 +790,8 @@ class LoadManager:
         analysis_data: Any | None = None,
         transfer_target: str = "frames",
         dist_type: DistType = DistType.ONE_WAY_U1,
-    ) -> dict:
+        unit_system: UnitSystem | None = None,
+    ) -> AreaLoadTransfer:
         if polygon is None or not hasattr(polygon, "unique_id"):
             raise TypeError("polygon gerekli")
         if not isinstance(load, AreaUniformLoad):
@@ -518,8 +803,10 @@ class LoadManager:
 
         dist = DistType.from_input(dist_type)
         stored = AreaUniformLoad(
-            pattern_name=load.pattern_name, direction=load.direction,
-            value=float(load.value), coordinate_system=load.coordinate_system,
+            pattern_name=load.pattern_name,
+            direction=load.direction,
+            value=float(load.value),
+            coordinate_system=load.coordinate_system,
             source_name=load.source_name,
         )
         analysis_data.assigned_loads.append(stored)
@@ -529,18 +816,21 @@ class LoadManager:
         analysis_data.transfer_dist_type = dist.value
         analysis_data.is_load_area = True
 
-        record = {
-            "polygon_id": int(polygon.unique_id), "source_type": "uniform",
-            "transfer_target": transfer_target, "dist_type": dist.value,
-            "load": stored, "source_key": f"polygon:{int(polygon.unique_id)}",
-        }
+        record = AreaLoadTransfer(
+            polygon_id=int(polygon.unique_id),
+            load=stored,
+            transfer_target=transfer_target,
+            dist_type=dist,
+            source_type="uniform",
+            source_key=f"polygon:{int(polygon.unique_id)}",
+            unit_system=unit_system,
+        )
         self.area_load_transfers.append(record)
         return record
 
-    def area_load_transfers_for_polygon(self, polygon_id: int) -> list[dict]:
-        return [t for t in self.area_load_transfers
-                if int(t.get("polygon_id", -1)) == int(polygon_id)]
-
+    def area_load_transfers_for_polygon(self, polygon_id: int) -> list[AreaLoadTransfer]:
+        pid = int(polygon_id)
+        return [t for t in self.area_load_transfers if int(t.polygon_id) == pid]
 
 @dataclass
 class ReportManager:
@@ -1166,16 +1456,6 @@ class ConstraintDefinition:
     tolerance: float = 0.0
 
     __unit_schema__ = {"tolerance": Dimension.LENGTH}
-
-@dataclass
-class WindDirectionResult:
-    w_dir: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    q_p: float = 0.0
-    q_b: float = 0.0
-    z_ref: float = 0.0
-    e: float = 0.0
-    geometry: dict[str, Any] = field(default_factory=dict)
-    zones_data: list[dict[str, Any]] = field(default_factory=list)
 
 @dataclass
 class TimberConfig:

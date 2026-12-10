@@ -1,7 +1,7 @@
 from pathlib import Path
 
-root = Path(r"D:\Program\cad4\app")
-output = Path(r"D:\tum_python.txt")
+root = Path(r"D:\Program\cad4\ui\widgets")
+output = Path(r"D:\polygon_python.txt")
 
 with output.open("w", encoding="utf-8") as out:
     for file in sorted(root.rglob("*.py")):
@@ -14,8 +14,8 @@ with output.open("w", encoding="utf-8") as out:
                 continue
             if s.startswith("#"):
                 continue
-            if s.startswith("import ") or s.startswith("from "):
-                continue
+            # if s.startswith("import ") or s.startswith("from "):
+            #     continue
 
             lines.append(line)
 

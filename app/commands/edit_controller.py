@@ -151,9 +151,10 @@ class _UpdateInspectorValuesAction(EditAction):
 
 
 class _BulkUpdateAction(EditAction):
-    def __init__(self, plans: list[BulkPlan], setter: Callable[[Any, str, Any], None]) -> None:
+    def __init__(self, plans: list[BulkPlan], setter: Callable[[Any, str, Any], None], on_change=None) -> None:
         self.plans = plans
         self.setter = setter
+        self.on_change = on_change
 
     def execute(self) -> CommandResult:
         for plan in self.plans:
@@ -161,6 +162,8 @@ class _BulkUpdateAction(EditAction):
                 self.setter(plan.element, f, v)
             if hasattr(plan.element, "mark_dirty"):
                 plan.element.mark_dirty()
+        if self.on_change:
+            self.on_change(self.plans)
         return CommandResult(
             geometry_dirty=bool(self.plans),
             message=f"{len(self.plans)} eleman güncellendi",
@@ -172,7 +175,8 @@ class _BulkUpdateAction(EditAction):
                 self.setter(plan.element, f, plan.before[f])
             if hasattr(plan.element, "mark_dirty"):
                 plan.element.mark_dirty()
-
+        if self.on_change:
+            self.on_change(self.plans)
 
 class _DeleteAction(EditAction):
     def __init__(self, scene: Any, elements: list[Any]) -> None:
@@ -514,15 +518,22 @@ class EditController:
         result = self.commands.execute(_BulkUpdateAction(plans, fn))
         return EditResult(result.handled, message=result.message)
 
-    def execute_bulk_plans(
-        self,
-        plans: list[BulkPlan],
-        setter: Callable[[Any, str, Any], None] | None = None,
-    ) -> EditResult:
+    def execute_bulk_plans(self, plans, setter=None):
         if not plans:
             return EditResult(True, message="Değişiklik yok")
         fn = setter or (lambda el, f, v: setattr(el, f, v))
-        result = self.commands.execute(_BulkUpdateAction(plans, fn))
+        def _refresh(plans):
+            proj = self._project()
+            mm = getattr(proj, "math_model", None) if proj else None
+            if mm is None:
+                return
+            for plan in plans:
+                el = plan.element
+                tname = type(el).__name__
+                nd = getattr(el, "structural_node", None) if tname == "Point" else (el if tname == "Node" else None)
+                if nd is not None and hasattr(mm, "mark_dirty_from_node"):
+                    mm.mark_dirty_from_node(nd)
+        result = self.commands.execute(_BulkUpdateAction(plans, fn, on_change=_refresh))
         return EditResult(result.handled, message=result.message)
 
     def replicate(self, elements, dx, dy, dz, count=1, select_created=True) -> EditResult:

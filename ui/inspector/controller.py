@@ -62,6 +62,16 @@ class InspectorController:
             return []
         return schema_for_object(self.objects[0])
 
+    def _analysis_data_for(self, obj):
+        if type(obj).__name__ not in ("Polygon", "Area"):
+            return getattr(obj, "analysis_data", None)
+        poly = getattr(obj, "polygon", obj)
+        ps = getattr(self._app, "project_service", None) if self._app is not None else None
+        proj = getattr(ps, "project", None) or getattr(self._app, "current_project", None)
+        if proj is not None and hasattr(proj, "polygon_analysis_data"):
+            return proj.polygon_analysis_data(poly)
+        return getattr(poly, "analysis_data", None)
+    
     def load_values(self) -> None:
         self._original.clear()
         self._draft.clear()
@@ -70,7 +80,7 @@ class InspectorController:
             uid = getattr(o, "unique_id", id(o))
             vals = element_to_values(
                 o,
-                analysis_data=getattr(o, "analysis_data", None),
+                analysis_data=self._analysis_data_for(o),
                 catalog=self.catalog,
             )
             self._original[uid] = _shallow_copy(vals)

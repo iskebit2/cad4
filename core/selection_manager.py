@@ -1,48 +1,96 @@
 # core/selection_manager.py
-from dataclasses import field
+from __future__ import annotations
+
+from typing import Any, Callable, Iterable
 
 from app.commands import CommandManager
 from core.selection_policy import SelectionMode
 from logging_config import CadLogger
+
 logger = CadLogger.get(__name__)
 
 
 class SelectionManager:
 
-    def __init__(self, scene_renderer):
-        self.r = scene_renderer
+    def __init__(self, math_model=None, scene=None):
+        self.math_model = math_model
+        self.scene = scene
         self.selected: set[int] = set()
         self.cmd_mgr = CommandManager(max_history=100)
-        self.on_selection_changed = None
-        self.named_selections = {}
-        
-    def _update(self):
-        if self.r:
-            self.r.update_sel()
+        self.on_selection_changed: Callable[[list], None] | None = None
+        self._listeners: list[Callable[[list], None]] = []
+        self.named_selections: dict[str, list[int]] = {}
+
+    def bind_model(self, math_model=None, scene=None) -> None:
+        """Aktif proje değiştiğinde veri kaynaklarını günceller."""
+        self.math_model = math_model
+        self.scene = scene
+
+    # ------------------------------------------------------------------
+    # Dinleyici (Observer) Yönetimi — Renderer buraya abone olur
+    # ------------------------------------------------------------------
+    def subscribe(self, fn: Callable[[list], None]) -> None:
+        if fn not in self._listeners:
+            self._listeners.append(fn)
+
+    def unsubscribe(self, fn: Callable[[list], None]) -> None:
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _notify(self, items: list) -> None:
+        logger.debug(f"_notify: {len(items)} öğe")
         if self.on_selection_changed:
-            self.on_selection_changed(list(self.get_selected()))
+            try:
+                self.on_selection_changed(items)
+            except Exception:
+                logger.exception("on_selection_changed hata")
+        for fn in list(self._listeners):
+            try:
+                fn(items)
+            except Exception:
+                logger.exception("selection listener hata")
 
-    def _update_geometry_renderers(self, scene):
-        if not self.r:
-            return
-        engine = getattr(self.r, "engine", None)
-        if engine:
-            engine.update_geo()
-        else:
-            self.r.update_geo(self.r.math_model, scene)
+    def _update(self) -> None:
+        self._notify(self.get_selected())
 
-    def _deselect_all(self):
+    # ------------------------------------------------------------------
+    # Eleman Havuzu Çözümleme (MathModel + Scene)
+    # ------------------------------------------------------------------
+    def _iter_all_elements(self) -> Iterable[Any]:
+        seen: set[int] = set()
+        if self.math_model is not None:
+            for el in getattr(self.math_model, "all_elements", {}).values():
+                uid = getattr(el, "unique_id", id(el))
+                if uid not in seen:
+                    seen.add(uid)
+                    yield el
+        if self.scene is not None:
+            for attr in ("points", "lines", "polygons", "solids"):
+                coll = getattr(self.scene, attr, None)
+                if isinstance(coll, dict):
+                    for el in coll.values():
+                        uid = getattr(el, "unique_id", id(el))
+                        if uid not in seen:
+                            seen.add(uid)
+                            yield el
+
+    def _elements_by_id(self) -> dict[int, Any]:
+        return {getattr(el, "unique_id", id(el)): el for el in self._iter_all_elements()}
+
+    def _deselect_all(self) -> None:
         for e in self.get_selected():
             e.is_selected = False
         self.selected.clear()
 
-    def select(self, element, additive=False):
-        if not element:
+    # ------------------------------------------------------------------
+    # Seçim İşlemleri
+    # ------------------------------------------------------------------
+    def select(self, element, additive: bool = False) -> None:
+        if element is None:
             return
         eid = getattr(element, "unique_id", id(element))
-        
+
         if additive:
-            # Ctrl basılıyken: Varsa çıkar, yoksa ekle (Toggle)
             if eid in self.selected:
                 self.selected.remove(eid)
                 element.is_selected = False
@@ -50,17 +98,16 @@ class SelectionManager:
                 self.selected.add(eid)
                 element.is_selected = True
         else:
-            # Ctrl basılı değilken: Diğerlerini temizle, sadece bunu seç
             for e in self.get_selected():
                 if getattr(e, "unique_id", id(e)) != eid:
                     e.is_selected = False
             self.selected.clear()
             self.selected.add(eid)
             element.is_selected = True
-            
+
         self._update()
 
-    def select_multiple(self, elements: list, mode=SelectionMode.REPLACE):
+    def select_multiple(self, elements: list, mode=SelectionMode.REPLACE) -> None:
         if mode == SelectionMode.REPLACE:
             self._deselect_all()
             for e in elements:
@@ -83,130 +130,73 @@ class SelectionManager:
                     e.is_selected = True
         self._update()
 
-    def select_only(self, element):
+    def select_only(self, element) -> None:
         if element is None:
             self.clear()
             return
         self.select(element, additive=False)
 
-    def select_all(self):
-        if not (self.r and self.r.math_model):
-            return
-        mm = self.r.math_model
-        all_els = list(mm.all_elements.values())
-        self.select_multiple(all_els, mode=SelectionMode.REPLACE)
+    def select_all(self) -> None:
+        self.select_multiple(list(self._iter_all_elements()), mode=SelectionMode.REPLACE)
 
-    def invert_selection(self):
-        if not (self.r and self.r.math_model):
-            return
-        mm = self.r.math_model
-        all_els = list(mm.all_elements.values())
+    def invert_selection(self) -> None:
         current = self.selected
-        new_els = [e for e in all_els if e.unique_id not in current]
+        new_els = [
+            e for e in self._iter_all_elements()
+            if getattr(e, "unique_id", id(e)) not in current
+        ]
         self.select_multiple(new_els, mode=SelectionMode.REPLACE)
 
-    def expand_to_nodes(self):
-        """Filtrelenen/seçilen frame, line, link, area ve polygon'ların köşe node'lerini seçime ekler."""
-        if not (self.r and self.r.math_model):
-            return
-        selected_els = self.get_selected()
+    def expand_to_nodes(self) -> None:
         nodes_by_id: dict[int, object] = {}
-
-        for e in selected_els:
-            for attr in ("node_i", "node_j", "v1", "v2"):
+        for e in self.get_selected():
+            for attr in ("node_i", "node_j", "v1", "v2", "p1", "p2"):
                 node = getattr(e, attr, None)
                 if node is not None and hasattr(node, "unique_id"):
                     nodes_by_id[node.unique_id] = node
-            nodes_list = getattr(e, "nodes", None)
-            if nodes_list:
-                for node in nodes_list:
-                    if node is not None and hasattr(node, "unique_id"):
-                        nodes_by_id[node.unique_id] = node
+            for list_attr in ("nodes", "points"):
+                nodes_list = getattr(e, list_attr, None)
+                if nodes_list:
+                    for node in nodes_list:
+                        if node is not None and hasattr(node, "unique_id"):
+                            nodes_by_id[node.unique_id] = node
 
         if nodes_by_id:
             self.select_multiple(list(nodes_by_id.values()), mode=SelectionMode.ADD)
 
-    def save_selection(self, name: str):
-        """Seçimi isimle kaydet"""
+    def save_selection(self, name: str) -> None:
         if not name.strip():
             return
-        # __init__ içine self.named_selections = {} tanımladığından emin ol
-        if not hasattr(self, "named_selections"):
-            self.named_selections = {}
         self.named_selections[name.strip()] = list(self.selected)
 
-    def load_selection(self, name: str):
-        """İsmi verilen kayıtlı seçimi geri yükle"""
-        if not hasattr(self, "named_selections") or name not in self.named_selections:
+    def load_selection(self, name: str) -> None:
+        if name not in self.named_selections:
             return
         ids = self.named_selections[name]
-        if not (self.r and self.r.math_model):
-            return
-        mm = self.r.math_model
-        all_dict = {}
-        for coll in (getattr(mm, 'nodes', {}), getattr(mm, 'frames', {}), 
-                     getattr(mm, 'areas', {}), getattr(mm, 'links', {}),
-                     getattr(mm, 'polygons', {}), getattr(mm, 'lines', {})):
-            all_dict.update(coll)
-            
+        all_dict = self._elements_by_id()
         elements = [all_dict[uid] for uid in ids if uid in all_dict]
         self.select_multiple(elements, mode=SelectionMode.REPLACE)
 
-    def clear(self):
+    def clear(self) -> None:
         logger.debug("[Selection] clear")
         for e in self.get_selected():
             e.is_selected = False
         self.selected.clear()
-        if self.on_selection_changed:
-            self.on_selection_changed([])
-        if self.r:
-            self.r.update_sel()
+        self._notify([])
 
-    def get_selected(self):
-        if not (self.r and self.r.math_model):
+    def get_selected(self) -> list:
+        if not self.selected:
             return []
         return [
-            element for element in self.r.math_model.all_elements.values()
-            if element.unique_id in self.selected
+            el for el in self._iter_all_elements()
+            if getattr(el, "unique_id", id(el)) in self.selected
         ]
 
     def find_element_by_id(self, unique_id: int):
-        if not self.r:
-            return None
-        if self.r.math_model and unique_id in self.r.math_model.all_elements:
-            return self.r.math_model.all_elements[unique_id]
-        return None
+        return self._elements_by_id().get(unique_id)
 
-    def count(self):
+    def count(self) -> int:
         return len(self.selected)
 
-    def is_selected(self, e):
+    def is_selected(self, e) -> bool:
         return getattr(e, "unique_id", id(e)) in self.selected
-
-    def delete_selected(self):
-        if not self.r or not self.r.math_model:
-            return 0, 0
-        selected = list(self.get_selected())
-        if not selected:
-            return 0, 0
-        # Yeni mimari: komutu kuyruğa at
-        ui = getattr(getattr(self.r, "engine", None), "_app", None)
-
-    def undo(self):
-        if not self.cmd_mgr.can_undo():
-            return False
-        if not self.cmd_mgr.undo():
-            return False
-        self.selected.clear()
-        self._update_geometry_renderers(self.r.scene)
-        return True
-
-    def redo(self):
-        if not self.cmd_mgr.can_redo():
-            return False
-        if not self.cmd_mgr.redo():
-            return False
-        self.selected.clear()
-        self._update_geometry_renderers(self.r.scene)
-        return True
-    

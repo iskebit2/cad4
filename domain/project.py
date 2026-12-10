@@ -40,9 +40,6 @@ class Project:
     loads: LoadManager = field(default_factory=LoadManager)
     analysis: AnalysisManager = field(default_factory=AnalysisManager)
     report: ReportManager = field(default_factory=ReportManager)
-    unit_system: UnitSystem = UnitSystem.N_MM
-
-    analysis_results_path: str | None = None
 
     materials: dict[str, Material] = field(default_factory=dict)
     sections: dict[str, Section] = field(default_factory=dict)
@@ -67,18 +64,25 @@ class Project:
     timber_floors: list[TimberFloorSpec] = field(default_factory=list)
     steel_specs: dict[int, SteelMemberSpec] = field(default_factory=dict)
     steel_design_results: dict[int, Any] = field(default_factory=dict)
+    
+    ui_dirty: bool = field(default=False, repr=False, compare=False)
+    unit_system: UnitSystem = UnitSystem.N_MM
+    analysis_results_path: str | None = None
     steel_design_path: str | None = None
     steel_design_warning: str | None = None
     steel_design_hash: str | None = None
 
     transfer_grid_step: float = 0.0
     transfer_grid_bins: int = 12
-    ui_dirty: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self):
         if self.scene.grid is not None:
             self.scene.grid.scene = self.scene
         self.math_model.units = self.unit_system.value
+        # Eski projelerde project.auto_seismics doluysa loads.auto_seismic ile birleştir ve tek referansa bağla
+        if self.auto_seismics:
+            self.loads.auto_seismic.update(self.auto_seismics)
+        self.auto_seismics = self.loads.auto_seismic
         self.ensure_defaults()
 
     def ensure_defaults(self) -> None:
@@ -194,6 +198,10 @@ class Project:
         self._add(self.spectrum_functions, fn)
 
     def add_auto_seismic(self, a: AutoSeismicTSC2018) -> None:
+        if a.load_pattern and a.load_pattern not in self.load_patterns:
+            self.add_load_pattern(
+                LoadPattern(name=a.load_pattern, design_type="Quake", self_wt_mult=0.0)
+            )
         self.loads.auto_seismic[a.load_pattern] = a
 
     def add_story(self, story: StoryDefinition) -> None:

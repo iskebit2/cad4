@@ -28,6 +28,15 @@ class LoadRenderer:
         (1.00, 0.55, 0.20),
         (0.60, 0.60, 0.60),
     ]
+    LOAD_DIR_COLORS = {
+        "4": (0.95, 0.30, 0.30),
+        "5": (0.30, 0.70, 0.95),
+        "6": (0.30, 0.85, 0.45),
+        "7": (0.95, 0.60, 0.20),
+        "8": (0.85, 0.40, 0.85),
+        "9": (0.30, 0.85, 0.85),
+        "10": (0.95, 0.75, 0.20),
+    }
 
     def __init__(self):
         self.vao_line = None
@@ -45,6 +54,7 @@ class LoadRenderer:
         self.available_patterns: list[str] = []
         self.enabled = False
         self.active_pattern: str | None = None
+        self.active_load_dir: str | None = None
 
         self.profile_scale = 1.0
         self.line_width = 2.0
@@ -161,7 +171,10 @@ class LoadRenderer:
                 for key, ls in load_sets.items():
                     # key = (pattern, load_dir, coord_sys, force_or_moment)
                     pattern = key[0] if isinstance(key, tuple) else key
+                    load_dir = str(key[1]) if isinstance(key, tuple) and len(key) > 1 else None
                     if self.active_pattern and pattern != self.active_pattern:
+                        continue
+                    if self.active_load_dir and load_dir != self.active_load_dir:
                         continue
                     self._emit_load_set(frame, ls, lines, tris, camera_scale)
 
@@ -282,9 +295,9 @@ class LoadRenderer:
 
         pattern = getattr(ls, "pattern_name", "?")
         load_dir = getattr(ls, "load_dir", "2")
-
-        # load_dir'i renge dahil et ki farklı yönler ayırt edilebilsin
-        color = self._pattern_color(f"{pattern}_{load_dir}")
+        color = self.LOAD_DIR_COLORS.get(load_dir)
+        if color is None:
+            color = self._pattern_color(f"{pattern}_{load_dir}")
 
         # Süreksiz aralıkları ayrı profiller olarak çiz
         if hasattr(ls, "to_contiguous_runs"):

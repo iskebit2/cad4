@@ -12,7 +12,7 @@ logger = CadLogger.get(__name__)
 class LoadDisplayPanel(PanelBase):
     __abstract__ = False
     panel_name = "load_display"
-    title = "Yük Görüntüleme"
+    title = "Load Display Panel"
     category = Category.VIEW
     quick = True
     context = ("math_model", "renderer")
@@ -49,6 +49,8 @@ class LoadDisplayPanel(PanelBase):
 
         self.clear_pattern_combo_idx = 0
         self._pattern_signature = None
+        self.active_load_dir: str | None = None
+        self.available_load_dirs: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------------
     def _on_context_ready(self) -> None:
@@ -92,6 +94,16 @@ class LoadDisplayPanel(PanelBase):
                 if p:
                     pats.add(p)
         return tuple(sorted(pats))
+
+    _LOAD_DIR_LABELS = {
+        "1": "Local 1", "2": "Local 2", "3": "Local 3",
+        "4": "X", "5": "Y", "6": "Z",
+        "7": "Gravity", "8": "Proj X",
+        "9": "Proj Y", "10": "Proj Z",
+    }
+
+    def _load_dir_label(self, ld: str) -> str:
+        return self._LOAD_DIR_LABELS.get(ld, f"Dir {ld}")
 
     def draw_settings(self) -> None:
         # Pattern listesi değiştiyse yenile (hafif kontrol)
@@ -156,6 +168,20 @@ class LoadDisplayPanel(PanelBase):
             self._apply()
         imgui.pop_item_width()
 
+        if self.available_load_dirs:
+            self.section_label("Doğrultu")
+            items = ["<Tümü>"] + [f"{lbl} ({ld})" for ld, lbl in self.available_load_dirs]
+            dirs_list = [ld for ld, _ in self.available_load_dirs]
+            cur = 0
+            if self.active_load_dir and self.active_load_dir in dirs_list:
+                cur = 1 + dirs_list.index(self.active_load_dir)
+            imgui.push_item_width(-1)
+            changed, new_idx = imgui.combo("##load_dir", cur, items)
+            if changed:
+                self.active_load_dir = None if new_idx == 0 else dirs_list[new_idx - 1]
+                self._apply()
+            imgui.pop_item_width()
+            
         avail = imgui.get_content_region_avail().x
         btn_w = (avail - 8) / 2.0
         if imgui.button("Tümünü Seç", imgui.ImVec2(btn_w, 0)):
@@ -307,8 +333,16 @@ class LoadDisplayPanel(PanelBase):
         if not self.math_model:
             self.available_patterns = []
             return
+        dirs: dict[str, str] = {}
+        for f in self.math_model.frames.values():
+            for key in (getattr(f, "dist_load_sets", None) or {}).keys():
+                if isinstance(key, tuple) and len(key) > 1:
+                    ld = str(key[1])
+                    if ld and ld not in dirs:
+                        dirs[ld] = self._load_dir_label(ld)
+        self.available_load_dirs = sorted(dirs.items())
+        
         pats: set[str] = set()
-
         for f in self.math_model.frames.values():
             sets = getattr(f, "dist_load_sets", None) or {}
             for key in sets.keys():
@@ -375,6 +409,7 @@ class LoadDisplayPanel(PanelBase):
             if hasattr(self.renderer, "set_loads_enabled"):
                 self.renderer.set_loads_enabled(self.show_loads)
             lr = getattr(self.renderer, "load_renderer", None)
+            lr.active_load_dir = self.active_load_dir
             if lr:
                 lr.active_pattern = self.active_pattern
                 for attr, val in (

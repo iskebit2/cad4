@@ -13,24 +13,21 @@ from analysis.seismic_combos import (
     inspect_seismic_setup,
 )
 from app.settings.categories import Category
-from logging_config import CadLogger
 from ui.base.panel_base import PanelBase
 from ui.panels.analysis.results_section import ResultsSection
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 
 class AnalysisManagerPanel(PanelBase):
     panel_name = "analysis_manager"
-    title = "Analiz Yöneticisi"
+    title = "Analysis Manager"
     category = Category.TOOLS
-    menu_label = "Analiz Yöneticisi"
+    menu_label = "Analysis Manager"
     icon = "play"
     uses_draft = False
     show_apply_bar = False
-    width = 920
-    height = 720
-    pos_first_use = (200, 100)
     context = ("app",)
 
     def __init__(self, app=None, **overrides):

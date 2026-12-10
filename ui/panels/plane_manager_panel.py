@@ -2,14 +2,17 @@
 from typing import Optional, Dict, Any
 from imgui_bundle import imgui
 import app.commands as cmd
+from app.settings.categories import Category
 from ui.base.panel_base import PanelBase
 
 
 class PlaneManagerPanel(PanelBase):
-    """
-    Saf sunum (presentation) katmanı.
-    Doğrudan model mutasyonu yapmaz; tüm değişiklikleri 'Apply' onayı ile command_queue'ya iletir.
-    """
+    panel_name = "plane_manager_panel"
+    title = "Plane Manager"
+    category = Category.VIEW
+    quick = True
+    icon = "▱"
+    context = ("app",)
 
     def __init__(self, app=None, **overrides) -> None:
         super().__init__(app=app, **overrides)

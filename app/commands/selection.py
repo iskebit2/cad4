@@ -33,31 +33,44 @@ class ShowEntireModel:
     pass
 
 
+def _get_sel_mgr(app):
+    sel_mgr = getattr(app, "sel_mgr", None)
+    if sel_mgr is not None:
+        return sel_mgr
+    eng = getattr(app, "engine", None)
+    return getattr(eng, "sel_mgr", None) if eng is not None else None
+
+
 @command(ClearSelection)
 def _clear_selection(app, cmd: ClearSelection) -> CommandResult:
-    if app.engine and app.engine.sel_mgr:
-        app.engine.sel_mgr.clear()
+    sel_mgr = _get_sel_mgr(app)
+    if sel_mgr is not None:
+        sel_mgr.clear()
     return CommandResult(handled=True)
 
 
 @command(SelectElements)
 def _select_elements(app, cmd: SelectElements) -> CommandResult:
-    eng = app.engine
-    if not eng or not eng.sel_mgr:
+    sel_mgr = _get_sel_mgr(app)
+    proj = getattr(app, "current_project", None)
+    if sel_mgr is None or proj is None:
         return CommandResult(handled=False)
+
     from core.selection_policy import SelectionMode
-    model = app.current_project.math_model
-    els = [model.get_element_by_unique_id(u) for u in cmd.uids]
+    if hasattr(sel_mgr, "bind_model"):
+        sel_mgr.bind_model(proj.math_model, proj.scene)
+
+    els = [sel_mgr.find_element_by_id(u) for u in cmd.uids]
     els = [e for e in els if e is not None]
     if cmd.mode == "replace":
-        eng.sel_mgr.select_multiple(els, mode=SelectionMode.REPLACE)
+        sel_mgr.select_multiple(els, mode=SelectionMode.REPLACE)
     elif cmd.mode == "add":
         for e in els:
-            eng.sel_mgr.select(e, additive=True)
+            sel_mgr.select(e, additive=True)
     else:
         for e in els:
-            if eng.sel_mgr.is_selected(e):
-                eng.sel_mgr.select(e, additive=True)
+            if sel_mgr.is_selected(e):
+                sel_mgr.select(e, additive=True)
     return CommandResult(handled=True, message=f"{len(els)} seçildi")
 
 

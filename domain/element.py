@@ -350,6 +350,8 @@ class Polygon(Element):
     is_temporary: bool = False
     zone_children_by_direction: dict = field(default_factory=dict)
     show_zones_direction: str | None = None
+    associated: set[int] = field(default_factory=set)
+    element_type: str = "Polygon"
 
     # Assoc
     assoc_auto: bool = True
@@ -357,11 +359,9 @@ class Polygon(Element):
     assoc_ignore_bounds: bool = False
     assoc_direction_filter: bool = True
     assoc_angle_tol_deg: float = 10.0
-    associated: set[int] = field(default_factory=set)
     excluded: set[int] = field(default_factory=set)
     association_revision: int = 0
 
-    element_type: str = "Polygon"
 
     def __init__(
         self,
@@ -539,6 +539,10 @@ class Polygon(Element):
             self.association_revision += 1
         return associated
 
+    def set_dist_type(self, dist_type) -> None:
+        self.dist_type = dist_type
+        self.mark_dirty()
+
 
 # ============================================================================
 # 3B: SOLID (Stok 3B Hacim Geometrisi)
@@ -609,29 +613,7 @@ class Solid(Element):
 @dataclass(eq=False, init=False)
 class Node(Element):
     DOF_ORDER = ("ux", "uy", "uz", "rx", "ry", "rz")
-    __unit_schema__ = {
-        "_x": Dimension.LENGTH,
-        "_y": Dimension.LENGTH,
-        "_z": Dimension.LENGTH,
-        "mass_1": Dimension.MASS,
-        "mass_2": Dimension.MASS,
-        "mass_3": Dimension.MASS,
-        "mmi_1": Dimension.MASS_INERTIA,
-        "mmi_2": Dimension.MASS_INERTIA,
-        "mmi_3": Dimension.MASS_INERTIA,
-        "added_mass_1": Dimension.MASS,
-        "added_mass_2": Dimension.MASS,
-        "added_mass_3": Dimension.MASS,
-        "added_mmi_1": Dimension.MASS_INERTIA,
-        "added_mmi_2": Dimension.MASS_INERTIA,
-        "added_mmi_3": Dimension.MASS_INERTIA,
-        "spring_u1": Dimension.FORCE,
-        "spring_u2": Dimension.FORCE,
-        "spring_u3": Dimension.FORCE,
-        "spring_r1": Dimension.MOMENT,
-        "spring_r2": Dimension.MOMENT,
-        "spring_r3": Dimension.MOMENT,
-    }
+    __unit_schema__ = {}
 
     def __init__(
         self,
@@ -642,6 +624,9 @@ class Node(Element):
         point: Point | None = None,
         label: str = "",
         restraint: D.Restraint | None = None,
+        spring: D.Spring | None = None,
+        mass: D.NodalMass | None = None,
+        added_mass: D.NodalMass | None = None,
         dof_indices=None,
         connected=None,
         loads=None,
@@ -651,24 +636,6 @@ class Node(Element):
         constraint_name: str | None = None,
         mass_coord_sys: str = "Joint Local",
         load_pattern: str = "",
-        mass_1: float = 0.0,
-        mass_2: float = 0.0,
-        mass_3: float = 0.0,
-        mmi_1: float = 0.0,
-        mmi_2: float = 0.0,
-        mmi_3: float = 0.0,
-        added_mass_1: float = 0.0,
-        added_mass_2: float = 0.0,
-        added_mass_3: float = 0.0,
-        added_mmi_1: float = 0.0,
-        added_mmi_2: float = 0.0,
-        added_mmi_3: float = 0.0,
-        spring_u1: float = 0.0,
-        spring_u2: float = 0.0,
-        spring_u3: float = 0.0,
-        spring_r1: float = 0.0,
-        spring_r2: float = 0.0,
-        spring_r3: float = 0.0,
         **kwargs,
     ):
         raw_x = kwargs.pop("_x", x)
@@ -679,36 +646,27 @@ class Node(Element):
         elem_kwargs.setdefault("element_type", "Node")
         super().__init__(label=label, **elem_kwargs)
 
-        if point is not None:
-            self.point: Point = point
-        else:
-            self.point = Point(x=raw_x, y=raw_y, z=raw_z, label=label)
+        self.point: Point = (
+            point if point is not None
+            else Point(x=raw_x, y=raw_y, z=raw_z, label=label)
+        )
         self.point.structural_node = self
 
-        self.restraint = restraint
+        self.restraint = restraint if restraint is not None else D.Restraint()
+        self.spring = spring if spring is not None else D.Spring()
+        self.mass = mass if mass is not None else D.NodalMass()
+        self.added_mass = added_mass if added_mass is not None else D.NodalMass()
+
         self.dof_indices = list(dof_indices) if dof_indices is not None else [None] * 6
         self.connected = list(connected) if connected is not None else []
         self.loads = list(loads) if loads is not None else []
+
         self.coord_sys = coord_sys
         self.coord_type = coord_type
         self.special_jt = bool(special_jt)
         self.constraint_name = constraint_name
         self.mass_coord_sys = mass_coord_sys
         self.load_pattern = load_pattern
-        self.mass_1, self.mass_2, self.mass_3 = float(mass_1), float(mass_2), float(mass_3)
-        self.mmi_1, self.mmi_2, self.mmi_3 = float(mmi_1), float(mmi_2), float(mmi_3)
-        self.added_mass_1, self.added_mass_2, self.added_mass_3 = (
-            float(added_mass_1), float(added_mass_2), float(added_mass_3),
-        )
-        self.added_mmi_1, self.added_mmi_2, self.added_mmi_3 = (
-            float(added_mmi_1), float(added_mmi_2), float(added_mmi_3),
-        )
-        self.spring_u1, self.spring_u2, self.spring_u3 = (
-            float(spring_u1), float(spring_u2), float(spring_u3),
-        )
-        self.spring_r1, self.spring_r2, self.spring_r3 = (
-            float(spring_r1), float(spring_r2), float(spring_r3),
-        )
         self.element_type = "Node"
         _apply_extra_attrs(self, extras)
 
@@ -747,7 +705,7 @@ class Node(Element):
         return math.dist(self.coords, other.coords)
 
     def is_restrained(self) -> bool:
-        return self.restraint is not None
+        return self.has_any_restraint()
 
     def is_free(self) -> bool:
         return self.restraint is None or self.restraint.is_free()
@@ -792,13 +750,16 @@ class Node(Element):
         self.connected = [(t, uid) for t, uid in self.connected if uid != eid]
 
     @property
-    def total_mass(self):
-        return tuple(
-            getattr(self, f"mass_{i}") + getattr(self, f"added_mass_{i}")
-            for i in (1, 2, 3)
-        ) + tuple(
-            getattr(self, f"mmi_{i}") + getattr(self, f"added_mmi_{i}")
-            for i in (1, 2, 3)
+    def total_mass(self) -> tuple[float, float, float, float, float, float]:
+        m = self.mass or D.NodalMass()
+        am = self.added_mass or D.NodalMass()
+        return (
+            m.m1 + am.m1,
+            m.m2 + am.m2,
+            m.m3 + am.m3,
+            m.i1 + am.i1,
+            m.i2 + am.i2,
+            m.i3 + am.i3,
         )
 
     def has_mass(self) -> bool:

@@ -1077,19 +1077,19 @@ class S2KExporter:
             label = getattr(node, "label", None) or f"J{node.unique_id}"
             if label not in used_nodes:
                 continue
-            vals = (node.spring_u1, node.spring_u2, node.spring_u3,
-                    node.spring_r1, node.spring_r2, node.spring_r3)
+            spring = node.spring
+            vals = spring.as_list()
             if all(abs(v) < 1e-15 for v in vals):
                 continue
             has_any = True
             lines.append(
                 f'   Joint={label}   CoordSys=Local   '
-                f'U1={cls._g(node.spring_u1)}   '
-                f'U2={cls._g(node.spring_u2)}   '
-                f'U3={cls._g(node.spring_u3)}   '
-                f'R1={cls._g(node.spring_r1)}   '
-                f'R2={cls._g(node.spring_r2)}   '
-                f'R3={cls._g(node.spring_r3)}'
+                f'U1={cls._g(spring.u1)}   '
+                f'U2={cls._g(spring.u2)}   '
+                f'U3={cls._g(spring.u3)}   '
+                f'R1={cls._g(spring.r1)}   '
+                f'R2={cls._g(spring.r2)}   '
+                f'R3={cls._g(spring.r3)}'
             )
 
         return "\n".join(lines) if has_any else ""
@@ -1105,18 +1105,19 @@ class S2KExporter:
             label = getattr(node, "label", None) or f"J{node.unique_id}"
             if label not in used_nodes:
                 continue
-            if not node.has_mass():
+            added_mass = node.added_mass
+            if added_mass.is_zero():
                 continue
             has_any = True
             lines.append(
                 f'   Joint={label}   '
                 f'CoordSys={node.mass_coord_sys}   '
-                f'Mass1={cls._g(node.added_mass_1)}   '
-                f'Mass2={cls._g(node.added_mass_2)}   '
-                f'Mass3={cls._g(node.added_mass_3)}   '
-                f'MMI1={cls._g(node.added_mmi_1)}   '
-                f'MMI2={cls._g(node.added_mmi_2)}   '
-                f'MMI3={cls._g(node.added_mmi_3)}'
+                f'Mass1={cls._g(added_mass.m1)}   '
+                f'Mass2={cls._g(added_mass.m2)}   '
+                f'Mass3={cls._g(added_mass.m3)}   '
+                f'MMI1={cls._g(added_mass.i1)}   '
+                f'MMI2={cls._g(added_mass.i2)}   '
+                f'MMI3={cls._g(added_mass.i3)}'
             )
 
         return "\n".join(lines) if has_any else ""

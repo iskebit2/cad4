@@ -303,13 +303,10 @@ def _assemble_node_springs(
     dofs = getattr(node, "dof_indices", None)
     if not dofs or len(dofs) != 6:
         return False
-    springs = (
-        float(getattr(node, "spring_u1", 0.0) or 0.0),
-        float(getattr(node, "spring_u2", 0.0) or 0.0),
-        float(getattr(node, "spring_u3", 0.0) or 0.0),
-        float(getattr(node, "spring_r1", 0.0) or 0.0),
-        float(getattr(node, "spring_r2", 0.0) or 0.0),
-        float(getattr(node, "spring_r3", 0.0) or 0.0),
+    spring = getattr(node, "spring", None)
+    springs = tuple(
+        float(getattr(spring, dof, 0.0) or 0.0)
+        for dof in ("u1", "u2", "u3", "r1", "r2", "r3")
     )
     r_list: list[int] = []
     v_list: list[float] = []

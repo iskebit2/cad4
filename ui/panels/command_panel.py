@@ -22,11 +22,11 @@ COLOR_LINK    = (0.45, 0.85, 1.00)
 class CommandPanel(PanelBase):
     __abstract__ = False
     panel_name = "command_panel"
-    title = "Komut Satırı"
+    title = "Command Panel"
     category = Category.MANAGEMENT
     quick = True
     shortcut = "F1"
-    menu_label = "Komut Satırı"
+    menu_label = "Command Panel"
     icon = "⌨"
     context = ()
     uses_draft = False

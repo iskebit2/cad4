@@ -39,7 +39,7 @@ _DESTRUCTIVE_NAMES = {
 }
 
 
-class _HeadlessEngineStub:
+class HeadlessEngineStub:
     """OpenGL bağlamı açılmadığında view/visibility/selection komutlarının mantığını test eder."""
 
     def __init__(self, project: Any) -> None:
@@ -76,10 +76,23 @@ class _HeadlessEngineStub:
             "plane_preview": False,
         }
         self._selected: list[Any] = []
-
-        class _SelMgr:
-            def __init__(self, owner: "_HeadlessEngineStub") -> None:
+        class _InpMgr:
+            def __init__(self, owner: "HeadlessEngineStub") -> None:
                 self._owner = owner
+                
+        class _SelMgr:
+            def __init__(self, owner: "HeadlessEngineStub") -> None:
+                self._owner = owner
+                self._listeners: list = []
+                self.named_selections = {}
+        
+            def subscribe(self, fn) -> None:        # ★ yeni
+                if fn not in self._listeners:
+                    self._listeners.append(fn)
+        
+            def unsubscribe(self, fn) -> None:      # ★ yeni
+                if fn in self._listeners:
+                    self._listeners.remove(fn)
 
             def get_selected(self) -> list[Any]:
                 return list(self._owner._selected)
@@ -97,6 +110,13 @@ class _HeadlessEngineStub:
                 self._owner._selected.clear()
 
         self.sel_mgr = _SelMgr(self)
+        self.input = _InpMgr(self)
+
+    def set_scene(self, *arg):
+        pass
+
+    def tick(self):
+        pass
 
     def clear_hover(self) -> None:
         pass
@@ -313,7 +333,7 @@ def handle_run_all_command_tests(app: Any, cmd_obj: RunAllCommandTests) -> Comma
 
     proj = getattr(app, "current_project", None)
     if getattr(app, "engine", None) is None:
-        app.engine = _HeadlessEngineStub(proj)
+        app.engine = HeadlessEngineStub(proj)
 
     probe = _ProjectProbe(proj)
 

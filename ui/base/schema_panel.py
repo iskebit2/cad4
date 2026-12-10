@@ -1,31 +1,35 @@
 # ui/base/schema_panel.py
 from __future__ import annotations
 
-import copy
+from dataclasses import replace
+from enum import Enum
 from typing import Any
 
 from imgui_bundle import imgui
 
 from app.settings.categories import Category
-from assets.themes import ICONS
-from ui.inspector.adapters import element_to_values, values_to_element
+from ui.base.panel_base import PanelBase, _same_val
 from ui.helpers.schemas import (
+    DEFAULT_PALETTE,
+    PICKER_SCHEMAS,
     CatalogAdapter,
     Field,
     Group,
-    get_path,
+    generic_schema_for,
     schema_for_object,
-    set_path,
 )
-from ui.widgets.color_picker import color_edit3
+import app.commands as cmd
+
+from logging_config import CadLogger
+logger = CadLogger.get(__name__)
+
+_MIXED = object()
 
 
-class SchemaPanel:
-    """PanelBase'den bağımsız, şema tabanlı genel amaçlı temel panel sınıfı.
-    Hem doğrudan kullanılabilir hem de özel şema panelleri için alt sınıflanabilir.
-    """
 
-    __abstract__ = False
+
+
+class SchemaPanel(PanelBase):
     panel_name = "schema_panel"
     title = "Özellikler"
     category = Category.TOOLS
@@ -35,51 +39,72 @@ class SchemaPanel:
     icon = "settings"
     context = ()
 
-    default_width = 400.0
-    default_height = 460.0
-    default_pos = (860.0, 110.0)
+    uses_draft = True
+    show_apply_bar = True
 
-    def __init__(
-        self,
-        app=None,
-        *,
-        title: str | None = None,
-        live: bool = False,
-        target: Any = None,
-        schema: list[Group] | None = None,
-    ):
-        self.app = app
-        if title is not None:
-            self.title = title
-        self.live = bool(live)
+    def __init__(self, app=None, **overrides):
+        super().__init__(app=app, **overrides)
+        self.targets: list[Any] = []
+        self.active_type: str | None = None
+        self.groups: list[Group] = []
+        self._custom_entry_keys: set[str] = set()
+        self._bind_originals: list[Any] = []
+        self._sel_mgr = None
+        self._schema_cache: dict[tuple[str, int], list[Group]] = {}
+        self._catalog = CatalogAdapter(app) if app is not None else None
+        self._attach_selection(app)
+        ctrl = getattr(app, "edit_controller", None)
+        if ctrl is not None and hasattr(ctrl, "commands"):
+            ctrl.commands.add_listener(self._on_edit_command)
 
-        self.visible: bool = False
-        self._first_open: bool = True
+    @property
+    def active_targets(self) -> list[Any]:
+        if not self.targets:
+            return []
+        if self.active_type is None:
+            return self.targets
+        return [t for t in self.targets if type(t).__name__ == self.active_type]
 
-        self.target: Any = None
-        self.schema: list[Group] = []
-        self._draft: dict[str, Any] = {}
-        self._original: dict[str, Any] = {}
-        self.catalog: CatalogAdapter | None = CatalogAdapter(app) if app is not None else None
-
-        if target is not None:
-            self.bind(target, schema)
-
-    # ------------------------------------------------------------------
-    # PanelRegistry & UIHost Yaşam Döngüsü API'si
-    # ------------------------------------------------------------------
     @property
     def is_open(self) -> bool:
         return self.visible
 
-    def show(self) -> None:
-        self.open()
+    def open(self, **kw) -> None:
+        super().open(**kw)
+        if self._sel_mgr is None:
+            self._attach_selection(self.app)
 
-    def hide(self) -> None:
-        self.close()
+    def _attach_selection(self, app) -> None:
+        if app is None:
+            return
+        eng = getattr(app, "engine", None)
+        sm = getattr(eng, "sel_mgr", None) if eng else None
+        if sm is None:
+            return
+        if self._sel_mgr is not None and self._sel_mgr is not sm:
+            self._sel_mgr.unsubscribe(self._on_selection_changed)
+        self._sel_mgr = sm
+        sm.subscribe(self._on_selection_changed)
+        self._on_selection_changed(list(sm.get_selected()))
+
+    def _on_edit_command(self, result) -> None:
+        if getattr(result, "geometry_dirty", False) and self.visible and not self._dirty:
+            self._refresh_draft()
+            self._update_groups(None)
+            
+    def _on_selection_changed(self, items: list) -> None:
+        if not items:
+            proj = self._resolve_project()
+            if proj is not None:
+                self.bind([proj], title="Proje", readonly=True)
+                return
+        self.bind(items)
 
     def close(self) -> None:
-        self.visible = False
+        if self._sel_mgr is not None:
+            self._sel_mgr.unsubscribe(self._on_selection_changed)
+            self._sel_mgr = None
+        super().close()
 
     def toggle(self) -> None:
         if self.visible:
@@ -87,460 +112,617 @@ class SchemaPanel:
         else:
             self.open()
 
-    def set_context(self, ctx: dict) -> None:
-        if "app" in ctx and ctx["app"] is not None:
-            self.app = ctx["app"]
-            if self.catalog is None:
-                self.catalog = CatalogAdapter(self.app)
+    def set_context(self, *_args, **_kwargs) -> None:
+        pass
 
-    def open(
-        self,
-        target: Any = None,
-        schema: list[Group] | None = None,
-        *,
-        title: str | None = None,
-        live: bool | None = None,
-        onbind=None,
-        **kwargs,
-    ) -> None:
-        if callable(onbind):
-            onbind(self)
-            self.visible = True
-            return
-        if target is not None:
-            self.bind(target, schema, title=title, live=live)
-            return
-        if title is not None:
-            self.title = title
-        if live is not None:
-            self.live = bool(live)
-        if self.target is not None:
-            self.reload()
-        self.visible = True
-
-    # ------------------------------------------------------------------
-    # Hedef Nesne ve Şema Bağlama
-    # ------------------------------------------------------------------
     def bind(
         self,
-        target: Any,
-        schema: list[Group] | None = None,
+        target,
+        groups: list[Group] | None = None,
         *,
         title: str | None = None,
-        live: bool | None = None,
+        readonly: bool = False,
     ) -> None:
-        self.target = target
+        if target is None:
+            self._bind_originals = []
+        elif isinstance(target, (list, tuple, set)):
+            self._bind_originals = [t for t in target if t is not None]
+        else:
+            self._bind_originals = [target]
+        self._custom_entry_keys.clear()
         if title is not None:
             self.title = title
-        if live is not None:
-            self.live = bool(live)
-        if self.catalog is None and self.app is not None:
-            self.catalog = CatalogAdapter(self.app)
-
-        self.schema = schema if schema is not None else schema_for_object(target)
-        self.reload()
+        elif self._bind_originals:
+            self.title = "Özellikler"
+        self._refresh_draft()
+        self._update_groups(groups, readonly=readonly)
         self.visible = True
 
-    def reload(self) -> None:
-        self._draft.clear()
-        self._original.clear()
-        if self.target is None:
-            return
+    def _draft_targets(self):
+        return self._bind_originals or None
 
-        vals: dict[str, Any] = {}
-        try:
-            vals = element_to_values(
-                self.target,
-                analysis_data=getattr(self.target, "analysis_data", None),
-                catalog=self.catalog,
-            )
-        except Exception:
-            vals = {}
+    def _draft_changed(self) -> None:
+        self._update_groups(None)
+        if callable(getattr(self, "on_changed", None)):
+            self.on_changed()
 
-        # Adaptörde olmayan doğrudan nesne özniteliklerini (Viewport, Grid vb.) oku
-        for grp in self.schema:
-            for f in grp.fields:
-                if f.kind == "action":
-                    continue
-                if get_path(vals, f.key) is None:
-                    raw = _read_attr_path(self.target, f.key)
-                    if raw is not None:
-                        set_path(vals, f.key, _normalize_value(f.kind, raw))
+    def _update_groups(self, groups: list[Group] | None, *, readonly: bool = False) -> None:
+        self.targets = list(self._draft_data or [])
+        types = list(dict.fromkeys(type(t).__name__ for t in self.targets))
+        if len(types) == 1:
+            self.active_type = types[0]
+        elif self.active_type not in types:
+            self.active_type = types[0] if types else None
 
-        self._original = _deep_copy(vals)
-        self._draft = _deep_copy(vals)
-
-    def is_dirty(self) -> bool:
-        return self._draft != self._original
-
-    def apply(self) -> bool:       
-        if self.target is None or not self.is_dirty():
-            return False
-
-        # Domain nesneleri için adaptör yazımı; proxy'lerde atla.
-        if not _is_proxy_target(self.target):
-            try:
-                values_to_element(
-                    self.target,
-                    self._draft,
-                    analysis_data=getattr(self.target, "analysis_data", None),
-                    catalog=self.catalog,
+        resolved = list(groups) if groups is not None else self._resolve_schema_for_active()
+        if readonly:
+            self.groups = [
+                Group(
+                    title=g.title,
+                    fields=[replace(f, editable=False) for f in g.fields],
+                    default_open=g.default_open,
+                    actions=list(g.actions),
                 )
-            except Exception:
-                pass
+                for g in resolved
+            ]
+        else:
+            self.groups = resolved
 
-        wrote_any = False
-        for grp in self.schema:
-            for f in grp.fields:
-                if f.kind in ("action", "info"):
-                    continue
-                if not f.editable:
-                    continue
-                val = get_path(self._draft, f.key)
-                if _try_write_attr_path(self.target, f.key, val):
-                    wrote_any = True
+    def _resolve_schema_for_active(self) -> list[Group]:
+        act = self.active_targets
+        if not act:
+            return []
+        sample = act[0]
+        key = (type(sample).__name__, len(act))
+        cached = self._schema_cache.get(key)
+        if cached is not None:
+            return cached
 
-        # Viewport proxy'leri invalidate'i kendi setter'larında yapıyor;
-        # yine de hedef bir mark_dirty sunuyorsa çağır.
-        if hasattr(self.target, "mark_dirty"):
-            self.target.mark_dirty()
+        result = schema_for_object(sample)
+        if not result or all(
+            g.title.lower() in ("genel", "general") and not g.fields for g in result
+        ):
+            result = generic_schema_for(sample)
+        self._schema_cache[key] = result
+        return result
 
-        self._original = _deep_copy(self._draft)
-        self.on_applied()
-        return True
+    def _inspect_field(self, objs: list[Any], key: str) -> tuple[Any, list[Any]]:
+        raw_vals = [getattr(o, key, None) for o in objs]
+        unique_vals: list[Any] = []
+        for v in raw_vals:
+            if not any(_same_val(v, u) for u in unique_vals):
+                unique_vals.append(v)
 
-    def cancel(self) -> None:
-        self._draft = _deep_copy(self._original)
+        if len(unique_vals) == 1:
+            return unique_vals[0], unique_vals
+        return _MIXED, unique_vals
 
-    def on_applied(self) -> None:
-        """Alt sınıflar veya dış dinleyiciler tarafından ezilebilir."""
-        if self.app is None:
-            return
-        import app.commands as cmd
-        self.app.put_command(cmd.RefreshGeometry())
-
-    # ------------------------------------------------------------------
-    # Çizim ve TopBar
-    # ------------------------------------------------------------------
-    def draw(self) -> None:
-        if not self.visible:
-            return
-
-        if self._first_open:
-            imgui.set_next_window_pos(imgui.ImVec2(*self.default_pos), imgui.Cond_.first_use_ever)
-            imgui.set_next_window_size(imgui.ImVec2(self.default_width, self.default_height), imgui.Cond_.first_use_ever)
-            self._first_open = False
-
-        win_title = f"{self.title}###{self.panel_name}_{id(self)}"
-        expanded, p_open = imgui.begin(win_title, True)
-        try:
-            if not p_open:
-                self.close()
-                return
-            if not expanded:
-                return
-
-            self._draw_topbar()
-            imgui.separator()
-            self._draw_body()
-        finally:
-            imgui.end()
-
-    def _draw_topbar(self) -> None:
-        io = imgui.get_io()
-        dirty = self.is_dirty()
-
-        if not self.live and io.key_ctrl and imgui.is_key_pressed(imgui.Key.enter) and dirty:
-            self.apply()
-            dirty = False
-
-        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(4, 4))
-        try:
-            if not self.live:
-                # Uygula
-                if not dirty:
-                    imgui.begin_disabled()
-                if imgui.button(f"{ICONS.get('apply', '✔')}##sp_apply", imgui.ImVec2(26, 22)):
-                    self.apply()
-                if imgui.is_item_hovered():
-                    imgui.set_tooltip("Uygula (Ctrl+Enter)")
-                if not dirty:
-                    imgui.end_disabled()
-
-                imgui.same_line(0, 3)
-
-                # İptal / Geri Al
-                if not dirty:
-                    imgui.begin_disabled()
-                if imgui.button(f"{ICONS.get('close', '✖')}##sp_cancel", imgui.ImVec2(26, 22)):
-                    self.cancel()
-                if imgui.is_item_hovered():
-                    imgui.set_tooltip("Değişiklikleri Geri Al")
-                if not dirty:
-                    imgui.end_disabled()
-
-                imgui.same_line(0, 6)
-                imgui.text_disabled("|")
-                imgui.same_line(0, 6)
-
-            # Yenile (Hedef nesneden tekrar oku)
-            if imgui.button(f"{ICONS.get('refresh', '↻')}##sp_reload", imgui.ImVec2(26, 22)):
-                self.reload()
-            if imgui.is_item_hovered():
-                imgui.set_tooltip("Nesneden Yeniden Yükle")
-
-            # Sağda hedef başlığı ve kirli göstergesi
-            if self.target is not None:
-                imgui.same_line(0, 8)
-                t_name = type(self.target).__name__
-                lbl = getattr(self.target, "label", None) or getattr(self.target, "name", "")
-                header_txt = f"{t_name}: {lbl}" if lbl else t_name
-                imgui.text_colored(imgui.ImVec4(0.75, 0.85, 1.0, 1.0), header_txt)
-                if not self.live and dirty:
-                    imgui.same_line(0, 6)
-                    imgui.text_colored(imgui.ImVec4(1.0, 0.75, 0.3, 1.0), "●")
-        finally:
-            imgui.pop_style_var(1)
-
-    def _draw_body(self) -> None:
-        if self.target is None:
-            imgui.text_disabled("Bağlı nesne yok")
-            return
-        if not self.schema:
-            imgui.text_disabled("(şema yok)")
-            return
-
+    def draw_groups(self, obj: Any, groups: list[Group]) -> None:
         table_flags = (
-            imgui.TableFlags_.sizing_stretch_prop
-            | imgui.TableFlags_.borders_inner_h
+            imgui.TableFlags_.borders_inner_h
+            | imgui.TableFlags_.row_bg
+            | imgui.TableFlags_.sizing_stretch_prop
             | imgui.TableFlags_.no_saved_settings
         )
 
-        for gi, grp in enumerate(self.schema):
-            if grp.default_open:
-                imgui.set_next_item_open(True, imgui.Cond_.once)
-            if not imgui.collapsing_header(f"{grp.title}##sp_grp_{gi}"):
+        for gi, group in enumerate(groups):
+            flags = imgui.TreeNodeFlags_.default_open if group.default_open else 0
+            if not imgui.collapsing_header(f"{group.title}##grp_{gi}", flags):
                 continue
 
-            actions = getattr(grp, "actions", None)
-            if actions:
-                self._draw_group_actions(gi, actions)
+            if not group.fields:
+                continue
 
-            if grp.fields and imgui.begin_table(f"##sp_tbl_{gi}", 2, table_flags):
-                imgui.table_setup_column("Key", imgui.TableColumnFlags_.width_fixed, 130.0)
-                imgui.table_setup_column("Value", imgui.TableColumnFlags_.width_stretch)
-                for f in grp.fields:
-                    self._draw_field(f)
-                imgui.end_table()
+            imgui.push_id(f"grp_{gi}")
+            try:
+                if imgui.begin_table(f"##schema_tbl_{gi}", 3, table_flags):
+                    imgui.table_setup_column("Alan", imgui.TableColumnFlags_.width_fixed, 125.0)
+                    imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_stretch)
+                    imgui.table_setup_column("Birim", imgui.TableColumnFlags_.width_fixed, 55.0)
 
-    def _draw_group_actions(self, group_idx: int, actions: list) -> None:
-        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(4, 4))
-        try:
-            for ai, act in enumerate(actions):
-                if ai > 0:
+                    for f in group.fields:
+                        self.draw_field(obj, f)
+                    imgui.end_table()
+            finally:
+                imgui.pop_id()
+
+    def draw_content(self) -> None:
+        if not self.targets:
+            imgui.text_disabled("Seçili eleman yok")
+            return
+
+        act = self.active_targets
+        if not act:
+            imgui.text_disabled("Ağaçtan bir düğüm seçin")
+            return
+
+        types = list(dict.fromkeys(type(t).__name__ for t in self.targets))
+        if len(types) > 1:
+            for ti, tname in enumerate(types):
+                if ti > 0:
                     imgui.same_line()
-                if not getattr(act, "enabled", True):
-                    imgui.begin_disabled()
-                icon = getattr(act, "icon", None)
-                btn_text = f"{icon} {act.label}" if icon else act.label
-                clicked = imgui.button(f"{btn_text}##sp_{group_idx}_act_{ai}")
-                hovered = imgui.is_item_hovered()
-                if not getattr(act, "enabled", True):
-                    imgui.end_disabled()
-                tip = getattr(act, "tooltip", None)
-                if tip and hovered:
-                    imgui.set_tooltip(tip)
-                if clicked:
-                    cmd_obj = getattr(act, "command", None)
-                    cb = getattr(act, "callback", None)
-                    if cmd_obj is not None and self.app is not None:
-                        c = cmd_obj(self.target) if callable(cmd_obj) else cmd_obj
-                        if c is not None:
-                            self.app.put_command(c)
-                    elif callable(cb):
-                        cb(self.target, self.app)
-        finally:
-            imgui.pop_style_var(1)
+                cnt = sum(1 for t in self.targets if type(t).__name__ == tname)
+                selected = tname == self.active_type
+                if selected:
+                    imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.25, 0.50, 0.85, 1.0))
+                if imgui.button(f"{tname} ({cnt})##type_{tname}"):
+                    self.active_type = tname
+                    self.groups = self._resolve_schema_for_active()
+                    self._custom_entry_keys.clear()
+                if selected:
+                    imgui.pop_style_color()
+            imgui.separator()
 
-    def _draw_field(self, f: Field) -> None:
-        value = get_path(self._draft, f.key)
+        act = self.active_targets
+        imgui.text_disabled(f"Seçili: {len(act)} {self.active_type}")
+        imgui.separator()
+
+        self.draw_groups(act, self.groups)
+
+    def draw_field(self, objs: list[Any], f: Field) -> None:
+        if not objs:
+            return
+            
+        common_val, unique_vals = self._inspect_field(objs, f.key)
+        is_mixed = common_val is _MIXED
+
+        sample_val = next((v for v in unique_vals if v is not None), None)
+        kind = self.get_field_kind(sample_val) if f.kind == "auto" else f.kind
+        label = f.label or f.key
 
         imgui.table_next_row()
-        imgui.table_set_column_index(0)
-        imgui.align_text_to_frame_padding()
-        label = f.label or f.key
-        if f.unit:
-            label = f"{label} ({f.unit})"
-        imgui.text(label)
-
-        imgui.table_set_column_index(1)
-        imgui.set_next_item_width(-1)
-        imgui.push_id(f.key)
-        if not f.editable:
-            imgui.begin_disabled()
+        imgui.push_id(f"multi_{self.active_type}_{f.key}")
         try:
-            changed, new_val = self._dispatch_field(f, value)
+            imgui.table_set_column_index(0)
+            imgui.align_text_to_frame_padding()
+            imgui.text(label)
+
+            imgui.table_set_column_index(1)
+            imgui.set_next_item_width(-1)
+
+            if kind == "command":
+                self._draw_multi_action(objs, f)
+            elif not f.editable or kind == "info":
+                if is_mixed:
+                    preview = ", ".join(str(v) for v in unique_vals[:4])
+                    if len(unique_vals) > 4:
+                        preview += "..."
+                    imgui.text_disabled(f"*Farklı* [{preview}]")
+                else:
+                    imgui.text_disabled("-" if common_val is None else str(common_val))
+            elif (
+                is_mixed
+                and f.key not in self._custom_entry_keys
+                and kind in ("float", "int", "str", "enum", "bool")
+            ):
+                fmt_val = (
+                    (lambda v: f"{v:{f.format[1:]}}" if isinstance(v, float) else str(v))
+                    if kind == "float"
+                    else str
+                )
+                items = (
+                    [f"*Farklı* ({len(unique_vals)} değer)"]
+                    + [fmt_val(v) for v in unique_vals]
+                    + ["✎ Yeni değer gir..."]
+                )
+                changed, sel_idx = imgui.combo(f"##mix_{f.key}", 0, items)
+                if changed:
+                    if sel_idx == len(items) - 1:
+                        self._custom_entry_keys.add(f.key)
+                    elif sel_idx > 0:
+                        picked = unique_vals[sel_idx - 1]
+                        self._apply_to_all(objs, f.key, picked)
+            else:
+                base_val = sample_val if is_mixed else common_val
+                changed, new_val = self._draw_single_widget(f, kind, base_val)
+                if changed:
+                    self._apply_to_all(objs, f.key, new_val)
+                    self._custom_entry_keys.discard(f.key)
+
+            imgui.table_set_column_index(2)
+            if f.unit:
+                imgui.align_text_to_frame_padding()
+                imgui.text_disabled(f.unit)
         finally:
-            if not f.editable:
-                imgui.end_disabled()
             imgui.pop_id()
 
-        if changed:
-            set_path(self._draft, f.key, new_val)
-            self._on_field_changed(f.key, new_val)
-            if self.live:
-                self.apply()
+    @staticmethod
+    def get_field_kind(value: Any) -> str:
+        if isinstance(value, bool):
+            return "bool"
+        if isinstance(value, Enum):
+            return "enum"
+        if isinstance(value, int):
+            return "int"
+        if isinstance(value, float):
+            return "float"
+        if isinstance(value, str):
+            return "str"
+        if isinstance(value, list):
+            return "list"
+        return "unknown"
 
-    def _on_field_changed(self, key: str, value: Any) -> None:
-        if key == "section_name" and self.catalog is not None:
-            sec = self.catalog.get_area_section(str(value or ""))
-            if sec is not None:
-                mat = getattr(sec, "material", None)
-                set_path(self._draft, "area_section", f"{sec.name} ({sec.area_type}, t={sec.thickness:g})")
-                set_path(self._draft, "material_info", getattr(mat, "name", "—") if mat else "—")
-                if get_path(self._draft, "thick_over") is None:
-                    set_path(self._draft, "thickness", float(sec.thickness))
-            else:
-                set_path(self._draft, "area_section", f"{value} (tanımsız)" if value else "—")
-                set_path(self._draft, "material_info", "—")
+    @staticmethod
+    def color_edit3(
+        label: str,
+        color,
+        palette=DEFAULT_PALETTE,
+        show_popup: bool = True,
+        expanded: bool = False,
+    ):
+        r, g, b = (
+            (float(color[0]), float(color[1]), float(color[2]))
+            if color and len(color) >= 3
+            else (0.8, 0.8, 0.8)
+        )
+        changed = False
 
-    def _dispatch_field(self, f: Field, value: Any) -> tuple[bool, Any]:
-        kind = f.kind
+        if label:
+            imgui.text(label)
+            imgui.same_line()
 
-        if kind == "bool":
-            c, nv = imgui.checkbox("##v", bool(value))
-            return c, bool(nv)
+        if imgui.color_button(f"##{label}_swatch", imgui.ImVec4(r, g, b, 1.0)) and show_popup:
+            imgui.open_popup(f"##{label}_palette_popup")
 
-        if kind == "int":
-            c, nv = imgui.input_int("##v", int(value or 0))
-            return c, int(nv)
+        if show_popup and imgui.begin_popup(f"##{label}_palette_popup"):
+            try:
+                cols = 4
+                for i, (pr, pg, pb) in enumerate(palette):
+                    imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(pr, pg, pb, 1.0))
+                    imgui.push_style_color(
+                        imgui.Col_.button_hovered,
+                        imgui.ImVec4(min(pr * 1.15, 1.0), min(pg * 1.15, 1.0), min(pb * 1.15, 1.0), 1.0),
+                    )
+                    imgui.push_style_color(
+                        imgui.Col_.button_active,
+                        imgui.ImVec4(pr * 0.85, pg * 0.85, pb * 0.85, 1.0),
+                    )
+                    clicked = imgui.button(f"##pal_{label}_{i}", imgui.ImVec2(28, 28))
+                    imgui.pop_style_color(3)
+                    if clicked:
+                        r, g, b = pr, pg, pb
+                        changed = True
+                        imgui.close_current_popup()
+                    if (i + 1) % cols != 0 and i != len(palette) - 1:
+                        imgui.same_line()
+            finally:
+                imgui.end_popup()
 
-        if kind == "float":
-            c, nv = imgui.input_float("##v", float(value or 0.0), step=f.step, format=f.format)
-            return c, float(nv)
+        if expanded and imgui.collapsing_header(f"RGB##{label}_rgb"):
+            imgui.push_item_width(120)
+            c, r = imgui.slider_float(f"R##{label}", r, 0.0, 1.0)
+            changed = changed or c
+            c, g = imgui.slider_float(f"G##{label}", g, 0.0, 1.0)
+            changed = changed or c
+            c, b = imgui.slider_float(f"B##{label}", b, 0.0, 1.0)
+            changed = changed or c
+            imgui.pop_item_width()
 
-        if kind == "float3":
-            vec = list(map(float, value)) if value is not None and len(value) >= 3 else [0.0, 0.0, 0.0]
-            c, nv = imgui.input_float3("##v", vec, format=f.format)
-            return c, list(nv)
+        return changed, (r, g, b)
 
-        if kind == "str":
-            c, nv = imgui.input_text("##v", str(value or ""))
-            return c, str(nv)
+    @staticmethod
+    def vector6_picker(
+        value,
+        label: str = "Düzenle",
+        uid: str = "",
+        components=None,
+        presets=None,
+        readonly: bool = False,
+    ):
+        changed = False
+        popup = f"##vector6_{uid or label}"
 
-        if kind == "color":
-            rgb = list(value[:3]) if (value and len(value) >= 3) else [0.5, 0.5, 0.5]
-            c, nv = color_edit3("", rgb)
-            if not c:
-                return False, None
-            alpha = value[3] if value and len(value) > 3 else 1.0
-            return True, [*nv, alpha]
+        if components is None or value is None:
+            return False, value
 
-        if kind == "enum":
-            choices = list(f.choices or [])
-            cur = str(value) if value is not None else ""
-            return _combo_items(choices, cur)
+        caption = (
+            "●"
+            if all(getattr(value, attr, False) for attr, _ in components)
+            else "◐"
+            if any(getattr(value, attr, False) for attr, _ in components)
+            else "○"
+        )
 
+        if imgui.button(f"{label} [{caption}]##btn_{uid or label}"):
+            imgui.open_popup(popup)
+
+        if imgui.begin_popup(popup):
+            try:
+                for attr, display in components:
+                    current = getattr(value, attr, 0.0)
+                    if isinstance(current, bool):
+                        c, v = imgui.checkbox(f"{display}##{uid}_{attr}", current)
+                    else:
+                        imgui.set_next_item_width(140)
+                        c, v = imgui.input_float(
+                            f"{display}##{uid}_{attr}",
+                            float(current or 0.0),
+                            0.0,
+                            0.0,
+                            "%.3f",
+                        )
+
+                    if c and not readonly:
+                        setattr(value, attr, v)
+                        changed = True
+
+                if presets and not readonly:
+                    imgui.separator()
+                    for i, (name, values) in enumerate(presets.items()):
+                        if imgui.button(f"{name}##{uid}_{i}"):
+                            for (attr, _), v in zip(components, values):
+                                setattr(value, attr, v)
+                            changed = True
+                        if i < len(presets) - 1:
+                            imgui.same_line()
+            finally:
+                imgui.end_popup()
+
+        return changed, value
+
+    def _draw_single_widget(self, f: Field, kind: str, value: Any) -> tuple[bool, Any]:
         if kind == "info":
-            imgui.text_disabled(str(value) if value is not None else "—")
-            return False, None
+            imgui.text_disabled("-" if value is None else str(value))
+            return False, value
 
         if kind == "section_ref":
-            if self.catalog is None:
-                imgui.text_disabled("(catalog yok)")
-                return False, None
-            cur = getattr(value, "name", "") if value else ""
-            c, picked = _combo_items(self.catalog.list_sections(), cur)
-            return (True, self.catalog.get_section(picked)) if c and picked else (False, None)
-
-        if kind == "material_ref":
-            if self.catalog is None:
-                imgui.text_disabled("(catalog yok)")
-                return False, None
-            cur = getattr(value, "name", "") if value else ""
-            c, picked = _combo_items(self.catalog.list_materials(), cur)
-            return (True, self.catalog.get_material(picked)) if c and picked else (False, None)
+            return self._draw_catalog_ref(f, value, "sections")
 
         if kind == "link_prop_ref":
-            if self.catalog is None:
-                imgui.text_disabled("(catalog yok)")
-                return False, None
-            cur = getattr(value, "name", "") if value else ""
-            c, picked = _combo_items(self.catalog.list_link_props(), cur)
-            return (True, self.catalog.get_link_prop(picked)) if c and picked else (False, None)
+            return self._draw_catalog_ref(f, value, "link_props")
 
         if kind == "string_select":
-            if self.catalog is not None and f.key == "section_name":
-                c, picked = _combo_items(self.catalog.list_area_sections(), str(value or ""))
-                return (True, picked) if c and picked is not None else (False, None)
-            c, nv = imgui.input_text("##v", str(value or ""))
-            return c, str(nv)
+            return self._draw_string_select(f, value)
 
-        imgui.text_disabled(repr(value)[:80] if value is not None else "—")
-        return False, None
+        if kind == "float3":
+            vals = list(value) if value is not None and len(value) >= 3 else [0.0, 0.0, 0.0]
+            changed, new_vals = imgui.input_float3(f"##{f.key}", [float(x) for x in vals[:3]], f.format)
+            return changed, tuple(new_vals) if changed else value
 
+        if value is None and kind not in ("str", "color", "bool"):
+            imgui.text_disabled("Yok (None)")
+            return False, value
 
-# ----------------------------------------------------------------------
-# Yardımcılar
-# ----------------------------------------------------------------------
-def _combo_items(names: list[str], cur: str) -> tuple[bool, str | None]:
-    items = list(names)
-    if cur and cur not in items:
-        items.insert(0, cur)
-    if not items:
-        return False, None
-    idx = items.index(cur) if cur in items else -1
-    changed, new_idx = imgui.combo("##v", idx, items)
-    if not changed or not (0 <= new_idx < len(items)):
-        return False, None
-    return True, items[new_idx]
+        if kind == "str":
+            return imgui.input_text(f"##{f.key}", "" if value is None else str(value))
 
+        if kind == "color":
+            return self.color_edit3("", value)
 
-def _deep_copy(v: Any) -> Any:
-    try:
-        return copy.deepcopy(v)
-    except Exception:
-        return dict(v) if isinstance(v, dict) else v
+        if kind == "dataclass_ref":
+            return self._draw_dataclass_ref_widget(f, value)
 
+        if kind == "readonly":
+            s = repr(value)
+            if len(s) > 80:
+                s = s[:77] + "..."
+            imgui.text_disabled(s)
+            if imgui.is_item_hovered():
+                imgui.set_tooltip(repr(value))
+            return False, value
 
-def _normalize_value(kind: str, raw: Any) -> Any:
-    if kind == "float3" and raw is not None:
-        return [float(raw[0]), float(raw[1]), float(raw[2])]
-    return raw
+        if kind == "bool":
+            return imgui.checkbox(f"##{f.key}", bool(value))
 
+        if kind == "int":
+            return imgui.input_int(f"##{f.key}", int(value or 0), step=int(f.step))
 
-def _read_attr_path(obj: Any, path: str) -> Any:
-    cur = obj
-    for part in path.split("."):
-        if cur is None or not hasattr(cur, part):
-            return None
-        cur = getattr(cur, part)
-    return cur
+        if kind == "float":
+            return imgui.input_float(
+                f"##{f.key}",
+                float(value or 0.0),
+                f.step,
+                f.step * 10,
+                f.format,
+            )
 
+        if kind == "enum":
+            if isinstance(value, Enum):
+                enum_type = type(value)
+                options = list(enum_type)
+                current = options.index(value)
+                changed, selected = imgui.combo(
+                    f"##{f.key}",
+                    current,
+                    [item.name for item in options],
+                )
+                return changed, (options[selected] if changed else value)
+            if f.choices:
+                cur = str(value) if value is not None else ""
+                idx = f.choices.index(cur) if cur in f.choices else 0
+                changed, selected = imgui.combo(f"##{f.key}", idx, f.choices)
+                return changed, (f.choices[selected] if changed else value)
+            imgui.text_disabled("Geçersiz enum")
+            return False, value
 
-def _is_proxy_target(obj: Any) -> bool:
-    """Viewport proxy'leri gibi adaptörsüz hedefleri tespit eder."""
-    name = type(obj).__name__
-    return name.startswith("Viewport") or name.endswith("Proxy")
+        if kind == "list":
+            imgui.text(str(value))
+            return False, value
 
+        imgui.text_disabled(f"Desteklenmeyen: {kind}")
+        return False, value
 
-def _try_write_attr_path(obj: Any, path: str, value: Any) -> bool:
-    parts = path.split(".")
-    cur = obj
-    for part in parts[:-1]:
-        if cur is None or not hasattr(cur, part):
+    def _draw_catalog_ref(self, f: Field, value: Any, container_attr: str) -> tuple[bool, Any]:
+        proj = self._resolve_project()
+        if proj is None:
+            imgui.text_disabled("<proje yok>")
+            return False, value
+        cont = getattr(proj, container_attr, None) or {}
+        cur_name = value if isinstance(value, str) else getattr(value, "name", "")
+        changed = False
+        if imgui.begin_combo(f"##{f.key}", cur_name or "<yok>"):
+            if imgui.selectable("<yok>", not cur_name)[0]:
+                changed = True
+                value = None
+            for k, v in sorted(cont.items()):
+                c, _ = imgui.selectable(k, k == cur_name)
+                if c:
+                    changed = True
+                    value = v
+            imgui.end_combo()
+        return changed, value
+
+    def _draw_string_select(self, f: Field, value: Any) -> tuple[bool, Any]:
+        choices = list(f.choices or [])
+        if not choices and f.key == "section_name":
+            proj = self._resolve_project()
+            area_secs = getattr(proj, "area_sections", None) or {}
+            choices = sorted(area_secs.keys())
+        cur = str(value) if value is not None else ""
+        if not choices:
+            return imgui.input_text(f"##{f.key}", cur)
+        if cur and cur not in choices:
+            choices = [cur] + choices
+        idx = choices.index(cur) if cur in choices else 0
+        changed, selected = imgui.combo(f"##{f.key}", idx, choices)
+        return changed, (choices[selected] if changed else value)
+
+    def _draw_multi_action(self, objs: list[Any], f: Field) -> None:
+        action = f.action
+        if not action:
+            return
+        if not action.enabled:
+            imgui.text_disabled("-")
+            return
+
+        if action.schema:
+            schema = PICKER_SCHEMAS.get(action.schema)
+            if schema is None:
+                imgui.text_disabled(f"Bilinmeyen şema: {action.schema}")
+                return
+            if len(objs) == 1:
+                val = getattr(objs[0], f.key, None)
+                if val is None:
+                    imgui.text_disabled("Atanmamış")
+                    return
+                uid = f"{getattr(objs[0], 'unique_id', id(objs[0]))}_{f.key}"
+                changed, new_val = self.vector6_picker(
+                    value=val,
+                    label=action.label,
+                    uid=uid,
+                    **schema,
+                )
+                if changed:
+                    setattr(objs[0], f.key, new_val)
+                    self._mark_dirty_for(objs)
+            else:
+                if self._multi_vector6_picker(objs, f.key, action.label, **schema):
+                    self._mark_dirty_for(objs)
+            return
+
+        target_arg = objs[0] if len(objs) == 1 else list(objs)
+        if action.command is not None:
+            if imgui.button(f"{action.label}##cmd_{f.key}"):
+                c = action.command(target_arg) if callable(action.command) else action.command
+                if c is not None and self.app is not None and hasattr(self.app, "put_command"):
+                    self.app.put_command(c)
+            return
+
+        if action.callback is not None:
+            if imgui.button(f"{action.label}##cb_{f.key}"):
+                action.callback(target_arg, self.app)
+
+    def _multi_vector6_picker(
+        self,
+        objs: list[Any],
+        key: str,
+        label: str = "Düzenle",
+        components=None,
+        presets=None,
+    ) -> bool:
+        if not components:
             return False
-        cur = getattr(cur, part)
-    last = parts[-1]
-    if cur is None or not hasattr(cur, last):
-        return False
-    try:
-        old = getattr(cur, last)
-        if hasattr(old, "dtype") and hasattr(old, "shape"):
-            import numpy as np
-            setattr(cur, last, np.asarray(value, dtype=old.dtype))
-        else:
-            setattr(cur, last, value)
-        return True
-    except Exception:
-        return False
+        vals = [getattr(o, key, None) for o in objs if getattr(o, key, None) is not None]
+        if not vals:
+            imgui.text_disabled("Atanmamış")
+            return False
+
+        any_changed = False
+        popup = f"##multi_v6_{key}_{id(self)}"
+        if imgui.button(f"{label} ({len(vals)} adet)##btn_mv6_{key}"):
+            imgui.open_popup(popup)
+
+        if imgui.begin_popup(popup):
+            try:
+                for attr, display in components:
+                    comp_vals = [getattr(v, attr, 0.0) for v in vals]
+                    first = comp_vals[0]
+                    is_same = all(
+                        (x == first) if isinstance(first, bool) else abs(float(x) - float(first)) <= 1e-9
+                        for x in comp_vals
+                    )
+                    if isinstance(first, bool):
+                        lbl = display if is_same else f"{display} (Farklı)"
+                        c, new_v = imgui.checkbox(
+                            f"{lbl}##mv6_{key}_{attr}", first if is_same else False
+                        )
+                        if c:
+                            for v in vals:
+                                setattr(v, attr, bool(new_v))
+                            any_changed = True
+                    else:
+                        imgui.set_next_item_width(140)
+                        lbl = display if is_same else f"{display} (Farklı)"
+                        c, new_v = imgui.input_float(
+                            f"{lbl}##mv6_{key}_{attr}",
+                            float(first) if is_same else 0.0,
+                            0.0,
+                            0.0,
+                            "%.3f",
+                        )
+                        if c:
+                            for v in vals:
+                                setattr(v, attr, float(new_v))
+                            any_changed = True
+
+                if presets:
+                    imgui.separator()
+                    for i, (name, p_values) in enumerate(presets.items()):
+                        if imgui.button(f"{name}##mv6_{key}_{i}"):
+                            for v in vals:
+                                for (attr, _), pv in zip(components, p_values):
+                                    setattr(v, attr, pv)
+                            any_changed = True
+                        if i < len(presets) - 1:
+                            imgui.same_line()
+            finally:
+                imgui.end_popup()
+        return any_changed
+
+    def _draw_dataclass_ref_widget(self, f: Field, value: Any) -> tuple[bool, Any]:
+        proj = self._resolve_project()
+        if proj is None:
+            imgui.text_disabled("<proje yok>")
+            return False, value
+        container_attr = None
+        for attr in (
+            "materials",
+            "sections",
+            "area_sections",
+            "link_props",
+            "load_patterns",
+            "load_cases",
+            "combinations",
+            "stories",
+        ):
+            cont = getattr(proj, attr, None) or {}
+            if cont and any(type(v).__name__ == type(value).__name__ for v in cont.values()):
+                container_attr = attr
+                break
+        if container_attr is None:
+            imgui.text_disabled(f"<{type(value).__name__} referansı>")
+            return False, value
+        cont = getattr(proj, container_attr)
+        cur_name = getattr(value, "name", "")
+        changed = False
+        if imgui.begin_combo(f"##{f.key}", cur_name or "<yok>"):
+            if imgui.selectable("<yok>", not value)[0]:
+                changed = True
+                value = None
+            for k, v in sorted(cont.items()):
+                c, _ = imgui.selectable(k, k == cur_name)
+                if c:
+                    changed = True
+                    value = v
+            imgui.end_combo()
+        return changed, value

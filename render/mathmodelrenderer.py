@@ -5,7 +5,6 @@ import numpy as np
 from OpenGL.GL import *
 from pyglm import glm
 
-from logging_config import CadLogger
 from render.element_renderer import (
     AreaRenderer,
     FrameRenderer,
@@ -19,7 +18,9 @@ from render.element_renderer import (
 )
 from render.gl_utils import mat4_data
 from render.pickpass import PickPass
+from render.selection_overlay import SelectionOverlay
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 
@@ -78,7 +79,22 @@ class MathModelRenderer:
         self.center = np.zeros(3)
         self.size = 1.0
 
+        self.sel_overlay = SelectionOverlay()
+        self.sel_overlay.bind_pairs_provider(self._renderer_element_pairs)
+
         self._bind_color_func()
+
+    def _renderer_element_pairs(self):
+        return (
+            (self.point_r, self._render_elements["points"]),
+            (self.line_r, self._render_elements["lines"]),
+            (self.polygon_r, self._render_elements["polygons"]),
+            (self.solid_r, self._render_elements["solids"]),
+            (self.frame_r, self._render_elements["frames"]),
+            (self.node_r, self._render_elements["nodes"]),
+            (self.area_r, self._render_elements["areas"]),
+            (self.link_r, self._render_elements["links"]),
+        )
 
     def _bind_color_func(self):
         for r in (
@@ -242,6 +258,8 @@ class MathModelRenderer:
                 renderer.update_colors(elements, get_color)
             if renderer.simple_cbo is not None:
                 renderer.update_simple_colors(elements, get_color)
+        if getattr(self, "sel_overlay", None) is not None:
+            self.sel_overlay.mark_dirty()
 
     def _get_final_color(self, element):
         preview = self.assoc_preview
@@ -307,6 +325,9 @@ class MathModelRenderer:
             self._render_shaded(mvp, cpos, v, p, visible_ids)
         else:
             self._render_simple(mvp, visible_ids)
+
+        if getattr(self, "sel_overlay", None) is not None:
+            self.sel_overlay.render(mvp, self.w, self.h)
 
         if force_id_pass and self.pick_s is not None:
             self._render_id_pass(mvp, visible_ids)
@@ -449,6 +470,8 @@ class MathModelRenderer:
         self.size = float(np.linalg.norm(hi - lo)) or 1.0
 
     def cleanup(self):
+        if getattr(self, "sel_overlay", None) is not None:
+            self.sel_overlay.cleanup()
         for r in (
             self.point_r, self.line_r, self.polygon_r, self.solid_r,
             self.frame_r, self.node_r, self.area_r, self.link_r,

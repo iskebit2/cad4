@@ -72,6 +72,9 @@ class ProjectService:
             logger.debug(f"[Project Service] ui reset_all:")
             self.app.ui.reset_all()
 
+        if getattr(self.app, "window", None) is not None:
+            self.app.window.set_title(model_text)
+
         # Proje değişiminde pencere durumlarını da sıfırla.
         for service_name in ("visibility_service", "plane_service", "draw_service"):
             service = getattr(self.app, service_name, None)
@@ -87,6 +90,12 @@ class ProjectService:
         reset_analysis = getattr(analysis, "reset", None)
         if callable(reset_analysis):
             reset_analysis()
+
+        sel_mgr = self._resolve_sel_mgr()
+        if sel_mgr is not None:
+            if hasattr(sel_mgr, "bind_model"):
+                sel_mgr.bind_model(project.math_model, project.scene)
+            sel_mgr.clear()
 
         logger.debug(f"[Project Service] _bind_engine_project:")
         self._bind_engine_project(project)
@@ -108,7 +117,7 @@ class ProjectService:
         self.replace(
             proj,
             path=str(target),
-            model_text=f"MODEL: {target.name}",
+            model_text=f"CAD4 | {target.name}",
         )
         return proj
 
@@ -243,8 +252,10 @@ class ProjectService:
             if hasattr(grid_r, "mark_dirty"):
                 grid_r.mark_dirty()
 
-        sel_mgr = getattr(eng, "sel_mgr", None)
+        sel_mgr = self._resolve_sel_mgr()
         if sel_mgr is not None:
+            if hasattr(sel_mgr, "bind_model"):
+                sel_mgr.bind_model(project.math_model, project.scene)
             sel_mgr.clear()
 
         if hasattr(eng, "clear_hover"):
@@ -328,3 +339,10 @@ class ProjectService:
         ui.on_project_changed()
         if unit_changed:
             ui.on_unit_changed()
+
+    def _resolve_sel_mgr(self):
+        sel_mgr = getattr(self.app, "sel_mgr", None)
+        if sel_mgr is not None:
+            return sel_mgr
+        eng = getattr(self.app, "engine", None)
+        return getattr(eng, "sel_mgr", None) if eng is not None else None

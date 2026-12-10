@@ -72,8 +72,12 @@ def _open_panel(app, cmd: OpenPanel) -> CommandResult:
     spec = reg.get(cmd.name)
     if spec is None:
         return CommandResult(handled=True, message=f"Panel bulunamadı: {cmd.name}", level="warn")
-    if not reg.open(cmd.name, **cmd.kwargs):
-        return CommandResult(handled=True, message=f"Panel instance yok: {cmd.name}", level="warn")
+    try:
+        opened = reg.open(cmd.name, **(cmd.kwargs or {}))
+    except TypeError as exc:
+        return CommandResult(handled=True, message=f"Panel argüman hatası ({cmd.name}): {exc}", level="error")
+    if not opened:
+        return CommandResult(handled=True, message=f"Panel açılamadı: {cmd.name}", level="warn")
     return CommandResult(handled=True, message=f"Panel açıldı: {spec.title}")
 
 

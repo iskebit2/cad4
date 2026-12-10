@@ -152,30 +152,60 @@ class WindSceneAdapter:
         engine_data: dict[str, Any] | None = None,
         direction: tuple[float, float, float] | None = None,
     ) -> None:
-        if not hasattr(project.loads, "wind_zones"):
+        from domain.definition import WindZone
+
+        proj_unit = WindSceneAdapter._project_unit_system(project)
+        wind_to_project = WindSceneAdapter._length_scale(
+            WindSceneAdapter.WIND_UNIT_SYSTEM, proj_unit
+        )
+
+        scaled_zones: list[WindZone] = []
+        for zone in zones:
+            coords_project = (
+                np.asarray(getattr(zone, "coords", []), dtype=float) * wind_to_project
+            ).tolist()
+            cpe10_pair = WindSceneAdapter._coefficient_pair(getattr(zone, "cpe10", (0.0, 0.0)))
+            cpe1_pair = WindSceneAdapter._coefficient_pair(getattr(zone, "cpe1", (0.0, 0.0)))
+
+            scaled_zones.append(
+                WindZone(
+                    label=str(getattr(zone, "label", "")),
+                    surface=str(getattr(zone, "surface", "")),
+                    table_type=str(getattr(zone, "table_type", "")),
+                    table_type_dir=str(getattr(zone, "table_type_dir", "")),
+                    pitch=float(getattr(zone, "pitch", 0.0)),
+                    coords=coords_project,
+                    cpe10=cpe10_pair,
+                    cpe1=cpe1_pair,
+                )
+            )
+
+        if not hasattr(project.loads, "wind_zones") or project.loads.wind_zones is None:
             project.loads.wind_zones = {}
-        project.loads.wind_zones[direction_key] = list(zones)
+        project.loads.wind_zones[direction_key] = scaled_zones
 
         if engine_data is None:
             return
 
-        proj_unit = WindSceneAdapter._project_unit_system(project)
-        wind_to_project = WindSceneAdapter._length_scale(WindSceneAdapter.WIND_UNIT_SYSTEM, proj_unit)
+        zones_cpe10: list[dict[str, Any]] = []
+        zones_cpe1: list[dict[str, Any]] = []
 
-        zone_data = []
-        for zone in zones:
-            coords = np.asarray(zone.coords, dtype=float)
-            coords_project = (coords * wind_to_project).tolist()
-            zone_data.append({
+        for zone in scaled_zones:
+            base = {
                 "label": zone.label,
                 "surface": zone.surface,
                 "table_type": zone.table_type,
                 "table_type_dir": zone.table_type_dir,
-                "pitch": float(zone.pitch),
-                "coords": coords_project,
-                "cpe10": list(WindSceneAdapter._coefficient_pair(zone.cpe10)),
-                "cpe1": list(WindSceneAdapter._coefficient_pair(zone.cpe1)),
-            })
+                "pitch": zone.pitch,
+                "coords": zone.coords,
+                "cpe10": list(zone.cpe10),
+                "cpe1": list(zone.cpe1),
+            }
+            zones_cpe10.append({**base, "cpe": list(zone.cpe10)})
+            zones_cpe1.append({**base, "cpe": list(zone.cpe1)})
+
+        if not hasattr(project.loads, "wind_results") or project.loads.wind_results is None:
+            project.loads.wind_results = {}
 
         project.loads.wind_results[direction_key] = WindResult(
             direction=tuple(direction or (0.0, 0.0, 0.0)),
@@ -183,14 +213,9 @@ class WindSceneAdapter:
             q_b=float(engine_data["q_b"]),
             z_ref=float(engine_data["z_ref"]),
             e=float(engine_data["e"]),
-            zones_cpe10=zone_data,
-            zones_cpe1=[
-                {
-                    **zone,
-                    "cpe": list(WindSceneAdapter._coefficient_pair(source.cpe1)),
-                }
-                for zone, source in zip(zone_data, zones)
-            ],
+            zones_cpe10=zones_cpe10,
+            zones_cpe1=zones_cpe1,
+            unit_system=proj_unit,
         )
 
     @staticmethod

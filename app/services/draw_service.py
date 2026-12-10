@@ -109,13 +109,17 @@ class DrawService(SnapQueryMixin):
             return False
 
         active_vp = self._active_vp()
-        target, _, _ = self._query_snap(x, y, active_vp)
-        if target is None:
+        target, is_snap, _ = self._query_snap(x, y, active_vp)
+
+        # Snap doğrudan Node veya Point döndürdüyse altındaki tekil Point referansını al
+        if isinstance(target, Node):
+            target = target.point
+        elif target is None:
             target = self._screen_to_plane_point(x, y, active_vp)
+
         if target is None:
             return True
 
-        # Sahnedeki mevcut Point ile koordinat eşleşmesi varsa o örneği kullan (ortak düğüm)
         target = self._resolve_existing_point(target)
 
         if self.mode == "point":
@@ -214,13 +218,34 @@ class DrawService(SnapQueryMixin):
         return self.link_prop_name or "LINK1"
     
     def _resolve_existing_point(self, pt: Point) -> Point:
-        """Aynı koordinatta kayıtlı bir Point veya Node.point varsa onu döndürür."""
+        """Aynı koordinatta kayıtlı bir Node.point veya Point varsa onu döndürür."""
+        if isinstance(pt, Node):
+            return pt.point
+
         app = self.app
         project = getattr(app, "current_project", None) if app is not None else None
         math_model = getattr(project, "math_model", None) if project is not None else None
         if math_model is None:
             return pt
 
+        # 1) Öncelik: Mevcut yapısal Node'ların Point referansları
+        nodes = getattr(math_model, "nodes", None)
+        if isinstance(nodes, dict):
+            best_nd_pt: Point | None = None
+            best_dist = 1e-2
+            for nd in nodes.values():
+                nd_pt = getattr(nd, "point", None)
+                if isinstance(nd_pt, Point):
+                    if nd_pt is pt or nd_pt.unique_id == pt.unique_id:
+                        return nd_pt
+                    d = nd_pt.distance_to(pt)
+                    if d < best_dist:
+                        best_dist = d
+                        best_nd_pt = nd_pt
+            if best_nd_pt is not None:
+                return best_nd_pt
+
+        # 2) İkincil: Saf geometrik Point havuzu
         pts = getattr(math_model, "points", None)
         if isinstance(pts, dict):
             if getattr(pt, "unique_id", None) in pts:
@@ -229,12 +254,6 @@ class DrawService(SnapQueryMixin):
                 if self._same(existing, pt):
                     return existing
 
-        nodes = getattr(math_model, "nodes", None)
-        if isinstance(nodes, dict):
-            for nd in nodes.values():
-                nd_pt = getattr(nd, "point", None)
-                if isinstance(nd_pt, Point) and self._same(nd_pt, pt):
-                    return nd_pt
         return pt
 
     def _ensure_node_for_point(self, pt: Point) -> Node:
@@ -399,17 +418,12 @@ class DrawService(SnapQueryMixin):
         return [*u_a, *u_b, *v_a, *v_b]
 
     def handle_click(self, x: float, y: float, button: int) -> bool:
-        if button == 2:
-            if self.is_active:
-                self._consumed.add(button)
-            self.close()
-            return True
-        if button == 1:
+        if button == 1:                    # RIGHT → iptal
             if self.is_active:
                 self._consumed.add(button)
             self.cancel()
             return True
-        if button != 0:
+        if button != 0:                    # MIDDLE ve diğerleri → dokunma
             return False
         self._consumed.add(button)
         self.on_mouse_click(x, y)

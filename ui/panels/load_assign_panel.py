@@ -20,7 +20,7 @@ _NON_AREA_PRESET_CATEGORIES = {"hazir_kiris_senaryolari"}
 class LoadAssignPanel(PanelBase):
     __abstract__ = False
     panel_name = "load_assign"
-    title = "Hazır Alan Yükleri"
+    title = "Load Assign Panel"
     category = Category.LOADS
     quick = False
     context = ("project", "selection_polygons", "patterns")

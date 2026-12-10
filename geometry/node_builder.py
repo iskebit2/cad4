@@ -190,15 +190,16 @@ class NodeBuilder:
     # SPRING SEMBOLLERİ (spring_u1..u3, spring_r1..r3)
     # ------------------------------------------------------------------
     def _build_springs(self, node: Node, center: np.ndarray, vlist: list, ilist: list) -> bool:
+        spring = getattr(node, "spring", None)
         su = (
-            ("x", float(getattr(node, "spring_u1", 0.0) or 0.0)),
-            ("y", float(getattr(node, "spring_u2", 0.0) or 0.0)),
-            ("z", float(getattr(node, "spring_u3", 0.0) or 0.0)),
+            ("x", float(getattr(spring, "u1", 0.0) or 0.0)),
+            ("y", float(getattr(spring, "u2", 0.0) or 0.0)),
+            ("z", float(getattr(spring, "u3", 0.0) or 0.0)),
         )
         sr = (
-            ("x", float(getattr(node, "spring_r1", 0.0) or 0.0)),
-            ("y", float(getattr(node, "spring_r2", 0.0) or 0.0)),
-            ("z", float(getattr(node, "spring_r3", 0.0) or 0.0)),
+            ("x", float(getattr(spring, "r1", 0.0) or 0.0)),
+            ("y", float(getattr(spring, "r2", 0.0) or 0.0)),
+            ("z", float(getattr(spring, "r3", 0.0) or 0.0)),
         )
 
         segs: list[list[float]] = []

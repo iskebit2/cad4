@@ -6,8 +6,8 @@ from typing import Any
 
 import numpy as np
 from imgui_bundle import imgui
+
 import app.commands as cmd
-# from app.commands.impl import RefreshGeometry, ToggleRenderFlag, UpdateElementFields
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import PolygonType
 from domain.definition import WindDirectionResult
@@ -17,25 +17,15 @@ from ui.base.panel_base import Category, PanelBase
 
 logger = CadLogger.get(__name__)
 
-_WIND_MATH_KEYS = ("frame", "node", "link", "area")
-
 
 class WindAnalysisPanel(PanelBase):
-    __abstract__ = False
     panel_name = "wind"
     title = "Rüzgar Analizi"
     category = Category.LOADS
     quick = True
-    context = ("project", "engine")
+    context = ()
     uses_draft = False
     show_apply_bar = True
-    preview_flags = {
-        # "polygon": True,
-        # "zones": True,
-        # "loads": False,
-        # "grid": False,
-        # "lines": False,
-    }
 
     width = 800
     height = 600
@@ -43,13 +33,29 @@ class WindAnalysisPanel(PanelBase):
 
     def __init__(self, app=None, **overrides):
         super().__init__(app=app, **overrides)
-        self.project = None
         self.selected_dir_key: str | None = None
-        self._math_snapshot: dict[str, bool] | None = None
         self._committed_snapshot: dict[Any, dict] | None = None
 
+    # ------------------------------------------------------------------
+    # Yaşam Döngüsü & Yardımcılar
+    # ------------------------------------------------------------------
+    def _emit(self, command: Any) -> None:
+        if self.app is not None and hasattr(self.app, "put_command"):
+            self.app.put_command(command)
+
+    def open(self, **kw) -> None:
+        super().open(**kw)
+        self._committed_snapshot = self._snapshot_wind_data()
+
+    def _on_context_ready(self) -> None:
+        self._committed_snapshot = self._snapshot_wind_data()
+
+    def on_project_changed(self) -> None:
+        self.selected_dir_key = None
+        self._committed_snapshot = self._snapshot_wind_data()
+
     def has_pending_changes(self) -> bool:
-        proj = self._project()
+        proj = self._resolve_project()
         if proj is None or self._committed_snapshot is None:
             return False
         for uid, p in proj.math_model.polygons.items():
@@ -60,7 +66,7 @@ class WindAnalysisPanel(PanelBase):
         return False
 
     def _snapshot_wind_data(self) -> dict[Any, dict]:
-        proj = self._project()
+        proj = self._resolve_project()
         if proj is None:
             return {}
         return {
@@ -70,114 +76,68 @@ class WindAnalysisPanel(PanelBase):
 
     def on_apply_action(self) -> None:
         self._committed_snapshot = self._snapshot_wind_data()
-        proj = self._project()
+        proj = self._resolve_project()
         if proj is not None and proj.math_model is not None:
             proj.math_model.mark_dirty()
-        self.app.put_command(cmd.RefreshGeometry())
+        self._emit(cmd.RefreshGeometry())
 
     def on_reset_action(self) -> None:
         self._reset_analysis()
         self._committed_snapshot = self._snapshot_wind_data()
 
-    def set_context(self, ctx: dict) -> None:
-        super().set_context(ctx)
-        self.project = self._project()
-        self._committed_snapshot = self._snapshot_wind_data()
-
-    def open(self, **kw) -> None:
-        super().open(**kw)
-        # self._apply_math_preview(True)
-        # self._set_zones_visible(True)
-        self._committed_snapshot = self._snapshot_wind_data()
-
-    def close(self) -> None:
-        # self._apply_math_preview(False)
-        # self._set_zones_visible(False)
-        super().close()
-
-    def _project(self):
-        return getattr(self.app, "current_project", None) if self.app else None
-
-    def _get_engine(self):
-        return getattr(self.app, "engine", None) if self.app else None
-
-    # def _enqueue(self, cmd) -> None:
-    #     queue = getattr(self.app, "command_queue", None) if self.app else None
-    #     if queue is not None:
-    #         queue.put(cmd)
-
-    # def _set_zones_visible(self, visible: bool) -> None:
-        
-    #     self.app.put_command(cmd.ToggleZones(enabled=None))
-    #     # self._enqueue(ToggleRenderFlag(flag="zones", value=bool(visible)))
-
-    def _apply_math_preview(self, active: bool) -> None:
-        eng = self._get_engine()
-        if eng is None:
-            return
-        mmr = eng.renderer.math_model_renderer if eng.renderer else None
-        if mmr is None or not hasattr(mmr, "set_show"):
-            return
-        if active:
-            self._math_snapshot = dict(mmr.get_show()) if hasattr(mmr, "get_show") else None
-            for k in _WIND_MATH_KEYS:
-                mmr.set_show(k, False)
-        else:
-            if self._math_snapshot:
-                for k, v in self._math_snapshot.items():
-                    mmr.set_show(k, v)
-            self._math_snapshot = None
-
     def _apply_polygon_direction(self, poly, dir_key: str | None) -> None:
-        self.app.put_command(cmd.UpdateElementFields(
-                        element_uid=poly.unique_id,
-                        changes={"show_zones_direction": dir_key},
-                    ))
-        
+        self._emit(
+            cmd.UpdateElementFields(
+                element_uid=poly.unique_id,
+                changes={"show_zones_direction": dir_key},
+            )
+        )
 
+    # ------------------------------------------------------------------
+    # Ana Çizim
+    # ------------------------------------------------------------------
     def draw_content(self) -> None:
-        if self.project is None:
+        proj = self._resolve_project()
+        if proj is None:
             imgui.text_colored(
                 imgui.ImVec4(0.95, 0.55, 0.4, 1.0),
                 "Proje bağlı değil.",
             )
             return
 
-        self._draw_surface_selection()
+        self._draw_surface_selection(proj)
         imgui.separator()
-        self._draw_directions()
+        self._draw_directions(proj)
         imgui.separator()
-        self._draw_zone_editor_table()
+        self._draw_zone_editor_table(proj)
 
     def _reset_analysis(self) -> None:
-        if not self.project:
+        proj = self._resolve_project()
+        if proj is None:
             return
-        for p in self.project.math_model.polygons.values():
+        for p in proj.math_model.polygons.values():
             p.zone_children_by_direction = {}
             self._apply_polygon_direction(p, None)
-        wind = self._wind_state()
+        wind = self._wind_state(proj)
         wind["directions"] = {}
         self.selected_dir_key = None
-        self._set_zones_visible(False)
-        self.app.put_command(cmd.RefreshGeometry())
+        self._emit(cmd.RefreshGeometry())
 
-    def _draw_surface_selection(self) -> None:
+    # ------------------------------------------------------------------
+    # 1. Yüzey Seçimi
+    # ------------------------------------------------------------------
+    def _draw_surface_selection(self, proj) -> None:
         imgui.text_colored(
             imgui.ImVec4(0.85, 0.9, 0.95, 1.0),
             "Surface Polygon'lar",
         )
-        imgui.text_colored(
-            imgui.ImVec4(0.6, 0.6, 0.6, 1.0),
-            "(LOAD_AREA / SURFACE — yük analizine girecek)",
-        )
+        imgui.same_line()
+        imgui.text_disabled("(LOAD_AREA / SURFACE — yük analizine girecek)")
 
         candidates = [
-            p for p in self.project.math_model.polygons.values()
+            p for p in proj.math_model.polygons.values()
             if not getattr(p, "is_temporary", False)
-            and p.poly_type in (
-                PolygonType.LOAD_AREA,
-                PolygonType.SURFACE,
-            )
+            and p.poly_type in (PolygonType.LOAD_AREA, PolygonType.SURFACE)
         ]
 
         if not candidates:
@@ -187,13 +147,10 @@ class WindAnalysisPanel(PanelBase):
             )
             return
 
-        imgui.begin_child(
-            "##surface_list", imgui.ImVec2(0, 100),
-            imgui.ChildFlags_.borders,
-        )
+        imgui.begin_child("##surface_list", imgui.ImVec2(0, 100), imgui.ChildFlags_.borders)
         try:
             for p in sorted(candidates, key=lambda x: x.label or ""):
-                sel = getattr(p, "_wind_selected", False)
+                sel = bool(getattr(p, "_wind_selected", False))
                 changed, new_val = imgui.checkbox(
                     f"{p.label or 'Polygon'} (id={p.unique_id})##s_{p.unique_id}",
                     sel,
@@ -203,21 +160,22 @@ class WindAnalysisPanel(PanelBase):
         finally:
             imgui.end_child()
 
-        selected_count = sum(
-            1 for p in candidates if getattr(p, "_wind_selected", False)
-        )
+        selected_count = sum(1 for p in candidates if getattr(p, "_wind_selected", False))
         imgui.text_colored(
             imgui.ImVec4(0.6, 0.85, 0.7, 1.0),
             f"Seçili: {selected_count} polygon",
         )
 
-    def _draw_directions(self) -> None:
+    # ------------------------------------------------------------------
+    # 2. Rüzgar Yönleri
+    # ------------------------------------------------------------------
+    def _draw_directions(self, proj) -> None:
         imgui.text_colored(
             imgui.ImVec4(0.85, 0.9, 0.95, 1.0),
             "Rüzgar Yönleri ve Vektör Seçimi",
         )
 
-        wind = self._wind_state()
+        wind = self._wind_state(proj)
         directions = wind.get("directions", {}) or {}
 
         if not directions:
@@ -237,63 +195,53 @@ class WindAnalysisPanel(PanelBase):
             label_btn = f"Yön {key} : ({vec[0]:.1f}, {vec[1]:.1f}, {vec[2]:.1f})##dir_{key}"
             if imgui.selectable(label_btn, is_selected)[0]:
                 self.selected_dir_key = key
-                # self._set_zones_visible(True)
-                for p in self.project.math_model.polygons.values():
+                for p in proj.math_model.polygons.values():
                     self._apply_polygon_direction(p, key)
-                # self._enqueue(RefreshGeometry())
-                self.app.put_command(cmd.RefreshGeometry())
-                self.app.put_command(cmd.ToggleZones(enabled=True))
-
+                self._emit(cmd.RefreshGeometry())
+                self._emit(cmd.ToggleZones(enabled=True))
 
         if to_remove is not None:
-            self._remove_direction(to_remove)
+            self._remove_direction(proj, to_remove)
 
         if imgui.button("+ Yeni Yön", imgui.ImVec2(120, 0)):
-            self._add_default_direction()
+            self._add_default_direction(proj)
 
         imgui.same_line()
-
         selected_surfaces = [
-            p for p in self.project.math_model.polygons.values()
+            p for p in proj.math_model.polygons.values()
             if getattr(p, "_wind_selected", False)
         ]
         can_analyze = bool(directions) and bool(selected_surfaces)
-        if not can_analyze:
-            imgui.begin_disabled()
-        if imgui.button("Analiz Et", imgui.ImVec2(120, 0)):
-            self._run_analysis_all()
-        if not can_analyze:
-            imgui.end_disabled()
+        if self.action_button("Analiz Et", width=120, enabled=can_analyze):
+            self._run_analysis_all(proj)
 
         imgui.same_line()
-        if not directions:
-            imgui.begin_disabled()
-        if imgui.button("Analizi Temizle", imgui.ImVec2(140, 0)):
+        has_dirs = bool(directions)
+        if self.action_button("Analizi Temizle", width=140, enabled=has_dirs):
             self._reset_analysis()
-        imgui.same_line()
-        if imgui.button("Hide##sp_hide", imgui.ImVec2(80, 0)):
-            self.app.put_command(cmd.ToggleZones(enabled=None))
-        if not directions:
-            imgui.end_disabled()
 
-    def _remove_direction(self, key: str) -> None:
-        wind = self._wind_state()
+        imgui.same_line()
+        if self.action_button("Hide##sp_hide", width=80, enabled=has_dirs):
+            self._emit(cmd.ToggleZones(enabled=None))
+
+    def _remove_direction(self, proj, key: str) -> None:
+        wind = self._wind_state(proj)
         directions = wind.get("directions", {})
-        if key in directions:
-            del directions[key]
-        for p in self.project.math_model.polygons.values():
+        directions.pop(key, None)
+
+        for p in proj.math_model.polygons.values():
             if p.zone_children_by_direction and key in p.zone_children_by_direction:
                 p.zone_children_by_direction.pop(key, None)
-            next_dir = key if p.show_zones_direction != key else None
-            if p.show_zones_direction == key:
-                self._apply_polygon_direction(p, next_dir)
+            if getattr(p, "show_zones_direction", None) == key:
+                self._apply_polygon_direction(p, None)
+
         if self.selected_dir_key == key:
             remaining = list(directions.keys())
             self.selected_dir_key = remaining[0] if remaining else None
-        self.app.put_command(cmd.RefreshGeometry())
+        self._emit(cmd.RefreshGeometry())
 
-    def _wind_state(self) -> dict:
-        analysis = self.project.analysis
+    def _wind_state(self, proj) -> dict:
+        analysis = proj.analysis
         wind = analysis.wind
         if not isinstance(wind, dict):
             wind = {}
@@ -302,8 +250,8 @@ class WindAnalysisPanel(PanelBase):
             wind["directions"] = {}
         return wind
 
-    def _add_default_direction(self) -> None:
-        wind = self._wind_state()
+    def _add_default_direction(self, proj) -> None:
+        wind = self._wind_state(proj)
         dirs = wind["directions"]
         n = 1
         while f"{n:02d}" in dirs:
@@ -317,48 +265,45 @@ class WindAnalysisPanel(PanelBase):
         vec = presets[(n - 1) % len(presets)]
         dirs[f"{n:02d}"] = WindDirectionResult(w_dir=vec)
 
-    def _run_analysis_all(self) -> None:
+    def _run_analysis_all(self, proj) -> None:
         surfaces = [
-            p for p in self.project.math_model.polygons.values()
+            p for p in proj.math_model.polygons.values()
             if getattr(p, "_wind_selected", False)
         ]
         if not surfaces:
             return
 
-        wind = self._wind_state()
+        wind = self._wind_state(proj)
         directions = wind.get("directions", {})
         if not directions:
             return
 
         for dir_key, rec in directions.items():
             w_dir = getattr(rec, "w_dir", (1.0, 0.0, 0.0))
-            if isinstance(w_dir, np.ndarray):
-                vec = tuple(float(x) for x in w_dir)
-            elif isinstance(w_dir, (list, tuple)):
+            if isinstance(w_dir, (np.ndarray, list, tuple)):
                 vec = tuple(float(x) for x in w_dir)
             else:
                 vec = (1.0, 0.0, 0.0)
 
             points, polygons, wind_config = WindSceneAdapter.build_inputs_for_polygons(
-                self.project, surfaces,
+                proj, surfaces,
             )
             zones, engine_data = WindSceneAdapter.analyze(
                 points, polygons, wind_config, vec,
             )
-            self._assign_zones_to_polygons(zones, surfaces, dir_key)
-            WindSceneAdapter.store_zones(self.project, dir_key, zones, engine_data, vec)
+            self._assign_zones_to_polygons(proj, zones, surfaces, dir_key)
+            WindSceneAdapter.store_zones(proj, dir_key, zones, engine_data, vec)
             rec.engine = type("EngineMock", (), engine_data)()
 
         if not self.selected_dir_key or self.selected_dir_key not in directions:
             self.selected_dir_key = list(directions.keys())[0]
 
-        
         for p in surfaces:
             self._apply_polygon_direction(p, self.selected_dir_key)
-        self.app.put_command(cmd.RefreshGeometry())
+        self._emit(cmd.RefreshGeometry())
 
-    def _assign_zones_to_polygons(self, zones, surfaces, dir_key: str) -> None:
-        unit_system = self.project.unit_system
+    def _assign_zones_to_polygons(self, proj, zones, surfaces, dir_key: str) -> None:
+        unit_system = proj.unit_system
         if not isinstance(unit_system, UnitSystem):
             unit_system = UnitSystem.from_sap(unit_system)
         wind_to_project = float(
@@ -367,9 +312,7 @@ class WindAnalysisPanel(PanelBase):
             )
         )
 
-        by_name = {
-            (p.label or f"POLYGON_{p.unique_id}"): p for p in surfaces
-        }
+        by_name = {(p.label or f"POLYGON_{p.unique_id}"): p for p in surfaces}
 
         for p in surfaces:
             p.zone_children_by_direction[dir_key] = []
@@ -422,7 +365,10 @@ class WindAnalysisPanel(PanelBase):
                 "cpe1_override": None,
             })
 
-    def _draw_zone_editor_table(self) -> None:
+    # ------------------------------------------------------------------
+    # 3. Zone & Cpe Düzenleyicisi
+    # ------------------------------------------------------------------
+    def _draw_zone_editor_table(self, proj) -> None:
         imgui.text_colored(
             imgui.ImVec4(0.85, 0.9, 0.95, 1.0),
             "Zone ve Basınç Katsayıları (Cpe & Tasarım Yükleri) Düzenleyicisi",
@@ -432,16 +378,18 @@ class WindAnalysisPanel(PanelBase):
             imgui.text_colored(imgui.ImVec4(0.9, 0.6, 0.5, 1.0), "Lütfen yukarıdan bir Rüzgar Yönü seçin.")
             return
 
-        wind_state = self._wind_state()
+        wind_state = self._wind_state(proj)
         directions = wind_state.get("directions", {})
         dir_rec = directions.get(self.selected_dir_key)
 
         if not dir_rec:
-            imgui.text_colored(imgui.ImVec4(0.9, 0.6, 0.5, 1.0), f"Yön {self.selected_dir_key} için analiz verisi bulunamadı.")
+            imgui.text_colored(
+                imgui.ImVec4(0.9, 0.6, 0.5, 1.0),
+                f"Yön {self.selected_dir_key} için analiz verisi bulunamadı.",
+            )
             return
 
         imgui.spacing()
-
         flags = (
             imgui.TableFlags_.borders
             | imgui.TableFlags_.row_bg
@@ -461,7 +409,7 @@ class WindAnalysisPanel(PanelBase):
             imgui.table_setup_column("İşlemler", imgui.TableColumnFlags_.width_stretch, 100)
             imgui.table_headers_row()
 
-            for p_name, p in self.project.math_model.polygons.items():
+            for p_name, p in proj.math_model.polygons.items():
                 if getattr(p, "is_temporary", False):
                     continue
                 zones = (p.zone_children_by_direction or {}).get(self.selected_dir_key, [])
@@ -491,85 +439,44 @@ class WindAnalysisPanel(PanelBase):
                     c1_max = float(cpe1[1] if isinstance(cpe1, (list, tuple)) and len(cpe1) > 1 else c1_min)
 
                     imgui.table_set_column_index(4)
-                    changed_min, new_c10_min = imgui.input_float(f"##c10min_{p.unique_id}_{idx}", c10_min, 0.0, 0.0, "%.3f")
+                    changed_min, new_c10_min = imgui.input_float(
+                        f"##c10min_{p.unique_id}_{idx}", c10_min, 0.0, 0.0, "%.3f"
+                    )
                     if changed_min:
                         z["cpe10_override"] = (new_c10_min, c10_max)
-                        self.app.put_command(cmd.RefreshGeometry())
+                        self._emit(cmd.RefreshGeometry())
 
                     imgui.table_set_column_index(5)
-                    changed_max, new_c10_max = imgui.input_float(f"##c10max_{p.unique_id}_{idx}", c10_max, 0.0, 0.0, "%.3f")
+                    changed_max, new_c10_max = imgui.input_float(
+                        f"##c10max_{p.unique_id}_{idx}", c10_max, 0.0, 0.0, "%.3f"
+                    )
                     if changed_max:
                         z["cpe10_override"] = (c10_min, new_c10_max)
-                        self.app.put_command(cmd.RefreshGeometry())
+                        self._emit(cmd.RefreshGeometry())
 
                     imgui.table_set_column_index(6)
-                    changed_c1min, new_c1_min = imgui.input_float(f"##c1min_{p.unique_id}_{idx}", c1_min, 0.0, 0.0, "%.3f")
+                    changed_c1min, new_c1_min = imgui.input_float(
+                        f"##c1min_{p.unique_id}_{idx}", c1_min, 0.0, 0.0, "%.3f"
+                    )
                     if changed_c1min:
                         z["cpe1_override"] = (new_c1_min, c1_max)
-                        self.app.put_command(cmd.RefreshGeometry())
+                        self._emit(cmd.RefreshGeometry())
 
                     imgui.table_set_column_index(7)
-                    changed_c1max, new_c1_max = imgui.input_float(f"##c1max_{p.unique_id}_{idx}", c1_max, 0.0, 0.0, "%.3f")
+                    changed_c1max, new_c1_max = imgui.input_float(
+                        f"##c1max_{p.unique_id}_{idx}", c1_max, 0.0, 0.0, "%.3f"
+                    )
                     if changed_c1max:
                         z["cpe1_override"] = (c1_min, new_c1_max)
-                        self.app.put_command(cmd.RefreshGeometry())
+                        self._emit(cmd.RefreshGeometry())
 
                     imgui.table_set_column_index(8)
                     if z.get("cpe10_override") or z.get("cpe1_override"):
                         if imgui.button(f"Sıfırla##reset_{p.unique_id}_{idx}"):
                             z["cpe10_override"] = None
                             z["cpe1_override"] = None
-                            self.app.put_command(cmd.RefreshGeometry())
+                            self._emit(cmd.RefreshGeometry())
                     else:
                         imgui.text_colored(imgui.ImVec4(0.5, 0.5, 0.5, 1.0), "Orijinal")
 
             imgui.end_table()
-
-    def _open_wind_report_table(self, dir_rec, target_key: str) -> None:
-        from structload.windcalc.wind_results import create_cpe_summary_df
-
-        zones_list = []
-        for p in self.project.math_model.polygons.values():
-            if getattr(p, "is_temporary", False):
-                continue
-            for z in (p.zone_children_by_direction or {}).get(target_key, []):
-                cpe10 = z.get("cpe10_override") or z.get("cpe10", (0.0, 0.0))
-                cpe1 = z.get("cpe1_override") or z.get("cpe1", (0.0, 0.0))
-
-                class ZoneAdapter:
-                    def __init__(self, data, poly):
-                        self.label = data.get("label", "")
-                        self.surface = poly.label or f"Polygon_{poly.unique_id}"
-                        self.table_type = data.get("table_type", "")
-                        self.table_type_dir = 0.0
-                        self.pitch = data.get("pitch", 0.0)
-                        self.coords = data.get("coords", [])
-                        self.cpe10 = cpe10
-                        self.cpe1 = cpe1
-
-                zones_list.append(ZoneAdapter(z, p))
-
-        if not zones_list:
-            return
-
-        engine = getattr(dir_rec, "engine", None)
-        if engine is None:
-            from structload.windcalc.windengine import WindEngine
-            polygons_dict = {
-                str(p.unique_id): [str(v) for v in p.vertices or p.nodes]
-                for p in self.project.math_model.polygons.values()
-            }
-            w_dir_val = getattr(dir_rec, "w_dir", (1.0, 0.0, 0.0))
-            if isinstance(w_dir_val, np.ndarray):
-                w_dir_val = tuple(float(x) for x in w_dir_val)
-            engine = WindEngine(
-                points={},
-                polygons=polygons_dict,
-                w_dir=w_dir_val,
-            )
-
-        report_df = create_cpe_summary_df(zones_list, engine)
-        if self.app and hasattr(self.app, "show_popup_report"):
-            self.app.show_popup_report(report_df)
-        else:
-            logger.info("Rapor başlığı: %s, satır: %d", report_df.custom_title, len(report_df))

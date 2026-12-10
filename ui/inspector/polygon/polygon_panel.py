@@ -32,6 +32,7 @@ class PolygonPanel(InspectorPanel):
         self.project = None
         self.engine = None
         self.selection_polygons: list[Polygon] = []
+        self._forced_polygon_id: int = 0
         self.top_bar = TopBar(domain="polygon")
         self.geometry_tab = GeometryTab()
         self.assoc_tab = FrameAssocTab()
@@ -40,37 +41,67 @@ class PolygonPanel(InspectorPanel):
         self.wind_zones_tab = WindZonesTab()
         self.frame_transfer_tab = FrameTransferTab()
         self._active_tab = "geometry"
+        self._prev_tab = "geometry"
+
+    def open(self, polygon_id: int = 0, **kwargs) -> None:
+        self._forced_polygon_id = int(polygon_id) if polygon_id else 0
+        super().open(**kwargs)
+        self._sync_target_polygon()
 
     def _on_context_ready(self) -> None:
-        self._on_selection_changed(self.selection_polygons)
+        self._sync_target_polygon()
+
+    def _sync_target_polygon(self) -> None:
+        if self._forced_polygon_id and self.project is not None:
+            poly = self.project.math_model.polygons.get(self._forced_polygon_id)
+            if poly is not None:
+                self._on_selection_changed([poly])
+                self._sync_preview()
+                return
+        polys = [e for e in (self.selection_polygons or []) if isinstance(e, Polygon)]
+        if not polys and self.engine is not None:
+            sel_mgr = getattr(self.engine, "sel_mgr", None)
+            selected = sel_mgr.get_selected() if sel_mgr and hasattr(sel_mgr, "get_selected") else []
+            polys = [e for e in selected if isinstance(e, Polygon)]
+        self._on_selection_changed(polys)
+        self._sync_preview()
 
     def on_selection_changed(self, selected: list) -> None:
         if self.visible and self._active_tab == "assoc":
             return
+        self._forced_polygon_id = 0
         polys = [e for e in selected if isinstance(e, Polygon)]
         self._on_selection_changed(polys)
         self._sync_preview()
 
     def close(self) -> None:
+        self._release_assoc_mode()
+        super().close()
+
+    def _release_assoc_mode(self) -> None:
         self._clear_preview()
         if self.engine and getattr(self.engine, "input", None):
             self.engine.input.set_context_pick_handler(None)
-        super().close()
+
+    def draw(self) -> None:
+        super().draw()
+        # Pencere X tuşuyla kapandıysa veya gizlendiyse dispatch'i mutlaka bırak
+        if not self.visible:
+            self._release_assoc_mode()
 
     def draw_content(self) -> None:
-        self._update_pick_handler()
         if self.project is None:
+            self._release_assoc_mode()
             return
         self.top_bar.draw(self.ctx)
         imgui.separator()
-
         poly = self.ctx.primary if isinstance(self.ctx.primary, Polygon) else None
         if poly is None:
-            self._clear_preview()
+            self._release_assoc_mode()
             imgui.text_disabled("Sahnede bir polygon seçin.")
             return
-
         service = AreaToFrame(self.project)
+        prev_tab = self._active_tab
         if imgui.begin_tab_bar("##polygon_inspector_tabs"):
             if imgui.begin_tab_item("Geometri")[0]:
                 self._active_tab = "geometry"
@@ -98,6 +129,16 @@ class PolygonPanel(InspectorPanel):
                 self.frame_transfer_tab.draw(self.ctx, poly, service)
                 imgui.end_tab_item()
             imgui.end_tab_bar()
+
+        if prev_tab != self._active_tab:
+            if self._active_tab != "assoc":
+                self._release_assoc_mode()
+                # Assoc sırasında değişen sahne seçimini geri yükle
+                if self.engine is not None and getattr(self.engine, "sel_mgr", None):
+                    self.on_selection_changed(list(self.engine.sel_mgr.get_selected()))
+            else:
+                self._sync_preview()
+        self._update_pick_handler()
 
     def _update_pick_handler(self) -> None:
         if self.engine is None or getattr(self.engine, "input", None) is None:

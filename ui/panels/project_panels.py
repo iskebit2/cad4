@@ -12,10 +12,8 @@ from ui.base.panel_base import PanelBase
 
 class ProjectInfoPanel(PanelBase):
     panel_name = "project_info"
-    title = "Proje Bilgileri"
-    category = Category.MANAGEMENT
+    title = "Project Info Panel"
     quick = True
-    menu_label = "Proje Bilgileri"
     context = ("project",)
     uses_draft = True
     show_apply_bar = True

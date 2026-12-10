@@ -55,7 +55,7 @@ class CadApp:
         self.edit_controller: EditController | None = None
         self.panel_registry = PanelRegistry(self)
         self.ui: UIHost | None = None
-
+        self.window = None
         self._hover_listeners: list[Any] = []
         self._last_mouse_xy: tuple[float, float] | None = None
 
@@ -78,25 +78,35 @@ class CadApp:
         target = project if project is not None else Project()
         self.project_service.replace(target)
 
-    def init_engine(self, width: int | None = None, height: int | None = None) -> Engine:
-        if width is not None:
-            self.width = max(1, int(width))
-        if height is not None:
-            self.height = max(1, int(height))
+    def init_engine(self, window = None, no_gl: bool = False) -> Engine:
+        self.window = window
+        if window is not None:
+            self.width = max(1, int(window.width))
+            self.height = max(1, int(window.height))
 
         eng = Engine(self.width, self.height, self.command_queue)
-        eng.init_gl()
+
+        if no_gl:
+            eng.init_headless()
+        else:
+            eng.init_gl()
+
         self.engine = eng
 
-        self.viewport_manager = ViewportManager(eng)
-        eng.viewport_manager = self.viewport_manager
+        if not no_gl:
+            self.viewport_manager = ViewportManager(eng)
+            eng.viewport_manager = self.viewport_manager
 
         if eng.tools is not None:
             eng.tools.draw_mgr = self.draw_service
+
+        if not no_gl:
             eng.input.register(self.draw_service)
-            self.edit_controller = eng.tools.edit
-        else:
-            self.edit_controller = EditController(eng)
+
+        self.edit_controller = (
+            eng.tools.edit if eng.tools is not None
+            else EditController(eng)
+        )
 
         eng.input.register(self.pick_service)
 
@@ -105,7 +115,9 @@ class CadApp:
 
         if self.current_project is not None:
             self.project_service._bind_engine_project(self.current_project)
-        logger.info("[CadApp] Motor hazır")
+
+        logger.info("[CadApp] Motor hazır (%s)", "Headless" if no_gl else "OpenGL")
+
         return eng
 
     def attach_ui(self, ui_host: "UIHost") -> None:

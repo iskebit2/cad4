@@ -1,14 +1,16 @@
 # ui/base/panel_base.py
 from __future__ import annotations
 
-from copy import deepcopy
+import app.commands as cmd
+import copy as _copy
+import dataclasses as _dc
 from typing import Any
 
 from imgui_bundle import imgui
 
+from app.commands.base import BulkPlan
 from app.settings.categories import Category
 from ui.helpers.apply_bar import draw_apply_bar
-
 
 _STATUS_COLORS: dict[str, imgui.ImVec4] = {
     "info": imgui.ImVec4(0.6, 0.8, 0.6, 1.0),
@@ -17,6 +19,48 @@ _STATUS_COLORS: dict[str, imgui.ImVec4] = {
 }
 _DEFAULT_STATUS_COLOR = imgui.ImVec4(0.7, 0.7, 0.7, 1.0)
 
+def _snapshot_val(val: Any) -> Any:
+    if isinstance(val, (int, float, str, bool, type(None))):
+        return val
+    try:
+        return _copy.deepcopy(val)
+    except Exception:
+        return val
+
+
+def _apply_schema_field(el: Any, key: str, value: Any) -> None:
+    print(f"[setter] type={type(el).__name__} key={key} value={value} "
+          f"has_set_coords={hasattr(el, 'set_coords')}")
+    tname = type(el).__name__
+    if tname in ("Node", "Point") and key in ("x", "y", "z"):
+        pt = el if tname == "Point" else getattr(el, "point", None)
+        if pt is not None and hasattr(pt, "set_coords"):
+            nx = float(value) if key == "x" else pt.x
+            ny = float(value) if key == "y" else pt.y
+            nz = float(value) if key == "z" else pt.z
+            pt.set_coords(nx, ny, nz)
+            return
+    setattr(el, key, value)
+
+def _is_model_element(obj: Any) -> bool:
+        name = type(obj).__name__
+        if name.startswith("Viewport") or name.endswith("Proxy"):
+            return False
+        return hasattr(obj, "unique_id")
+
+def _same_val(a, b, depth: int = 0) -> bool:
+    if a is b:
+        return True
+    if depth > 2:
+        return False
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= 1e-9
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            return False
+        n = min(len(a), 8)
+        return all(_same_val(x, y, depth + 1) for x, y in zip(a[:n], b[:n]))
+    return a == b
 
 class PanelBase:
     __abstract__ = True
@@ -33,25 +77,25 @@ class PanelBase:
     visible: bool = False
     width: int = 480
     height: int = 600
-    pos_first_use: tuple[float, float] | None = None
-
-    _original: Any = None
-    draft: Any = None
-    _dirty: bool = False
+    pos_first_use: tuple[float, float] | None = (20.0, 20.0)
+    default_pos: tuple[float, float] | None = (20.0, 20.0)
     uses_draft: bool = True
     show_apply_bar: bool = True
     preview_flags: dict[str, bool] | None = None
-
     use_standard_layout: bool = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        if "panel_name" in cls.__dict__ and cls.__dict__["panel_name"]:
+        if cls.__dict__.get("panel_name"):
             cls.__abstract__ = False
 
     def __init__(self, app=None, **overrides):
         self.app = app
         self._preview_snapshot: dict[str, bool] | None = None
+        self._draft_data: list[Any] | None = None
+        self._draft_originals: list[Any] = []
+        self._dirty: bool = False
+        self._dirty_indices: set[int] = set()
         for k, v in overrides.items():
             setattr(self, k, v)
 
@@ -75,10 +119,11 @@ class PanelBase:
 
     def close(self) -> None:
         self._apply_preview(False)
-        self.visible = False
-        self._original = None
-        self.draft = None
+        self._draft_data = None
+        self._draft_originals = []
+        self._dirty_indices.clear()
         self._dirty = False
+        self.visible = False
 
     def set_context(self, ctx: dict) -> None:
         for key in self.context:
@@ -90,33 +135,104 @@ class PanelBase:
     def _on_context_ready(self) -> None:
         pass
 
+    def _draft_targets(self):
+        return None
+
+    def _draft_changed(self) -> None:
+        pass
+
     def _refresh_draft(self) -> None:
+        self._dirty_indices.clear()
         if not self.uses_draft:
-            self._original = None
-            self.draft = None
+            self._draft_data = None
             self._dirty = False
             return
-        project = self._resolve_project()
-        if project is None:
-            self._original = None
-            self.draft = None
+        targets = self._draft_targets()
+        if targets is None:
+            self._draft_data = None
+            self._draft_originals = []
             self._dirty = False
             return
-        self._original = project
-        self.draft = deepcopy(project)
+        if not isinstance(targets, (list, tuple)):
+            targets = [targets]
+        self._draft_originals = list(targets)
+        self._draft_data = [self._clone_for_draft(t) for t in self._draft_originals]
         self._dirty = False
 
     def reset(self) -> None:
         self._refresh_draft()
 
     def apply(self) -> bool:
-        if not self._dirty or self.draft is None:
+        if not self._dirty or self._draft_data is None:
             return False
-        self._emit_commands()
-        return True
+        indices = (
+            sorted(self._dirty_indices)
+            if self._dirty_indices
+            else list(range(len(self._draft_originals)))
+        )
+        plans: list[BulkPlan] = []
+        dirty_originals: list[Any] = []
+        for idx in indices:
+            if 0 <= idx < len(self._draft_originals) and idx < len(self._draft_data):
+                plan = self._build_plan(self._draft_originals[idx], self._draft_data[idx])
+                if plan is not None:
+                    plans.append(plan)
+                    dirty_originals.append(self._draft_originals[idx])
+        if plans:
+            self.app.put_command(cmd.BulkUpdate(plans=plans, setter=_apply_schema_field))
+            for orig in dirty_originals:
+                if hasattr(orig, "mark_dirty"):
+                    orig.mark_dirty()
+            self.app.put_command(cmd.RefreshGeometry())
 
-    def _emit_commands(self) -> None:
-        raise NotImplementedError
+        # orig henüz kuyruktaki komutla güncellenmediği için taslağı ezme; sadece dirty durumunu sıfırla
+        self._dirty_indices.clear()
+        self._dirty = False
+        self._draft_changed()
+        return bool(plans)
+
+    def _clone_for_draft(self, obj):
+        try:
+            c = _copy.copy(obj)
+            pt = getattr(c, "point", None)
+            if pt is not None:
+                pt_copy = _copy.copy(pt)
+                pt_copy.structural_node = None
+                c.point = pt_copy
+            for sub in ("restraint", "spring", "mass", "added_mass"):
+                sv = getattr(c, sub, None)
+                if sv is not None:
+                    setattr(c, sub, _copy.copy(sv))
+            return c
+        except Exception:
+            return obj
+
+    def _build_plan(self, orig, draft) -> BulkPlan | None:
+        if orig is draft:
+            return None
+        before: dict[str, Any] = {}
+        after: dict[str, Any] = {}
+
+        if _dc.is_dataclass(draft):
+            field_names = [f.name for f in _dc.fields(draft)]
+        else:
+            skip = {"point", "structural_node", "structural_elem", "needs_update", "connected"}
+            field_names = [k for k in vars(draft).keys() if not k.startswith("_") and k not in skip]
+
+        if type(draft).__name__ in ("Node", "Point"):
+            for coord in ("x", "y", "z"):
+                if coord not in field_names:
+                    field_names.append(coord)
+
+        for key in field_names:
+            old_val = getattr(orig, key, None)
+            new_val = getattr(draft, key, None)
+            if not _same_val(old_val, new_val):
+                before[key] = _snapshot_val(old_val)
+                after[key] = _snapshot_val(new_val)
+        if not after:
+            return None
+        return BulkPlan(element=orig, before=before, after=after)
 
     def draw(self) -> None:
         if not self.visible:
@@ -158,7 +274,6 @@ class PanelBase:
     def _on_apply_clicked(self) -> None:
         if self.uses_draft:
             if self.apply():
-                self._refresh_draft()
                 ui = getattr(self.app, "ui", None)
                 if ui is not None and hasattr(ui, "on_panel_applied"):
                     ui.on_panel_applied(self)
@@ -241,6 +356,33 @@ class PanelBase:
 
     def mark_dirty(self) -> None:
         self._dirty = True
+
+    def _apply_to_all(self, objs, key, value) -> None:
+        if key in ("x", "y", "z"):
+            print(f"[apply_to_all] key={key} objs={[id(o) for o in objs]} "
+                f"draft_ids={[id(d) for d in (self._draft_data or [])]}")
+        for o in objs:
+            setattr(o, key, value)
+        self._mark_dirty_for(objs)
+
+    def _set_field(self, objs, key, value) -> None:
+        for o in objs:
+            setattr(o, key, value)
+        self._mark_dirty_for(objs)
+
+    def _mark_dirty_for(self, objs) -> None:
+        if not self.uses_draft:
+            for o in objs:
+                if hasattr(o, "mark_dirty"):
+                    o.mark_dirty()
+            return
+        if self._draft_data:
+            for o in objs:
+                for idx, draft in enumerate(self._draft_data):
+                    if draft is o:
+                        self._dirty_indices.add(idx)
+                        break
+        self.mark_dirty()
 
     def queue(self):
         return getattr(self.app, "command_queue", None)

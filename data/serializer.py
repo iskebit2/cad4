@@ -13,19 +13,21 @@ from core.units import UnitSystem
 from data.enums import ENUM_REGISTRY, PolygonType
 from domain.grid import Grid, ObliqueAxis, Axis
 from domain.definition import (
-    AreaSection, AnalysisManager, AreaGravityLoad, AreaRefTemperatureLoad,
-    AreaStrainLoad, AreaSurfacePressureLoad, AreaTemperatureLoad,
-    AreaUniformLoad, AreaUniformToFrameLoad, AreaWindPressureLoad,
-    AutoSeismicTSC2018, ComboItem, FrameDistributedLoad, FrameGravityLoad,
-    FrameTemperatureLoad, GeneralProjectInfo, LinkProp, LinkPropLinear,
+    AreaLoadTransfer, AreaSection, AnalysisManager, AreaGravityLoad,
+    AreaRefTemperatureLoad, AreaStrainLoad, AreaSurfacePressureLoad,
+    AreaTemperatureLoad, AreaUniformLoad, AreaUniformToFrameLoad,
+    AreaWindPressureLoad, AutoSeismicTSC2018, ComboItem, FrameBaseLoadRecord,
+    FrameDistributedLoad, FrameGravityLoad, FrameTemperatureLoad,
+    FrameTransferRecord, GeneralProjectInfo, LinkProp, LinkPropLinear,
     LoadCase, LoadCombination, LoadManager, LoadPattern, LoadSegment,
-    Material, ModalCase, PointLoad, ProjectConfig, ProjectInfo,
+    Material, ModalCase, NodalMass, PointLoad, ProjectConfig, ProjectInfo,
     QuadDefinition, ReportManager, ResponseSpectrumCase,
-    ResponseSpectrumLoadAssignment, Restraint, Section, SectionCut,
-    SeismicConfig, SiteInformation, SnowConfig, SpectrumFunction,
+    ResponseSpectrumLoadAssignment, Restraint, Section, SectionCut, SnowLoadSpec,
+    Spring, SeismicConfig, SiteInformation, SnowConfig, SpectrumFunction,
     StaticLoadAssignment, SteelConfig, TimberConfig, WindConfig,
-    WindDirectionResult, WindResult, ConstraintDefinition,
-    MassAssembly, MassContribution, SDPolygonPoint, SDShape, SDSection,
+    WindDirectionResult, WindLoadSpec, WindResult, WindZone, WindZoneSpec,
+    ConstraintDefinition, MassAssembly, MassContribution,
+    SDPolygonPoint, SDShape, SDSection,
 )
 from domain.element import Area, Frame, Link, Node, Solid, SolidElement
 from domain.lighting import Light, LightingSettings
@@ -52,11 +54,15 @@ DATACLASS_REGISTRY: dict[str, type] = {
         FrameDistributedLoad, FrameGravityLoad, FrameTemperatureLoad,
         AreaGravityLoad, AreaRefTemperatureLoad, AreaStrainLoad,
         AreaSurfacePressureLoad, AreaTemperatureLoad, AreaUniformLoad,
-        AreaUniformToFrameLoad, AreaWindPressureLoad, Material, Section,
+        AreaUniformToFrameLoad, AreaWindPressureLoad,
+        AreaLoadTransfer, SnowLoadSpec, WindZoneSpec, WindLoadSpec,
+        FrameTransferRecord, FrameBaseLoadRecord,
+        Material, Section,
         AreaSection, LinkProp, LinkPropLinear, Restraint, AnalysisManager,
         LoadManager, WindResult, ReportManager, SectionCut, QuadDefinition,
         ConstraintDefinition, LoadSegment, MassAssembly, MassContribution,
-        SDPolygonPoint, SDShape, SDSection, WindDirectionResult,
+        NodalMass, Spring,
+        SDPolygonPoint, SDShape, SDSection, WindDirectionResult, WindZone,
     )
 }
 
@@ -72,6 +78,9 @@ POLYGON_ANALYSIS_FIELDS = (
     "is_load_area",
 )
 
+_EXTRA_ENUMS: dict[str, type[Enum]] = {
+    "UnitSystem": UnitSystem,
+}
 
 def _encode(obj: Any) -> Any:
     if obj is None or isinstance(obj, (str, int, float, bool)):
@@ -133,6 +142,52 @@ def _hydrate_node(instance: Node, decoded: dict[str, Any]) -> Node:
     # Eski kalıntı anahtarları temizle
     for k in ("_x", "_y", "_z", "x", "y", "z"):
         decoded.pop(k, None)
+
+    restraint = decoded.get("restraint")
+    if restraint is None:
+        decoded["restraint"] = Restraint()
+    elif isinstance(restraint, dict):
+        decoded["restraint"] = Restraint(**{
+            dof: (
+                restraint.get(dof, False).strip().upper() in ("YES", "TRUE", "1")
+                if isinstance(restraint.get(dof, False), str)
+                else bool(restraint.get(dof, False))
+            )
+            for dof in Restraint.DOF_ORDER
+        })
+
+    spring = decoded.get("spring")
+    if not isinstance(spring, Spring):
+        values = spring if isinstance(spring, dict) else {}
+        decoded["spring"] = Spring(*(
+            float(values.get(dof, decoded.pop(f"spring_{dof}", 0.0)) or 0.0)
+            for dof in ("u1", "u2", "u3", "r1", "r2", "r3")
+        ))
+    else:
+        for dof in ("u1", "u2", "u3", "r1", "r2", "r3"):
+            decoded.pop(f"spring_{dof}", None)
+
+    for field_name, legacy_names in (
+        ("mass", ("mass_1", "mass_2", "mass_3", "mmi_1", "mmi_2", "mmi_3")),
+        (
+            "added_mass",
+            (
+                "added_mass_1", "added_mass_2", "added_mass_3",
+                "added_mmi_1", "added_mmi_2", "added_mmi_3",
+            ),
+        ),
+    ):
+        mass = decoded.get(field_name)
+        if isinstance(mass, NodalMass):
+            for name in legacy_names:
+                decoded.pop(name, None)
+            continue
+        values = mass if isinstance(mass, dict) else {}
+        value_names = ("m1", "m2", "m3", "i1", "i2", "i3")
+        decoded[field_name] = NodalMass(*(
+            float(values.get(value_name, decoded.pop(legacy_name, 0.0)) or 0.0)
+            for value_name, legacy_name in zip(value_names, legacy_names)
+        ))
 
     instance.__dict__.update(decoded)
     if isinstance(instance.point, Point):
@@ -258,7 +313,14 @@ def _decode(obj: Any) -> Any:
     if "__ndarray__" in obj:
         return np.array(obj["__ndarray__"], dtype=float)
     if "__enum__" in obj:
-        return ENUM_REGISTRY[obj["__enum__"]](obj["value"])
+        enum_name = obj["__enum__"]
+        enum_cls = ENUM_REGISTRY.get(enum_name) or _EXTRA_ENUMS.get(enum_name)
+        if enum_cls is None:
+            raise KeyError(f"Bilinmeyen enum türü: {enum_name}")
+        val = obj["value"]
+        if enum_cls is UnitSystem and isinstance(val, str):
+            return UnitSystem.from_sap(val)
+        return enum_cls(val)
     if "__tuple__" in obj:
         return tuple(_decode(v) for v in obj["__tuple__"])
     if "__set__" in obj:
@@ -480,6 +542,10 @@ def load_project_file(path: Path):
     ):
         setattr(proj, attr, {k: _decode(v) for k, v in payload.get(key, {}).items()})
 
+    if proj.auto_seismics:
+        proj.loads.auto_seismic.update(proj.auto_seismics)
+    proj.auto_seismics = proj.loads.auto_seismic
+    
     decoded_constraints = {
         k: _decode(v) for k, v in payload.get("constraint_definitions", {}).items()
     }

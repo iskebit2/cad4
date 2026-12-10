@@ -101,6 +101,9 @@ class _CommitDrawnAction(EditAction):
     def _register_point_if_new(self, math_model, pt: Point | None) -> None:
         if pt is None or not isinstance(pt, Point):
             return
+        # Zaten bir Node'a bağlıysa veya math_model.points içinde kayıtlıysa tekrar ekleme
+        if getattr(pt, "structural_node", None) is not None:
+            return
         pts = getattr(math_model, "points", None)
         if isinstance(pts, dict) and getattr(pt, "unique_id", None) not in pts:
             if hasattr(math_model, "add_point"):

@@ -302,6 +302,46 @@ class MathModel:
         fn(element)
         return True
 
+    def merge_coincident_points(self, tol: float = 1e-3) -> int:
+        """Aynı koordinattaki bağımsız Point nesnelerini mevcut Node.point ile birleştirir."""
+        node_pts = [nd.point for nd in self.nodes.values() if getattr(nd, "point", None) is not None]
+        if not node_pts:
+            return 0
+
+        remap: dict[int, Point] = {}
+        for pid, pt in list(self.points.items()):
+            for npt in node_pts:
+                if pt is npt:
+                    remap[pid] = npt
+                    break
+                if pt.distance_to(npt) <= tol:
+                    remap[pid] = npt
+                    break
+
+        if not remap:
+            return 0
+
+        for line in self.lines.values():
+            p1 = remap.get(line.p1.unique_id, line.p1)
+            p2 = remap.get(line.p2.unique_id, line.p2)
+            if p1 is not line.p1 or p2 is not line.p2:
+                line.set_endpoints(p1, p2)
+
+        for poly in self.polygons.values():
+            new_pts = [remap.get(p.unique_id, p) for p in poly.points]
+            if any(a is not b for a, b in zip(new_pts, poly.points)):
+                poly.set_points(new_pts)
+
+        removed = 0
+        for pid, target_pt in remap.items():
+            if self.points.get(pid) is not target_pt:
+                self.points.pop(pid, None)
+                removed += 1
+
+        if removed:
+            self.mark_dirty()
+        return removed
+
     def __repr__(self):
         return (f"<MathModel nodes={len(self.nodes)} frames={len(self.frames)} "
                 f"areas={len(self.areas)} links={len(self.links)} "
@@ -312,7 +352,7 @@ class MathModel:
         n_con = sum(1 for n in self.nodes.values() if n.constraint_name)
         n_spring = sum(
             1 for n in self.nodes.values()
-            if any(abs(getattr(n, f"spring_{d}", 0.0)) > 1e-12
+            if any(abs(getattr(getattr(n, "spring", None), d, 0.0)) > 1e-12
                    for d in ("u1", "u2", "u3", "r1", "r2", "r3"))
         )
         return (f"MathModel:\n"

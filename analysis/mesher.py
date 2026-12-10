@@ -4,7 +4,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from domain.definition import FrameDistributedLoad, FrameGravityLoad, LoadSegment
+from domain.definition import (
+    FrameDistributedLoad,
+    FrameGravityLoad,
+    LoadSegment,
+    NodalMass,
+    Spring,
+)
 from domain.element import Area, Frame, Link, Node, SolidElement
 
 _DEFAULT_MESH_MAX_LENGTH = 1000.0
@@ -40,24 +46,9 @@ def _clone_node(node: Node) -> Node:
         constraint_name=node.constraint_name,
         mass_coord_sys=node.mass_coord_sys,
         load_pattern=node.load_pattern,
-        mass_1=node.mass_1,
-        mass_2=node.mass_2,
-        mass_3=node.mass_3,
-        mmi_1=node.mmi_1,
-        mmi_2=node.mmi_2,
-        mmi_3=node.mmi_3,
-        added_mass_1=node.added_mass_1,
-        added_mass_2=node.added_mass_2,
-        added_mass_3=node.added_mass_3,
-        added_mmi_1=node.added_mmi_1,
-        added_mmi_2=node.added_mmi_2,
-        added_mmi_3=node.added_mmi_3,
-        spring_u1=node.spring_u1,
-        spring_u2=node.spring_u2,
-        spring_u3=node.spring_u3,
-        spring_r1=node.spring_r1,
-        spring_r2=node.spring_r2,
-        spring_r3=node.spring_r3,
+        mass=NodalMass(*node.mass.as_list()),
+        added_mass=NodalMass(*node.added_mass.as_list()),
+        spring=Spring(*node.spring.as_list()),
         unique_id=node.unique_id,
     )
 

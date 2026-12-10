@@ -5,21 +5,40 @@ import time
 from imgui_bundle import imgui
 from imgui_bundle.python_backends.glfw_backend import GlfwRenderer
 from OpenGL.GL import GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, glClear, glClearColor, glViewport
-
+import app.commands as cmd
 from app.cad_app import CadApp
 from app.cad_window import CadWindow
 from logging_config import CadLogger
 from ui.ui_host import UIHost
 
+import argparse
 
-def main() -> int:
+def parse_args():
+    parser = argparse.ArgumentParser(description="CAD4")
+
+    parser.add_argument(
+        "project",
+        nargs="?",
+        help="CD4 proje dosyası"
+    )
+
+    parser.add_argument("--noGL", action="store_true")
+    parser.add_argument("--analyze", action="store_true")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--export", type=str)
+
+    return parser.parse_args()
+
+def main():
+    args = parse_args()
+
     CadLogger._configure_root_once()
 
     window = CadWindow(width=1280, height=800, title="CAD4")
     window.create()
 
     app = CadApp(window.fb_width, window.fb_height)
-    app.init_engine()
+    app.init_engine(window = window, no_gl=args.noGL)
     app.on_quit = window.request_close
 
     ui_host = UIHost(app)
@@ -49,6 +68,19 @@ def main() -> int:
 
     target_dt = 1.0 / 60.0
     last_time = time.perf_counter()
+
+    if args.project:
+        app.put_command(
+            cmd.OpenProject(path=args.project)
+        )
+
+    if args.analyze:
+        # Analiz komutu
+        pass
+
+    if args.report:
+        # Rapor komutu
+        pass
 
     while not window.should_close():
         now = time.perf_counter()

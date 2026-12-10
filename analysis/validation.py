@@ -535,12 +535,14 @@ def validate_mass(mass_assembly, is_consistent: bool = True) -> list[str]:
         return ["Kütle montajı None."]
 
     total_kg = getattr(mass_assembly, "total_kg", 0.0)
-    if total_kg <= 0.0:
+    M = getattr(mass_assembly, "M_global", None)
+    if total_kg <= 0.0 and (
+        _matrix_is_empty(M) or _matrix_is_all_zero(M, atol=1e-12)
+    ):
         warns.append(
             "Toplam kütle 0; modal analiz sıfır özdeğer üretebilir."
         )
 
-    M = getattr(mass_assembly, "M_global", None)
     if not _matrix_is_empty(M):
         if M.shape[0] != M.shape[1]:
             warns.append(f"M_global kare değil: {M.shape}.")
@@ -565,10 +567,21 @@ def validate_mass(mass_assembly, is_consistent: bool = True) -> list[str]:
         if _matrix_is_all_zero(M, atol=1e-12):
             warns.append("M_global tamamen sıfır.")
 
-        node_sum_kg = sum(getattr(mass_assembly, "node_masses", {}).values())
-        if node_sum_kg > 0.0:
+        node_masses_by_axis = getattr(mass_assembly, "node_masses_by_axis", None)
+        if node_masses_by_axis:
+            expected_by_axis = tuple(
+                sum(values[axis] for values in node_masses_by_axis.values())
+                for axis in range(3)
+            )
+        else:
+            node_sum_kg = sum(getattr(mass_assembly, "node_masses", {}).values())
+            expected_by_axis = (node_sum_kg, node_sum_kg, node_sum_kg)
+        if any(mass_kg > 0.0 for mass_kg in expected_by_axis):
             M_csc = M.tocsc() if sparse.issparse(M) else sparse.csc_matrix(np.asarray(M, dtype=float))
-            for axis, label in ((0, "X"), (1, "Y"), (2, "Z")):
+            for axis, label in enumerate(("X", "Y", "Z")):
+                node_sum_kg = expected_by_axis[axis]
+                if node_sum_kg <= 0.0:
+                    continue
                 r = np.zeros(M_csc.shape[0], dtype=float)
                 r[axis::6] = 1.0
                 eff_kg = float(r @ (M_csc @ r)) * 1000.0

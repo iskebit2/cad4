@@ -45,6 +45,7 @@ class MassAssembly:
     # total_live_kg zaten n_live ile çarpılmış (etkin) kütledir.
     total_live_kg: float = 0.0
     n_live: float = 0.3
+    node_masses_by_axis: dict[str, tuple[float, float, float]] = field(default_factory=dict)
 
     @property
     def total_kg(self) -> float:
@@ -267,6 +268,9 @@ class _MassBuilder:
             )
 
         self.node_masses: dict[str, float] = {k: 0.0 for k in math_model.nodes.keys()}
+        self.node_masses_by_axis: dict[str, list[float]] = {
+            k: [0.0, 0.0, 0.0] for k in math_model.nodes.keys()
+        }
         self.contributions: list[MassContribution] = []
         self.warnings: list[str] = []
 
@@ -287,6 +291,8 @@ class _MassBuilder:
         if key is None or mass_kg <= 0 or not math.isfinite(mass_kg):
             return
         self.node_masses[key] += mass_kg
+        for axis in range(3):
+            self.node_masses_by_axis[key][axis] += mass_kg
 
     def contrib(self, source_type: str, elem_id, label: str, pattern: str, mass_kg: float) -> None:
         self.contributions.append(
@@ -518,6 +524,40 @@ class _MassBuilder:
                 self.contrib("node_point", node.unique_id, node.label, pat, mass_kg)
                 self.lump(node, contrib_kg)
 
+    def nodal_masses(self) -> None:
+        for key, node in self.model.nodes.items():
+            values = tuple(float(value or 0.0) for value in node.total_mass)
+            if not any(values):
+                continue
+            if not all(math.isfinite(value) for value in values):
+                self.warn(f"Node {node.label}: atanmış kütle sonlu değil, matrise eklenmedi.")
+                continue
+
+            axes_kg = tuple(value * MEGAGRAM for value in values[:3])
+            for axis, mass_kg in enumerate(axes_kg):
+                self.node_masses_by_axis[key][axis] += mass_kg
+                if mass_kg:
+                    self.contrib(
+                        f"node_mass_u{axis + 1}",
+                        node.unique_id,
+                        node.label,
+                        "",
+                        mass_kg,
+                    )
+
+            # Directional nodal values belong in M_global, not scalar total_kg.
+            dofs = getattr(node, "dof_indices", None)
+            if not dofs or len(dofs) != 6:
+                self.warn(f"Node {node.label}: dof_indices yok, atanmış kütle matrise eklenmedi.")
+                continue
+            for dof, value in zip(dofs, values):
+                if dof is None or not 0 <= dof < self.num_dofs or value == 0.0:
+                    continue
+                entry = np.asarray([int(dof)], dtype=np.int64)
+                self.rows.append(entry)
+                self.cols.append(entry)
+                self.vals.append(np.asarray([value], dtype=float))
+
     # --- sonuç --------------------------------------------------------------
 
     def matrix(self) -> sparse.csc_matrix:
@@ -573,12 +613,17 @@ def build_mass(
     builder.areas_loads()
     builder.solids_self()
     builder.node_loads()
+    builder.nodal_masses()
 
     total_self, total_dead, total_live = builder.totals()
     asm = MassAssembly(
         num_dofs=num_dofs,
         M_global=builder.matrix(),
         node_masses=builder.node_masses,
+        node_masses_by_axis={
+            key: tuple(values)
+            for key, values in builder.node_masses_by_axis.items()
+        },
         contributions=builder.contributions,
         warnings=builder.warnings,
         total_self_kg=total_self,

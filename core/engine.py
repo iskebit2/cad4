@@ -303,10 +303,10 @@ class HoverSystem:
 
 
 class ToolsRegistry:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, sel_mgr: SelectionManager | None = None) -> None:
         self.engine = engine
         self.sel_policy = None
-        self.sel_mgr = None
+        self.sel_mgr = sel_mgr
         self.marquee = None
         self.edit = None
         self.draw_mgr = None
@@ -323,7 +323,8 @@ class ToolsRegistry:
     def build(self) -> None:
         eng = self.engine
         self.sel_policy = self._factory_sel_policy(eng.input)
-        self.sel_mgr = self._factory_sel_mgr(eng.pipeline.renderer)
+        if self.sel_mgr is None:
+            self.sel_mgr = self._factory_sel_mgr()
         self.marquee = self._factory_marquee(eng, self.sel_mgr, self.sel_policy)
         self.edit = self._factory_edit(eng)
         self.viewport_create_tool = self._factory_viewport_create_tool(eng)
@@ -374,9 +375,11 @@ class RendererPipeline:
             label_shader=s["label"],
             math_model_renderer=mmr,
         )
+        self.renderer.init_gl()
         self.pick_pass = self.renderer.pick_pass
         self.pick_pass.set_main_fbo(self.mrt.fbo)
         self.presentation = self.renderer.presentation_renderer
+        
         self.interaction = InteractionRenderer(overlay_shader=s["2d_overlay"])
 
     def resize(self, width: int, height: int) -> None:
@@ -521,7 +524,8 @@ class Engine:
         self.h = max(1, int(height))
         self.command_queue = command_queue
 
-        self.gl = GLContext(self.w, self.h)
+        self.gl = None
+        self.is_headless = False
         self.camera_rig = CameraRig(self.w, self.h)
         self.input = InputManager()
         self.camera_ctrl = None
@@ -533,12 +537,25 @@ class Engine:
         self.hover_visual_enabled = True
         self.active_wind_vector = None
         self.viewport_manager = None
-
+        self._external_sel_mgr: SelectionManager | None = None
+    
     def init_gl(self) -> None:
+        if self.gl is not None:
+            return
+
+        self.gl = GLContext(self.w, self.h)
         self.gl.init()
+
         self.pipeline = RendererPipeline(self.w, self.h, self.gl.shaders)
-        self.tools = ToolsRegistry(self)
+
+        self.tools = ToolsRegistry(self, sel_mgr=self._external_sel_mgr)
         self.tools.build()
+
+        if self.tools.sel_mgr is not None and self.pipeline.renderer is not None:
+            self.tools.sel_mgr.subscribe(
+                lambda _items: self.pipeline.renderer.update_sel()
+            )
+
         if self.pipeline.renderer is not None:
             self.pipeline.renderer.set_engine(self)
 
@@ -547,8 +564,20 @@ class Engine:
             self.command_queue,
             resolve_element=self._find_element,
         )
+
         self.camera_ctrl = CameraController(self)
         self.input.set_fallback(self.camera_ctrl)
+
+
+    def init_headless(self) -> None:
+        self.is_headless = True
+
+        self.tools = ToolsRegistry(self, sel_mgr=self._external_sel_mgr)
+        self.tools.build()
+
+        self.hover = None
+        self.pipeline = None
+        self.camera_ctrl = None
 
     def resize(self, w: int, h: int) -> None:
         self.w = max(1, int(w))
@@ -799,6 +828,11 @@ class Engine:
         return self.pipeline.fit_view_bounds() if self.pipeline else None
 
     def set_scene(self, project) -> None:
+        if self.sel_mgr is not None and project is not None:
+            self.sel_mgr.bind_model(
+                getattr(project, "math_model", None),
+                getattr(project, "scene", None),
+            )
         if self.pipeline is None:
             return
         self.update_geo(project)

@@ -28,6 +28,11 @@ class CadWindow:
         self.on_char: Callable[[int], None] | None = None
         self.on_focus: Callable[[bool], None] | None = None
 
+    def set_title(self, title: str):
+        self.title = title
+        if self.window:
+            glfw.set_window_title(self.window, title)
+            
     def create(self) -> None:
         if not glfw.init():
             raise RuntimeError("GLFW başlatılamadı")

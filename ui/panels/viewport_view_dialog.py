@@ -18,6 +18,12 @@ B_SIZE = imgui.ImVec2(24, 22)
 
 
 class ViewportViewDialog:
+    panel_name = "viewport_view_dialog"
+    title = "Viewport View Dialog"
+    context = ("app",)
+    default_width = 300.0
+    default_height = 400.0
+    default_pos = (20.0, 20.0)
     def __init__(self, app: "CadApp") -> None:
         self.app = app
         self.visible = False

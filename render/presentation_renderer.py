@@ -21,33 +21,41 @@ logger = CadLogger.get(__name__)
 
 class PresentationRenderer:
 
-    def __init__(self, standard_shader, axes_shader, overlay_shader,
-                 simple_shader, grid_shader, label_shader, math_model_renderer=None):
+    def __init__(
+        self,
+        standard_shader=None,
+        axes_shader=None,
+        overlay_shader=None,
+        simple_shader=None,
+        grid_shader=None,
+        label_shader=None,
+        math_model_renderer=None,
+    ):
         self.math_model_renderer = math_model_renderer
-        self.scene = None
-        self.math_model = None
+
         self.standard_shader = standard_shader
         self.axes_shader = axes_shader
         self.overlay_shader = overlay_shader
         self.simple_shader = simple_shader
+        self.grid_shader = grid_shader
+        self.label_shader = label_shader
+
+        self.scene = None
+        self.math_model = None
         self.engine = None
         self._projection = "3d"
         self._scene_polygons = []
         self._scene_lines = []
 
         self.global_axis = GlobalAxisRenderer(axes_shader)
-        self.global_axis.init_gl()
-
         self.grid = GridRenderer(grid_shader)
         self.bubble = BubbleRenderer(grid_shader)
 
         self.loads = LoadRenderer()
         self.axes = LocalAxesRenderer(axes_shader)
-        self.axes.init_gl()
 
         self.font = FontAtlas(None, size=32, supersample=2)
         self.labels = LabelBatch(label_shader, self.font)
-        self.labels.init_gl()
 
         self.zone_vao = None
         self.zone_vbo = None
@@ -56,7 +64,7 @@ class PresentationRenderer:
         self.zone_outline_vbo = None
         self.zone_outline_vcount = 0
 
-        self.show: dict[str, bool] = {}
+        self.show = {}
 
     @property
     def polygon(self):
@@ -74,6 +82,21 @@ class PresentationRenderer:
     def load_renderer(self):
         return self.loads
 
+    def init_gl(self):
+        required = {
+            "axes_shader": self.axes_shader,
+            "label_shader": self.label_shader,
+        }
+
+        missing = [name for name, shader in required.items() if shader is None]
+
+        if missing:
+            raise RuntimeError(f"Missing shaders: {', '.join(missing)}")
+
+        self.global_axis.init_gl()
+        self.axes.init_gl()
+        self.labels.init_gl()
+        
     def set_engine(self, engine):
         self.engine = engine
         self.show = engine.show

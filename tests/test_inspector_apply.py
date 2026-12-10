@@ -65,7 +65,7 @@ def test_node_apply_updates_its_point_and_frame_apply_updates_its_line():
     assert app.apply_queued_command().handled
     assert node.label == node.point.label == "Updated Node"
     assert node.point.y == 12.0
-    assert node.restraint is None
+    assert node.restraint is not None and node.restraint.is_free()
 
     node_j = Node(point=Point(5, 0, 0))
     frame = Frame(node_i=node, node_j=node_j, label="Frame")

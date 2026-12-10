@@ -184,7 +184,7 @@ class CadLogger:
 
     @classmethod
     def _console_level(cls) -> int:
-        return parse_level(cls._env("CAD_LOG_CONSOLE_LEVEL", "WARNING"), logging.WARNING)
+        return parse_level(cls._env("CAD_LOG_CONSOLE_LEVEL", "INFO"), logging.INFO)
 
     @classmethod
     def _file_level(cls) -> int:

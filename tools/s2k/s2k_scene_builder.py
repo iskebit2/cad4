@@ -19,7 +19,10 @@ from domain.definition import (
     FrameDistributedLoad,
     FrameGravityLoad,
     LoadDirection,
+    NodalMass,
     PointLoad,
+    Restraint,
+    Spring,
 )
 from domain.element import Area, Frame, Node
 from tools.s2k.context import LoadContext
@@ -237,7 +240,9 @@ def create_nodes(builder, ctx: LoadContext) -> dict[str, Node]:
             logger.info("[Node] %s: geçersiz koordinat", jid)
             continue
 
-        node = builder.create_node(x, y, z, label=jid, restraint=restraints.get(jid))
+        restraint_data = restraints.get(jid)
+        restraint = Restraint(**restraint_data) if restraint_data else None
+        node = builder.create_node(x, y, z, label=jid, restraint=restraint)
         node.coord_sys = str(row.get("CoordSys", "GLOBAL")).strip()
         node.coord_type = str(row.get("CoordType", "Cartesian")).strip()
         node.special_jt = _to_bool(row.get("SpecialJt"), False)
@@ -260,12 +265,10 @@ def _apply_joint_springs(ctx, node_map: dict[str, Node]) -> None:
         node = node_map.get(jid)
         if node is None:
             continue
-        node.spring_u1 = float(data.get("u1", 0.0))
-        node.spring_u2 = float(data.get("u2", 0.0))
-        node.spring_u3 = float(data.get("u3", 0.0))
-        node.spring_r1 = float(data.get("r1", 0.0))
-        node.spring_r2 = float(data.get("r2", 0.0))
-        node.spring_r3 = float(data.get("r3", 0.0))
+        node.spring = Spring(
+            *(float(data.get(dof, 0.0) or 0.0)
+              for dof in ("u1", "u2", "u3", "r1", "r2", "r3"))
+        )
 
 def _apply_joint_added_mass(ctx: LoadContext, node_map: dict[str, Node]) -> None:
     if not ctx.joint_added_mass:
@@ -275,12 +278,10 @@ def _apply_joint_added_mass(ctx: LoadContext, node_map: dict[str, Node]) -> None
         if node is None:
             continue
         node.mass_coord_sys = str(data.get("coord_sys", "Joint Local"))
-        node.added_mass_1 = float(data.get("mass1", 0.0) or 0.0)
-        node.added_mass_2 = float(data.get("mass2", 0.0) or 0.0)
-        node.added_mass_3 = float(data.get("mass3", 0.0) or 0.0)
-        node.added_mmi_1 = float(data.get("mmi1", 0.0) or 0.0)
-        node.added_mmi_2 = float(data.get("mmi2", 0.0) or 0.0)
-        node.added_mmi_3 = float(data.get("mmi3", 0.0) or 0.0)
+        node.added_mass = NodalMass(
+            *(float(data.get(key, 0.0) or 0.0)
+              for key in ("mass1", "mass2", "mass3", "mmi1", "mmi2", "mmi3"))
+        )
 
 
 # ============================================================================
