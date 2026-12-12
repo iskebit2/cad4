@@ -6,20 +6,20 @@ from typing import TYPE_CHECKING, Any
 
 import glfw
 
-from app.services.analysis_services import AnalysisService
 import app.commands as cmd
 from app.commands.base import CommandResult, bind_app
 from app.commands.edit_controller import EditController
 from app.commands.registry import dispatch
+from app.services.analysis_services import AnalysisService
 from app.services.draw_service import DrawService
 from app.services.input_service import InputService
 from app.services.panel_registry import PanelRegistry
+from app.services.pick_service import PickService
 from app.services.plane_service import PlaneService
 from app.services.project_service import ProjectService
 from app.services.view_service import ViewService
 from app.services.visibility_service import VisibilityService
 from app.services.wind_service import WindService
-from app.services.pick_service import PickService
 from core.engine import Engine
 from domain.project import Project
 from logging_config import CadLogger
@@ -41,6 +41,8 @@ class CadApp:
         self.command_queue: SimpleQueue[Any] = SimpleQueue()
         bind_app(self)
 
+        self.draft_project: Project | None = None
+
         self.project_service = ProjectService(self)
         self.draw_service = DrawService(self)
         self.input_service = InputService(self)
@@ -50,25 +52,27 @@ class CadApp:
         self.wind_service = WindService(self)
         self.analysis_service = AnalysisService(self)
         self.pick_service = PickService(self)
+
         self.engine: Engine | None = None
         self.viewport_manager: ViewportManager | None = None
         self.edit_controller: EditController | None = None
         self.panel_registry = PanelRegistry(self)
         self.ui: UIHost | None = None
         self.window = None
+
         self._hover_listeners: list[Any] = []
         self._last_mouse_xy: tuple[float, float] | None = None
 
         default_proj = Project.create_default() if hasattr(Project, "create_default") else Project()
         self.project_service.replace(default_proj, path=None, model_text="MODEL: YENİ SAHNE")
-
+        
     @property
     def _modal(self):
         for svc in (self.pick_service, self.draw_service):
             if svc.is_active:
                 return svc
         return None
-    
+
     @property
     def current_project(self) -> Project | None:
         return self.project_service.project
@@ -78,7 +82,7 @@ class CadApp:
         target = project if project is not None else Project()
         self.project_service.replace(target)
 
-    def init_engine(self, window = None, no_gl: bool = False) -> Engine:
+    def init_engine(self, window=None, no_gl: bool = False) -> Engine:
         self.window = window
         if window is not None:
             self.width = max(1, int(window.width))
@@ -117,7 +121,6 @@ class CadApp:
             self.project_service._bind_engine_project(self.current_project)
 
         logger.info("[CadApp] Motor hazır (%s)", "Headless" if no_gl else "OpenGL")
-
         return eng
 
     def attach_ui(self, ui_host: "UIHost") -> None:
@@ -172,6 +175,14 @@ class CadApp:
 
         if geometry_dirty:
             self._sync_geometry()
+
+    def notify_project_changed(self, *, applied: bool = True) -> None:
+        """DraftManager apply/discard sonrası geometriyi ve UI'yi günceller."""
+        if applied:
+            self._sync_geometry()
+            self.project_service.mark_dirty()
+        if self.ui is not None and hasattr(self.ui, "on_project_changed"):
+            self.ui.on_project_changed()
 
     def _sync_geometry(self) -> None:
         eng = self.engine
@@ -339,7 +350,7 @@ class CadApp:
         self.running = False
         if callable(self.on_quit):
             self.on_quit()
-            
+
     def shutdown(self) -> None:
         self.running = False
         if self.pick_service.is_active:

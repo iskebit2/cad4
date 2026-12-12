@@ -309,31 +309,60 @@ class PickPass:
             return 0, self.pending_x, self.pending_y
 
     # ------------------------------------------------------------------
-    # RECT PICK
+    # RECT PICK (GPU Marquee)
     # ------------------------------------------------------------------
     def pick_rect(self, x0, y0, x1, y1, fbo, viewport_size) -> list[int]:
-        """Verilen viewport FBO'sundan dikdörtgen bölgedeki benzersiz ID'leri okur."""
-        if self.fbo is None:
+        """Verilen viewport FBO'sunun GL_COLOR_ATTACHMENT1 tamponundan
+        dikdörtgen bölgedeki benzersiz pozitif pick_id'leri okur."""
+        if not fbo:
             return []
+        vw, vh = int(viewport_size[0]), int(viewport_size[1])
+        if vw <= 0 or vh <= 0:
+            return []
+
         xa, xb = sorted((int(x0), int(x1)))
         ya, yb = sorted((int(y0), int(y1)))
-        w = max(1, xb - xa)
-        h = max(1, yb - ya)
-        vw, vh = viewport_size
         xa = max(0, min(xa, vw - 1))
         ya = max(0, min(ya, vh - 1))
-        w = min(w, vw - xa)
-        h = min(h, vh - ya)
-        y_gl = vh - ya - h
+        xb = max(xa + 1, min(xb, vw))
+        yb = max(ya + 1, min(yb, vh))
 
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
-        glReadBuffer(GL_COLOR_ATTACHMENT1)
-        buf = np.zeros((h, w), dtype=np.uint32)
-        glReadPixels(xa, y_gl, w, h, GL_RED_INTEGER, GL_UNSIGNED_INT, buf)
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0)
+        w = xb - xa
+        h = yb - ya
+        y_gl = vh - yb  # Üst-sol (Kivy/Mouse) -> Alt-sol (OpenGL)
 
-        unique_ids = np.unique(buf)
-        return [int(uid) for uid in unique_ids if uid > 0]
+        prev_read_fbo = glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING)
+        prev_pack_buf = glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING)
+        prev_pack_align = glGetIntegerv(GL_PACK_ALIGNMENT)
+
+        try:
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, int(fbo))
+            glReadBuffer(GL_COLOR_ATTACHMENT1)
+            glPixelStorei(GL_PACK_ALIGNMENT, 1)
+
+            buf = np.zeros((h, w), dtype=np.uint32)
+            glReadPixels(xa, y_gl, w, h, GL_RED_INTEGER, GL_UNSIGNED_INT, buf)
+
+            unique_ids = np.unique(buf)
+            return [int(uid) for uid in unique_ids if uid > 0]
+        except Exception as e:
+            logger.error("pick_rect hatası: %s", e)
+            return []
+        finally:
+            glPixelStorei(GL_PACK_ALIGNMENT, int(prev_pack_align))
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, int(prev_pack_buf))
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, int(prev_read_fbo))
+
+    def pick_elements_rect(self, x0, y0, x1, y1, fbo, viewport_size) -> list:
+        """Dikdörtgen bölgedeki benzersiz pick_id'leri kayıtlı elemanlara çevirir."""
+        ids = self.pick_rect(x0, y0, x1, y1, fbo, viewport_size)
+        out = []
+        for uid in ids:
+            el = self.elements.get(uid)
+            if el is not None:
+                out.append(el)
+        return out
 
     def cleanup(self):
         try:

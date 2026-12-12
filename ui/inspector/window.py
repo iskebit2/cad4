@@ -5,11 +5,25 @@ import app.commands as cmd
 from imgui_bundle import imgui
 
 from ui.inspector.controller import InspectorController
-from ui.helpers.schemas import PANEL_LINKS, CatalogAdapter
+from ui.helpers.catalog import CatalogAdapter
 from ui.inspector.topbar import TopBar
 from ui.inspector.widgets import _col, draw_schema_field
 from ui.base.panel_base import Category
 
+PANEL_LINKS: dict[str, list[tuple[str, str, str]]] = {
+    "Node":    [("joint_load", "Yük / Kütle", "⚡")],
+    "Point":   [("joint_load", "Yük / Kütle", "⚡")],
+    "Frame":   [("frame_load", "Çubuk Yükleri", "⚡"), ("definition", "Kesit Tanımları", "⚙")],
+    "Link":    [("definition", "Link Tanımları", "⚙")],
+    "Area":    [("load_assign", "Alan Yükleri", "⚡")],
+    "Polygon": [
+        ("polygon_properties", "Poligon Paneli", "⬡"),
+        ("polygon_frame_assoc", "Frame Assoc", "⛓"),
+        ("polygon_assign_load", "Yük Ata", "⚡"),
+        ("polygon_frame_transfer", "Yük Aktarımı", "⇄"),
+    ],
+    "Solid":   [("definition", "Malzeme Tanımları", "⚙")],
+}
 
 class InspectorWindow:
 

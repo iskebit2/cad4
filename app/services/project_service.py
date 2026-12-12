@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
+import gzip
 import os
+from pathlib import Path
+import pickle
 from typing import TYPE_CHECKING
 
 from core.design.steel_check import (
@@ -11,16 +13,20 @@ from core.design.steel_check import (
     load_steel_design_results,
     save_steel_design_results,
 )
+from core.id_manager import IDManager
 from core.units import UnitSystem, convert_project_units
+from domain.element import Line, Polygon
 from domain.project import Project
-
+from logging_config import CadLogger
 from tools.project_catalog import ProjectCatalog
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
 
-from logging_config import CadLogger
 logger = CadLogger.get(__name__)
+
+_PICKLE_MAGIC = b"CAD4PKL1"
+
 
 @dataclass
 class ProjectState:
@@ -69,13 +75,12 @@ class ProjectService:
             self.state.model_text = model_text
 
         if getattr(self.app, "ui", None) is not None:
-            logger.debug(f"[Project Service] ui reset_all:")
+            logger.debug("[Project Service] ui reset_all:")
             self.app.ui.reset_all()
 
         if getattr(self.app, "window", None) is not None:
             self.app.window.set_title(model_text)
 
-        # Proje değişiminde pencere durumlarını da sıfırla.
         for service_name in ("visibility_service", "plane_service", "draw_service"):
             service = getattr(self.app, service_name, None)
             if service is not None:
@@ -97,9 +102,9 @@ class ProjectService:
                 sel_mgr.bind_model(project.math_model, project.scene)
             sel_mgr.clear()
 
-        logger.debug(f"[Project Service] _bind_engine_project:")
+        logger.debug("[Project Service] _bind_engine_project:")
         self._bind_engine_project(project)
-        logger.debug(f"[Project Service] _notify_ui:")
+        logger.debug("[Project Service] _notify_ui:")
         self._notify_ui()
 
     def new(self) -> None:
@@ -112,7 +117,13 @@ class ProjectService:
         target = Path(path)
         if not target.is_file():
             raise FileNotFoundError(f"Proje dosyası bulunamadı: {path}")
-        proj = Project.load(str(target))
+
+        buf = target.read_bytes()
+        if buf.startswith(_PICKLE_MAGIC):
+            buf = gzip.decompress(buf[len(_PICKLE_MAGIC):])
+        proj: Project = pickle.loads(buf)
+
+        self._post_load_repair(proj)
         self._restore_sidecar_results(proj, target)
         self.replace(
             proj,
@@ -132,7 +143,8 @@ class ProjectService:
         des_tmp: Path | None = None
         proj = self.state.project
         try:
-            proj.save(str(main_tmp))
+            raw = pickle.dumps(proj, protocol=pickle.HIGHEST_PROTOCOL)
+            main_tmp.write_bytes(_PICKLE_MAGIC + gzip.compress(raw, compresslevel=5))
 
             if getattr(proj, "steel_design_results", None):
                 des_tmp = target.with_name(f"{target.stem}.save_tmp.cd4des")
@@ -156,10 +168,28 @@ class ProjectService:
                         tmp.unlink(missing_ok=True)
                     except OSError:
                         pass
+
         self.state.file_path = target_path
         self.state.model_text = f"MODEL: {target.name}"
         self.mark_clean()
         return target_path
+
+    @staticmethod
+    def _post_load_repair(proj: Project) -> None:
+        mm = proj.math_model
+        for ln in mm.lines.values():
+            if isinstance(ln, Line) and hasattr(ln, "_bind_points"):
+                ln._bind_points()
+        for pg in mm.polygons.values():
+            if isinstance(pg, Polygon) and hasattr(pg, "_bind_points"):
+                pg._bind_points()
+
+        max_id = max(mm.all_elements.keys(), default=0)
+        if max_id > 0:
+            IDManager.sync_counter(max_id)
+
+        proj.ensure_defaults()
+        mm.mark_dirty()
 
     def mark_dirty(self) -> None:
         self.dirty = True

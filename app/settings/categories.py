@@ -14,6 +14,7 @@ class Category(StrEnum):
     MANAGEMENT = "Management"
     SETTINGS = "Settings"
     TOOLS = "Tools"
+    MODEL = "Model"
     DEBUG = "Debug"
     CONVERT = "Convert"
 
@@ -30,6 +31,7 @@ CATEGORY_LABELS: dict[Category, str] = {
     Category.MANAGEMENT: "Management",
     Category.SETTINGS: "Settings",
     Category.TOOLS: "Tools",
+    Category.MODEL: "Model",
     Category.DEBUG: "Debug",
     Category.CONVERT: "Convert",
 }

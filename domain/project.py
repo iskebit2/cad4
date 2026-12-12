@@ -7,7 +7,6 @@ from typing import Any
 
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import SectionCutDefinedBy, SectionCutResultType
-from data.serializer import load_project_file, save_project_file
 from domain.definition import (
     AnalysisManager, AreaSection, AutoSeismicTSC2018, ConstraintDefinition,
     GeneralProjectInfo, LinkProp, LoadCase, LoadCombination, LoadManager,
@@ -31,6 +30,7 @@ from domain.scene import Scene
 
 @dataclass
 class Project:
+    name: str | None = None
     info: ProjectInfo = field(default_factory=ProjectInfo)
     general_info: GeneralProjectInfo = field(default_factory=GeneralProjectInfo)
     site_info: SiteInformation = field(default_factory=SiteInformation)
@@ -39,13 +39,13 @@ class Project:
     scene: Scene = field(default_factory=Scene)
     loads: LoadManager = field(default_factory=LoadManager)
     analysis: AnalysisManager = field(default_factory=AnalysisManager)
-    report: ReportManager = field(default_factory=ReportManager)
+    reports: ReportManager = field(default_factory=ReportManager)
 
     materials: dict[str, Material] = field(default_factory=dict)
     sections: dict[str, Section] = field(default_factory=dict)
     area_sections: dict[str, AreaSection] = field(default_factory=dict)
     link_props: dict[str, LinkProp] = field(default_factory=dict)
-    constraints: dict[str, ConstraintDefinition] = field(default_factory=dict)
+    constraint_definitions: dict[str, ConstraintDefinition] = field(default_factory=dict)
     section_cuts: dict[str, SectionCut] = field(default_factory=dict)
     stories: dict[str, StoryDefinition] = field(default_factory=dict)
 
@@ -59,6 +59,8 @@ class Project:
     auto_seismics: dict[str, AutoSeismicTSC2018] = field(default_factory=dict)
     joint_constraints: dict[str, str] = field(default_factory=dict)
     mass_source_map: dict[str, float] = field(default_factory=dict)
+    mass_assemblies: dict[str, float] = field(default_factory=dict)
+    quad_definitions: dict[str, float] = field(default_factory=dict)
     grid_lines: list[dict] = field(default_factory=list)
 
     timber_floors: list[TimberFloorSpec] = field(default_factory=list)
@@ -180,7 +182,7 @@ class Project:
         self._add(self.link_props, lp)
 
     def add_constraint(self, c: ConstraintDefinition) -> None:
-        self._add(self.constraints, c)
+        self._add(self.constraint_definitions, c)
 
     def add_section_cut(self, sc: SectionCut) -> None:
         self._add(self.section_cuts, sc)
@@ -345,19 +347,6 @@ class Project:
         self.add_load_case(rs)
         return rs
 
-    def save(self, filepath: str) -> None:
-        path = Path(filepath)
-        if path.suffix != ".cd4":
-            path = path.with_suffix(".cd4")
-        save_project_file(self, path)
-
-    @classmethod
-    def load(cls, filepath: str) -> "Project":
-        path = Path(filepath)
-        if not path.exists():
-            return cls()
-        return load_project_file(path)
-
     def sync_grid_from_s2k_lines(self, grid_lines: list[dict]) -> None:
         from tools.grid_tools import sync_grid_from_s2k_lines as _sync
         _sync(self, grid_lines)
@@ -367,6 +356,44 @@ class Project:
 
     def _migrate_materials(self):
         pass
+
+    def sync_grid_with_stories(self) -> None:
+        """Projede Story tanımlıysa Grid Z kotlarını kat kotlarıyla eşitler."""
+        ordered = self.ordered_stories()
+        if not ordered or self.grid is None:
+            return
+        # Taban kotunu (en alt katın bottom_elevation'ı) + tüm kat üst kotlarını al
+        base_z = ordered[0].bottom_elevation
+        z_coords = [base_z] + [float(s.elevation) for s in ordered]
+        z_labels = ["Base"] + [s.name for s in ordered]
+        self.grid.z_coords = z_coords
+        self.grid.z_labels = z_labels
+
+    def resolve_story_for_z(self, z: float, tol: float = 1e-3) -> StoryDefinition | None:
+        """Verilen Z kotunun hangi kata (bottom_elevation < z <= elevation) düştüğünü bulur."""
+        ordered = self.ordered_stories()
+        for st in ordered:
+            if (st.bottom_elevation + tol) < z <= (st.elevation + tol):
+                return st
+        # Taban kotundaki düğümler için en alt kat veya None döndürülebilir
+        return ordered[0] if ordered and abs(z - ordered[0].bottom_elevation) <= tol else None
+
+    def assign_stories_by_elevation(self, overwrite: bool = False) -> None:
+        """Sahnedeki ve math_model'deki elemanlara Z kotuna göre otomatik kat atar."""
+        for collection in (
+            self.scene.points.values(),
+            self.scene.lines.values(),
+            self.scene.polygons.values(),
+            self.math_model.nodes.values(),
+            self.math_model.frames.values(),
+            self.math_model.areas.values(),
+        ):
+            for el in collection:
+                if el.story and not overwrite:
+                    continue
+                z_ref = self._element_reference_z(el)
+                st = self.resolve_story_for_z(z_ref)
+                el.story = st.name if st else ""
 
     def __repr__(self) -> str:
         return (f"<Project unit={self.unit_system.value} "

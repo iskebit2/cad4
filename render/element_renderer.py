@@ -175,8 +175,53 @@ class BaseRenderer(ABC, Generic[T]):
             np.array([], dtype=np.float32),
         )
 
-    def render_pick(self, mvp, pick_shader, visible_ids=None):
-        self.render_simple(mvp, pick_shader, alpha=1.0, visible_ids=visible_ids)
+    def render_pick(self, mvp, pick_shader, visible_ids=None, use_shaded=False, model=None):
+        if pick_shader is None:
+            return
+        if model is None:
+            model = glm.mat4(1.0)
+
+        if use_shaded and self.vao and self.icount > 0:
+            pick_shader.use()
+
+            loc = pick_shader.get_loc("mvp")
+            if loc != -1:
+                glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
+
+            loc = pick_shader.get_loc("model")
+            if loc != -1:
+                glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(model))
+
+            loc = pick_shader.get_loc("isConstantSize")
+            if loc != -1:
+                glUniform1i(loc, 1 if getattr(self, "uses_constant_size", False) else 0)
+
+            loc = pick_shader.get_loc("pointScale")
+            if loc != -1:
+                glUniform1f(loc, float(getattr(self, "POINT_SCALE", 50.0)))
+
+            glBindVertexArray(self.vao)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self.ebo)
+            if visible_ids is None:
+                glDrawElements(self.draw_mode(), self.icount, GL_UNSIGNED_INT, None)
+            else:
+                for element in self.elements:
+                    uid = element.unique_id
+                    if uid not in visible_ids or uid not in self.elem_to_idx:
+                        continue
+                    i_off, i_cnt = self.elem_to_idx[uid]
+                    if i_cnt > 0:
+                        glDrawElements(
+                            self.draw_mode(), i_cnt, GL_UNSIGNED_INT,
+                            ctypes.c_void_p(i_off * 4),
+                        )
+            glBindVertexArray(0)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+            return
+
+        self.render_simple(
+            mvp, pick_shader, alpha=1.0, visible_ids=visible_ids, model=model, use_shade=False
+        )
 
     def build_selection_lines(self, element) -> np.ndarray:
         return np.array([], dtype=np.float32)
@@ -601,42 +646,44 @@ class BaseRenderer(ABC, Generic[T]):
         self._cleanup_simple()
         if len(v) == 0:
             return
-        
+
         self.simple_vao = glGenVertexArrays(1)
         self.simple_vbo = glGenBuffers(1)
         self.simple_cbo = glGenBuffers(1)
         self.simple_idbo = glGenBuffers(1)
-        
+
         glBindVertexArray(self.simple_vao)
-        
-        # Position — VBO, stride 24
+
+        # Position (location 0) & Normal (location 1) — VBO, stride 24 veya 36
         glBindBuffer(GL_ARRAY_BUFFER, self.simple_vbo)
         glBufferData(GL_ARRAY_BUFFER, v.nbytes, v, GL_STATIC_DRAW)
         stride = self.vertex_stride
+
         glEnableVertexAttribArray(0)
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(0))
-        
-        # Color — CBO, stride 12 (3 float)
+
+        glEnableVertexAttribArray(1)
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(12))
+
+        if self.has_center:
+            glEnableVertexAttribArray(4)
+            glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(24))
+
+        # Color (location 2) — CBO, stride 12 (3 float)
         glBindBuffer(GL_ARRAY_BUFFER, self.simple_cbo)
         glBufferData(GL_ARRAY_BUFFER, c.nbytes, c, GL_DYNAMIC_DRAW)
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 12, ctypes.c_void_p(0))
-        
-        # Pick ID — idbo, stride 4
+        glEnableVertexAttribArray(2)
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 12, ctypes.c_void_p(0))
+
+        # Pick ID (location 3) — idbo
         glBindBuffer(GL_ARRAY_BUFFER, self.simple_idbo)
         glBufferData(GL_ARRAY_BUFFER, ids.nbytes, ids, GL_STATIC_DRAW)
         glEnableVertexAttribArray(3)
         glVertexAttribIPointer(3, 1, GL_UNSIGNED_INT, 0, ctypes.c_void_p(0))
-        
-        # Center (sadece Node için)
-        if self.has_center:
-            glBindBuffer(GL_ARRAY_BUFFER, self.simple_vbo)  # VBO'da offset 24
-            glEnableVertexAttribArray(4)
-            glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(24))
-        
+
         glBindVertexArray(0)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
-        
+
         stride_floats = 9 if self.has_center else 6
         self.simple_vcount = len(v) // stride_floats
 
@@ -718,23 +765,33 @@ class BaseRenderer(ABC, Generic[T]):
     # =============================================================
 
     def render_simple(self, mvp, shader, color=None, alpha=0.5, point_size=None,
-                      visible_ids=None):
+                      visible_ids=None, model=None, use_shade=True):
         if not self.simple_vao or self.simple_vcount == 0:
             return
         sh = shader or self.shader
         sh.use()
+        if model is None:
+            model = glm.mat4(1.0)
 
         loc = sh.get_loc("mvp")
         if loc != -1:
             glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
 
+        loc = sh.get_loc("model")
+        if loc != -1:
+            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(model))
+
+        loc = sh.get_loc("useShade")
+        if loc != -1:
+            glUniform1i(loc, 1 if use_shade else 0)
+
         loc = sh.get_loc("isConstantSize")
         if loc != -1:
-            glUniform1i(loc, 1)
+            glUniform1i(loc, 1 if getattr(self, "uses_constant_size", False) else 0)
 
         loc = sh.get_loc("pointScale")
         if loc != -1:
-            glUniform1f(loc, self.POINT_SCALE)
+            glUniform1f(loc, float(getattr(self, "POINT_SCALE", 50.0)))
 
         loc = sh.get_loc("pointSize")
         if loc != -1:
@@ -872,10 +929,11 @@ class BaseRenderer(ABC, Generic[T]):
 # =================================================================
 # NODE
 # =================================================================
+
 class NodeRenderer(BaseRenderer[Node]):
     uses_constant_size = True
-    DEFAULT_POINT_SIZE = 20
-    POINT_SCALE = 50
+    DEFAULT_POINT_SIZE = 6.0
+    POINT_SCALE = 0.002
 
     def __init__(self, shader):
         super().__init__(shader)
@@ -885,6 +943,29 @@ class NodeRenderer(BaseRenderer[Node]):
         self.simple_draw_mode = GL_TRIANGLES
         self.point_size = self.DEFAULT_POINT_SIZE
 
+        # Serbest düğümlerin simple modda GL_POINTS ile çizimi için ikincil bufferlar
+        self.free_vao = None
+        self.free_vbo = None
+        self.free_cbo = None
+        self.free_idbo = None
+        self.free_vcount = 0
+        self.free_elements: list[Node] = []
+        self.elem_to_free_cbo_offset: dict[str, int] = {}
+
+    def set_point_size(self, px: float) -> bool:
+        px = float(px)
+        if px <= 0 or abs(self.point_size - px) < 1e-6:
+            return False
+        self.point_size = px
+        return True
+
+    def _simple_node_color(self, n: Node, fallback_cols: np.ndarray) -> np.ndarray:
+        # Seçiliyse veya kullanıcı özel renk atadıysa onu kullan; aksi halde builder sembol rengini koru
+        if getattr(n, "is_selected", False) or getattr(n, "color", None) is not None:
+            col = np.array(self._color_of(n)[:3], dtype=np.float32)
+            return np.tile(col, (len(fallback_cols), 1))
+        return fallback_cols
+
     def build(self, n: Node):
         return self.builder.build(n)
 
@@ -892,11 +973,207 @@ class NodeRenderer(BaseRenderer[Node]):
         v, c = self.builder.build_simple(n)
         if len(v) == 0:
             return np.array([], dtype=np.float32), np.array([], dtype=np.float32)
-        col = np.array(self._color_of(n)[:3], dtype=np.float32)
-        return v, np.tile(col, (len(v) // 9, 1))
+        return v, self._simple_node_color(n, c)
 
     def draw_mode(self) -> int:
         return GL_TRIANGLES
+
+    def update(self, raw: list[Node]):
+        super().update(raw)
+        self._rebuild_free_points()
+
+    def _rebuild_free_points(self):
+        self._cleanup_free_points()
+        self.free_elements.clear()
+        self.elem_to_free_cbo_offset.clear()
+
+        if not self.elements:
+            return
+
+        verts, cols, ids = [], [], []
+        offset = 0
+        for n in self.elements:
+            v, c = self.builder.build_simple_point(n)
+            if len(v) == 0:
+                continue
+            pick_id = int(getattr(n, "pick_id", n.unique_id))
+            col = self._simple_node_color(n, c)
+            self.free_elements.append(n)
+            self.elem_to_free_cbo_offset[n.unique_id] = offset * 3 * 4
+            verts.append(v)
+            cols.append(col)
+            ids.append(np.array([pick_id], dtype=np.uint32))
+            offset += 1
+
+        if not verts:
+            return
+
+        v_all = np.concatenate(verts).astype(np.float32)
+        c_all = np.concatenate(cols).astype(np.float32)
+        id_all = np.concatenate(ids).astype(np.uint32)
+
+        self.free_vao = glGenVertexArrays(1)
+        self.free_vbo = glGenBuffers(1)
+        self.free_cbo = glGenBuffers(1)
+        self.free_idbo = glGenBuffers(1)
+
+        glBindVertexArray(self.free_vao)
+
+        glBindBuffer(GL_ARRAY_BUFFER, self.free_vbo)
+        glBufferData(GL_ARRAY_BUFFER, v_all.nbytes, v_all, GL_STATIC_DRAW)
+        stride = self.vertex_stride
+        glEnableVertexAttribArray(0)
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(0))
+        glEnableVertexAttribArray(1)
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(12))
+        glEnableVertexAttribArray(4)
+        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(24))
+
+        glBindBuffer(GL_ARRAY_BUFFER, self.free_cbo)
+        glBufferData(GL_ARRAY_BUFFER, c_all.nbytes, c_all, GL_DYNAMIC_DRAW)
+        glEnableVertexAttribArray(2)
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 12, ctypes.c_void_p(0))
+
+        glBindBuffer(GL_ARRAY_BUFFER, self.free_idbo)
+        glBufferData(GL_ARRAY_BUFFER, id_all.nbytes, id_all, GL_STATIC_DRAW)
+        glEnableVertexAttribArray(3)
+        glVertexAttribIPointer(3, 1, GL_UNSIGNED_INT, 0, ctypes.c_void_p(0))
+
+        glBindVertexArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        self.free_vcount = len(self.free_elements)
+
+    def update_simple_colors(self, elements, color_func):
+        super().update_simple_colors(elements, color_func)
+        if not self.free_cbo or not self.free_elements:
+            return
+        cols = []
+        for n in self.free_elements:
+            c = color_func(n) if (getattr(n, "is_selected", False) or getattr(n, "color", None) is not None) else self.builder.COLOR_NODE
+            cols.append(np.array([c[:3]], dtype=np.float32))
+        if cols:
+            new_colors = np.concatenate(cols).astype(np.float32)
+            glBindBuffer(GL_ARRAY_BUFFER, self.free_cbo)
+            glBufferSubData(GL_ARRAY_BUFFER, 0, new_colors.nbytes, new_colors)
+            glBindBuffer(GL_ARRAY_BUFFER, 0)
+
+    def render(self, mvp, model=None, cam_pos=None, view=None, proj=None, visible_ids=None):
+        if self.shader:
+            self.shader.use()
+            loc = self.shader.get_loc("isConstantSize")
+            if loc != -1:
+                glUniform1i(loc, 1)
+            loc = self.shader.get_loc("pointScale")
+            if loc != -1:
+                glUniform1f(loc, float(self.POINT_SCALE))
+        super().render(mvp, model, cam_pos, view, proj, visible_ids=visible_ids)
+
+    def render_simple(self, mvp, shader, color=None, alpha=1.0, point_size=None,
+                      visible_ids=None, model=None, use_shade=False):
+        has_symbols = bool(self.simple_vao and self.simple_vcount > 0)
+        has_points = bool(self.free_vao and self.free_vcount > 0)
+        if not has_symbols and not has_points:
+            return
+
+        sh = shader or self.shader
+        if sh is None:
+            return
+        sh.use()
+        if model is None:
+            model = glm.mat4(1.0)
+
+        loc = sh.get_loc("mvp")
+        if loc != -1:
+            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
+
+        loc = sh.get_loc("model")
+        if loc != -1:
+            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(model))
+
+        loc = sh.get_loc("useShade")
+        if loc != -1:
+            glUniform1i(loc, 1 if use_shade else 0)
+
+        loc = sh.get_loc("useVertexColor")
+        if loc != -1:
+            glUniform1i(loc, 1 if color is None else 0)
+
+        if color is not None:
+            oc = sh.get_loc("objectColor")
+            if oc != -1:
+                glUniform3f(oc, color[0], color[1], color[2])
+
+        loc = sh.get_loc("alpha")
+        if loc != -1:
+            glUniform1f(loc, float(alpha))
+
+        # 1) Mesnet / Yay / Kısıt içeren düğümler -> Sabit ekran boyutlu 3B üçgen semboller
+        if has_symbols:
+            loc = sh.get_loc("isConstantSize")
+            if loc != -1:
+                glUniform1i(loc, 1)
+            loc = sh.get_loc("pointScale")
+            if loc != -1:
+                glUniform1f(loc, float(self.POINT_SCALE))
+
+            glBindVertexArray(self.simple_vao)
+            if visible_ids is None:
+                glDrawArrays(GL_TRIANGLES, 0, self.simple_vcount)
+            else:
+                offset = 0
+                for element in self.elements:
+                    vc_ = self.elem_to_simple_vcount.get(element.unique_id, 0)
+                    if vc_ == 0:
+                        continue
+                    if element.unique_id in visible_ids:
+                        glDrawArrays(GL_TRIANGLES, offset, vc_)
+                    offset += vc_
+            glBindVertexArray(0)
+
+        # 2) Serbest düğümler -> Piksel noktası (GL_POINTS)
+        if has_points:
+            loc = sh.get_loc("isConstantSize")
+            if loc != -1:
+                glUniform1i(loc, 0)
+            loc = sh.get_loc("pointSize")
+            if loc != -1:
+                glUniform1f(loc, float(point_size if point_size is not None else self.point_size))
+
+            glBindVertexArray(self.free_vao)
+            glEnable(GL_PROGRAM_POINT_SIZE)
+            if visible_ids is None:
+                glDrawArrays(GL_POINTS, 0, self.free_vcount)
+            else:
+                for idx, element in enumerate(self.free_elements):
+                    if element.unique_id in visible_ids:
+                        glDrawArrays(GL_POINTS, idx, 1)
+            glDisable(GL_PROGRAM_POINT_SIZE)
+            glBindVertexArray(0)
+
+    def render_pick(self, mvp, pick_shader, visible_ids=None, use_shaded=False, model=None):
+        if use_shaded:
+            super().render_pick(mvp, pick_shader, visible_ids=visible_ids, use_shaded=True, model=model)
+            return
+        self.render_simple(
+            mvp, pick_shader, alpha=1.0, point_size=10.0,
+            visible_ids=visible_ids, model=model, use_shade=False,
+        )
+
+    def _cleanup_free_points(self):
+        for buf in (self.free_vbo, self.free_cbo, self.free_idbo):
+            if buf and glIsBuffer(buf):
+                glDeleteBuffers(1, [int(buf)])
+        if self.free_vao and glIsVertexArray(self.free_vao):
+            glDeleteVertexArrays(1, [int(self.free_vao)])
+        self.free_vao = None
+        self.free_vbo = None
+        self.free_cbo = None
+        self.free_idbo = None
+        self.free_vcount = 0
+
+    def cleanup(self):
+        self._cleanup_free_points()
+        super().cleanup()
 
 # =================================================================
 # FRAME
@@ -1129,13 +1406,18 @@ class LineRenderer(BaseRenderer[Line]):
     def draw(self, mvp, visible_ids=None):
         self.render_simple(mvp, self.shader, alpha=1.0, visible_ids=visible_ids)
 
-    def render_pick(self, mvp, pick_shader, visible_ids=None):
+    def render_pick(self, mvp, pick_shader, visible_ids=None, use_shaded=False, model=None):
         if not self.simple_vao or self.simple_vcount == 0 or not pick_shader:
             return
+        if model is None:
+            model = glm.mat4(1.0)
         pick_shader.use()
         loc = pick_shader.get_loc("mvp")
         if loc != -1:
             glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
+        loc = pick_shader.get_loc("model")
+        if loc != -1:
+            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(model))
         glBindVertexArray(self.simple_vao)
         if visible_ids is None:
             glDrawArrays(GL_LINES, 0, self.simple_vcount)
@@ -1188,18 +1470,23 @@ class PointRenderer(BaseRenderer[Point]):
         c = np.array([self._color_of(p)[:3]], dtype=np.float32)
         return v, c
 
-    def render_pick(self, mvp, pick_shader, visible_ids=None):
-        self.render_simple(mvp, pick_shader, alpha=1.0, point_size=10.0, visible_ids=visible_ids)
+    def render_pick(self, mvp, pick_shader, visible_ids=None, use_shaded=False, model=None):
+        self.render_simple(
+            mvp, pick_shader, alpha=1.0, point_size=10.0,
+            visible_ids=visible_ids, model=model, use_shade=False
+        )
         
     def draw_mode(self) -> int:
         return GL_POINTS
 
     def render_simple(self, mvp, shader, color=None, alpha=1.0, point_size=None,
-                      visible_ids=None):
+                      visible_ids=None, model=None, use_shade=False):
         if not self.simple_vao or self.simple_vcount == 0:
             return
         sh = shader or self.shader
         sh.use()
+        if model is None:
+            model = glm.mat4(1.0)
 
         loc = sh.get_loc("pointSize")
         if loc != -1:
@@ -1208,6 +1495,14 @@ class PointRenderer(BaseRenderer[Point]):
         loc = sh.get_loc("mvp")
         if loc != -1:
             glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
+
+        loc = sh.get_loc("model")
+        if loc != -1:
+            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(model))
+
+        loc = sh.get_loc("useShade")
+        if loc != -1:
+            glUniform1i(loc, 1 if use_shade else 0)
 
         loc = sh.get_loc("useVertexColor")
         if loc != -1:
@@ -1335,24 +1630,7 @@ class SolidRenderer(BaseRenderer[Solid]):
     def draw_mode(self) -> int:
         return GL_TRIANGLES
 
-    def render_pick(self, mvp, pick_shader, visible_ids=None):
-        if not self.vao or self.icount == 0 or not pick_shader:
-            return
-        pick_shader.use()
-        loc = pick_shader.get_loc("mvp")
-        if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE, glm.value_ptr(mvp))
-        glBindVertexArray(self.vao)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self.ebo)
-        if visible_ids is None:
-            glDrawElements(GL_TRIANGLES, self.icount, GL_UNSIGNED_INT, None)
-        else:
-            for element in self.elements:
-                uid = element.unique_id
-                if uid not in visible_ids or uid not in self.elem_to_idx:
-                    continue
-                i_off, i_cnt = self.elem_to_idx[uid]
-                if i_cnt > 0:
-                    glDrawElements(GL_TRIANGLES, i_cnt, GL_UNSIGNED_INT, ctypes.c_void_p(i_off * 4))
-        glBindVertexArray(0)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+    def render_pick(self, mvp, pick_shader, visible_ids=None, use_shaded=True, model=None):
+        super().render_pick(
+            mvp, pick_shader, visible_ids=visible_ids, use_shaded=use_shaded, model=model
+        )

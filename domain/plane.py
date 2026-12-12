@@ -1,8 +1,7 @@
 # domain/plane.py
-
 from __future__ import annotations
-import time
 
+from typing import Any
 import uuid
 from dataclasses import dataclass
 
@@ -32,7 +31,7 @@ class PendingChange:
     data: dict | None = None
 
 
-ASSOC_KINDS = ("frame", "node", "poly", "area", "link")
+ASSOC_KINDS = ("frame", "node", "poly", "area", "link", "point", "line", "solid")
 ON_PLANE = "ON_PLANE"
 INTERSECTING = "INTERSECTING"
 WITHIN_DEPTH = "WITHIN_DEPTH"
@@ -41,7 +40,7 @@ ASSOC_STATUSES = (ON_PLANE, INTERSECTING, WITHIN_DEPTH, OUTSIDE)
 
 _KIND_COLLECTION = {
     "node": "nodes", "frame": "frames", "poly": "polygons",
-    "area": "areas", "link": "links",
+    "area": "areas", "link": "links", "solid": "solid"
 }
 
 
@@ -198,12 +197,14 @@ class Plane:
             uc = 0.5 * (u_min + u_max)
             vc = 0.5 * (v_min + v_max)
             self.origin = origin + uc * self.u + vc * self.v
-            self.u_min, self.u_max = u_min - uc, u_max - uc
-            self.v_min, self.v_max = v_min - vc, v_max - vc
+            self.u_min, self.u_max = float(u_min) - uc, float(u_max) - uc
+            self.v_min, self.v_max = float(v_min) - vc, float(v_max) - vc
         else:
             self.origin = origin
-            self.u_min, self.u_max = u_min, u_max
-            self.v_min, self.v_max = v_min, v_max
+            self.u_min = None if u_min is None else float(u_min)
+            self.u_max = None if u_max is None else float(u_max)
+            self.v_min = None if v_min is None else float(v_min)
+            self.v_max = None if v_max is None else float(v_max)
 
         self.plane_id = plane_id or uuid.uuid4().hex
         self.name = name or f"Plane_{self.plane_id[:6]}"
@@ -219,11 +220,7 @@ class Plane:
         self.association_status = {k: {} for k in ASSOC_KINDS}
         self._association_revision = 0
         self.pending = {}
-        self.origin = origin
-        self.u_min = None if u_min is None else float(u_min)
-        self.u_max = None if u_max is None else float(u_max)
-        self.v_min = None if v_min is None else float(v_min)
-        self.v_max = None if v_max is None else float(v_max)
+        
 
     @property
     def ucs_matrix(self) -> np.ndarray:
@@ -473,7 +470,7 @@ class Plane:
         return counts
 
     def refresh_assoc(self, math_model):
-        t_start = time.perf_counter()
+        
         if not self.auto_assoc:
             return
         for k in ASSOC_KINDS:
@@ -487,16 +484,11 @@ class Plane:
             else:
                 source = getattr(math_model, cname, {}) if math_model else {}
             for uid, el in source.items():
-                t = time.perf_counter()
                 status = self.classify_element(el, kind)
-                dt = (time.perf_counter() - t) * 1000
-                if dt > 0.5:
-                    logger.info("[Plane.refresh_assoc] classify(%s,%s): %.1f ms", kind, uid, dt)
                 self.association_status[kind][int(uid)] = status
                 if status != OUTSIDE and not self.is_excluded(kind, uid):
                     self.associated[kind].add(int(uid))
         self._association_revision += 1
-        logger.info("[Plane.refresh_assoc] %s TOTAL: %.1f ms", self.name, (time.perf_counter() - t_start) * 1000)
 
     def classify_element(self, el, kind):
         if kind not in ASSOC_KINDS: raise ValueError(f"bilinmeyen kind: {kind}")
@@ -888,3 +880,46 @@ class Plane:
                 f"depth=[-{self.depth_minus},+{self.depth_plus}], "
                 f"assoc={sum(len(s) for s in self.associated.values())}, "
                 f"pending={len(self.pending)})")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "__type__": "Plane",
+            "plane_id": self.plane_id,
+            "name": self.name,
+            "origin": self.origin.tolist(),
+            "normal": self.normal.tolist(),
+            "u": self.u.tolist(),
+            "v": self.v.tolist(),
+            "u_min": self.u_min,
+            "u_max": self.u_max,
+            "v_min": self.v_min,
+            "v_max": self.v_max,
+            "depth_minus": float(self.depth_minus),
+            "depth_plus": float(self.depth_plus),
+            "filter_mode": self.filter_mode.value,
+            "is_active": bool(self.is_active),
+            "is_visible": bool(self.is_visible),
+            "color": list(self.color),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Plane":
+        pl = cls(
+            origin=tuple(data.get("origin", (0.0, 0.0, 0.0))),
+            normal=tuple(data.get("normal", (0.0, 0.0, 1.0))),
+            u=tuple(data["u"]) if data.get("u") is not None else None,
+            v=tuple(data["v"]) if data.get("v") is not None else None,
+            name=str(data.get("name", "")),
+            plane_id=str(data.get("plane_id") or uuid.uuid4().hex[:12]),
+            u_min=data.get("u_min"),
+            u_max=data.get("u_max"),
+            v_min=data.get("v_min"),
+            v_max=data.get("v_max"),
+            depth_minus=float(data.get("depth_minus", 500.0)),
+            depth_plus=float(data.get("depth_plus", 500.0)),
+            filter_mode=SectionFilterMode(data.get("filter_mode", SectionFilterMode.INTERSECT.value)),
+            is_active=bool(data.get("is_active", False)),
+            is_visible=bool(data.get("is_visible", True)),
+            color=tuple(data.get("color", (0.35, 0.72, 1.0))),
+        )
+        return pl

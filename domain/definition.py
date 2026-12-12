@@ -1,7 +1,7 @@
 # domain/definition.py
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any, Iterator
 
 from pyglm import glm
@@ -14,6 +14,7 @@ from data.enums import (
     SpectrumSourceType, ConstraintType,
 )
 from data.seismic import get_tsc2018_site_coefficients
+from domain.serializable import encode_value
 
 @dataclass
 class Material:
@@ -243,6 +244,14 @@ class Section:
     def is_concrete(self) -> bool:
         return bool(self.rebar_column or self.rebar_beam)
 
+    def to_dict(self) -> dict[str, Any]:
+        data = {"__type__": "Section"}
+        for f in fields(self):
+            if f.name == "material":
+                data["material_name"] = self.material.name if self.material is not None else ""
+            else:
+                data[f.name] = encode_value(getattr(self, f.name))
+        return data
 
 @dataclass
 class AreaSection:
@@ -283,6 +292,14 @@ class AreaSection:
     def effective_bend_thick(self) -> float:
         return self.bend_thick if self.bend_thick is not None else self.thickness
 
+    def to_dict(self) -> dict[str, Any]:
+        data = {"__type__": "AreaSection"}
+        for f in fields(self):
+            if f.name == "material":
+                data["material_name"] = self.material.name if self.material is not None else ""
+            else:
+                data[f.name] = encode_value(getattr(self, f.name))
+        return data
 
 @dataclass
 class LinkProp:

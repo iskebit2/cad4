@@ -4,19 +4,40 @@ in vec3      FragPos;
 flat in vec3 Normal;
 in vec3      VertexColor;
 in vec3      v_world_pos;
+
 layout(location = 0) out vec4 FragColor;
 layout(location = 1) out uint FragID;
+
 const vec3  SELECTION_COLOR = vec3(1.0, 0.5, 0.0);
 const float SELECTION_EPS   = 0.05;
 #define MAX_LIGHTS 8
-uniform bool  useVertexColor;
-uniform vec3  objectColor;
-uniform float alpha;
-uniform int   renderMode;
-uniform uint  vID;
-uniform bool  u_clip_active;
-uniform int   u_clip_count;
-uniform vec4  u_clip_planes[6];
+
+uniform bool  useVertexColor = true;
+uniform vec3  objectColor    = vec3(0.8, 0.8, 0.8);
+uniform float alpha          = 1.0;
+uniform int   renderMode     = 1;
+uniform uint  vID            = 0u;
+
+uniform int  uClipPlaneCount = 0;
+uniform vec4 uClipPlane0 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane1 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane2 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane3 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane4 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane5 = vec4(0.0, 0.0, 0.0, 1.0);
+
+bool isClipped(vec3 worldPos) {
+    if (uClipPlaneCount <= 0) return false;
+    vec4 wp = vec4(worldPos, 1.0);
+    if (uClipPlaneCount > 0 && dot(wp, uClipPlane0) < 0.0) return true;
+    if (uClipPlaneCount > 1 && dot(wp, uClipPlane1) < 0.0) return true;
+    if (uClipPlaneCount > 2 && dot(wp, uClipPlane2) < 0.0) return true;
+    if (uClipPlaneCount > 3 && dot(wp, uClipPlane3) < 0.0) return true;
+    if (uClipPlaneCount > 4 && dot(wp, uClipPlane4) < 0.0) return true;
+    if (uClipPlaneCount > 5 && dot(wp, uClipPlane5) < 0.0) return true;
+    return false;
+}
+
 layout(std140, binding = 0) uniform LightData {
     int   lightCount;
     float pad1, pad2, pad3;
@@ -29,38 +50,25 @@ layout(std140, binding = 0) uniform LightData {
     float shininess;
     float globalBrightness;
 } lights;
-uniform float rimPower = 3.5;
+
+uniform float rimPower     = 3.5;
 uniform float rimIntensity = 0.15;
+
 bool is_selected_color(vec3 c) {
     return abs(c.r - SELECTION_COLOR.r) < SELECTION_EPS &&
            abs(c.g - SELECTION_COLOR.g) < SELECTION_EPS &&
            abs(c.b - SELECTION_COLOR.b) < SELECTION_EPS;
 }
-vec3 tonemap(vec3 c) {
-    c = c / (c + vec3(1.0));
-    return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
-}
-bool clip_discard() {
-    if (!u_clip_active) {
-        return false;
-    }
-    for (int i = 0; i < 6; ++i) {
-        if (i >= u_clip_count) {
-            break;
-        }
-        if (dot(u_clip_planes[i].xyz, v_world_pos) + u_clip_planes[i].w < 0.0) {
-            return true;
-        }
-    }
-    return false;
-}
-// shade() fonksiyonu
+
 vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
     if (selected || renderMode == 0) {
         return baseColor;
     }
+    if (renderMode == 2 || (lights.globalBrightness <= 0.001 && lights.ambientStrength <= 0.001)) {
+        float quickShade = 0.35 + 0.65 * abs(norm.z);
+        return baseColor * quickShade;
+    }
 
-    // 1) Gökyüzü - Yer (Hemisphere) yumuşak ortam ışığı: siyah katmanı tamamen yok eder
     float hemi = norm.z * 0.5 + 0.5;
     vec3 hemiAmbient = mix(vec3(0.82, 0.85, 0.90), vec3(1.0, 1.0, 1.0), hemi);
     vec3 color = baseColor * hemiAmbient * lights.ambientStrength;
@@ -72,12 +80,10 @@ vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
         vec3  lightDir   = normalize(lights.lightPositions[i].xyz);
         vec3  lightColor = lights.lightColors[i].xyz;
 
-        // 2) Wrapped Diffuse (Half-Lambert): sert siyah gölgeleri yumuşatır
-        float rawNdotL = dot(norm, lightDir);
+        float rawNdotL  = dot(norm, lightDir);
         float wrapNdotL = max(rawNdotL * 0.5 + 0.5, 0.0);
         color += baseColor * lightColor * (wrapNdotL * wrapNdotL) * lights.diffuseStrength;
 
-        // 3) Temiz metalik specular (sadece ön yüzlerde)
         if (lights.specularStrength > 0.0 && rawNdotL > 0.0) {
             vec3  halfwayDir = normalize(lightDir + viewDir);
             float NdotH      = max(dot(norm, halfwayDir), 0.0);
@@ -86,7 +92,6 @@ vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
         }
     }
 
-    // 4) Kenar ayrımı için hafif rim light
     if (rimIntensity > 0.0) {
         float NdotV   = max(dot(norm, viewDir), 0.0);
         float fresnel = pow(1.0 - NdotV, max(rimPower, 1.0));
@@ -95,8 +100,9 @@ vec3 shade(vec3 baseColor, vec3 norm, bool selected) {
 
     return clamp(color * lights.globalBrightness, 0.0, 1.0);
 }
+
 void main() {
-    if (clip_discard()) {
+    if (isClipped(v_world_pos)) {
         discard;
     }
 

@@ -6,6 +6,7 @@ from typing import Any
 
 from imgui_bundle import imgui
 
+import app.commands as cmd
 from app.settings.categories import Category
 from core.selection_policy import SelectionMode
 from ui.base.panel_base import PanelBase
@@ -35,6 +36,27 @@ class TreeItem:
 
 def _is_domain_object(obj) -> bool:
     return is_dataclass(obj) or hasattr(obj, "__dict__")
+
+
+def _is_scene_or_math_element(obj) -> bool:
+    """SelectionManager tarafından takip edilen sahne / math_model elemanı mı?"""
+    tname = type(obj).__name__
+    if tname in ("StoryDefinition", "Grid", "Plane", "Axis", "ObliqueAxis"):
+        return False
+    return hasattr(obj, "unique_id")
+
+
+def _format_tree_label(key_label: str, obj: Any) -> str:
+    if obj is None:
+        return key_label
+    tname = type(obj).__name__
+    if tname == "StoryDefinition":
+        elev = float(getattr(obj, "elevation", 0.0))
+        h = float(getattr(obj, "height", 0.0))
+        return f"{obj.name or key_label} (Z={elev:g}, H={h:g})"
+    if tname == "Plane":
+        return f"{obj.name or key_label} [-{getattr(obj, 'depth_minus', 0):g}, +{getattr(obj, 'depth_plus', 0):g}]"
+    return key_label
 
 
 # ---------------------------------------------------------------- Seçim yönetimi
@@ -126,7 +148,8 @@ def build_tree(label, obj, uid="root", depth=0, seen=None,
         and tname not in CONTAINER_TYPES
     )
 
-    item = TreeItem(label=label, value=obj, uid=uid,
+    display_label = _format_tree_label(label, obj)
+    item = TreeItem(label=display_label, value=obj, uid=uid,
                     selectable=selectable, lazy_leaf=lazy_leaf)
 
     if lazy_leaf:
@@ -159,6 +182,9 @@ def build_tree(label, obj, uid="root", depth=0, seen=None,
         if is_dataclass(obj):
             for f in fields(obj):
                 seen_names.add(f.name)
+                # Grid içindeki devasa axes listesini ağaçta boğmamak için atla
+                if tname == "Grid" and f.name == "axes":
+                    continue
                 item.children.append(build_tree(
                     f.name, getattr(obj, f.name), f"{uid}/{f.name}",
                     depth + 1, seen, parent_is_collection=False,
@@ -172,6 +198,8 @@ def build_tree(label, obj, uid="root", depth=0, seen=None,
                     parent_is_collection=False, filter_text=filter_text))
         for n, attr in vars(type(obj)).items():
             if n.startswith("_") or n in seen_names:
+                continue
+            if tname == "Grid" and n == "axes":
                 continue
             if isinstance(attr, property):
                 try:
@@ -194,6 +222,30 @@ def build_tree(label, obj, uid="root", depth=0, seen=None,
             ]
 
     return item
+
+
+def _collect_app_planes(app) -> dict[str, Any]:
+    """app.plane_service / engine üzerindeki Plane nesnelerini toplar."""
+    out: dict[str, Any] = {}
+    if app is None:
+        return out
+    for owner in (
+        getattr(app, "plane_service", None),
+        getattr(app, "engine", None),
+        getattr(getattr(app, "engine", None), "scene", None),
+    ):
+        if owner is None:
+            continue
+        pool = getattr(owner, "planes", None)
+        if isinstance(pool, dict):
+            for k, pl in pool.items():
+                name = getattr(pl, "name", None) or str(k)
+                out[name] = pl
+        elif isinstance(pool, (list, tuple)):
+            for i, pl in enumerate(pool):
+                name = getattr(pl, "name", None) or f"Plane_{i}"
+                out[name] = pl
+    return out
 
 
 # ---------------------------------------------------------------- Ağaç çizimi
@@ -241,8 +293,8 @@ class TreePanel(PanelBase):
     title = "Project Explorer"
     category = Category.TOOLS
     context = ("project",)
-    uses_draft = False          # ★ deepcopy(project) atlanır
-    show_apply_bar = False      # ★ Apply/Reset barı gösterme
+    uses_draft = False
+    show_apply_bar = False
 
     default_width = 760.0
     default_height = 740.0
@@ -267,7 +319,25 @@ class TreePanel(PanelBase):
             self._root = None
             self._project_id = None
             return
-        self._root = build_tree("Project", proj, filter_text=self._filter_text)
+        seen: set[int] = set()
+        root = build_tree("Project", proj, seen=seen, filter_text=self._filter_text)
+
+        # Plane nesneleri app.plane_service altındaysa ağaca ekle
+        planes = _collect_app_planes(self.app)
+        if planes and not any(c.uid == "root/planes" for c in root.children):
+            planes_node = build_tree(
+                "planes", planes, uid="root/planes", depth=1,
+                seen=seen, parent_is_collection=False,
+                filter_text=self._filter_text,
+            )
+            # stories / grid yanına, üst sıralara yerleştir
+            insert_idx = 0
+            for idx, ch in enumerate(root.children):
+                if ch.uid in ("root/stories", "root/grid"):
+                    insert_idx = idx + 1
+            root.children.insert(insert_idx, planes_node)
+
+        self._root = root
         self._project_id = id(proj)
         self._sel.clear()
 
@@ -280,10 +350,38 @@ class TreePanel(PanelBase):
                 continue
             seen_ids.add(id(o))
             uniq.append(o)
-        eng = getattr(self.app, "engine", None) if self.app else None
-        sm = getattr(eng, "sel_mgr", None) if eng else None
-        if sm is not None:
-            sm.select_multiple(uniq, mode=SelectionMode.REPLACE)
+
+        if not uniq:
+            return
+
+        # 1) Sahne / MathModel elemanları -> mevcut sel_mgr akışı (SchemaPanel otomatik dinler)
+        scene_els = [o for o in uniq if _is_scene_or_math_element(o)]
+        if scene_els:
+            eng = getattr(self.app, "engine", None) if self.app else None
+            sm = getattr(eng, "sel_mgr", None) if eng else None
+            if sm is not None:
+                sm.select_multiple(scene_els, mode=SelectionMode.REPLACE)
+            return
+
+        # 2) Sahne dışı domain nesneleri (StoryDefinition, Grid, Plane, Material, Section, LoadCase...)
+        # Mevcut SchemaPanel'i doğrudan OpenPanel komutuyla hedefe bağla
+        if self.app is not None and hasattr(self.app, "put_command"):
+            target = uniq[0] if len(uniq) == 1 else uniq
+            title = (
+                getattr(uniq[0], "name", None)
+                or getattr(uniq[0], "label", None)
+                or type(uniq[0]).__name__
+            )
+            self.app.put_command(
+                cmd.OpenPanel(
+                    name="schema_panel",
+                    kwargs={
+                        "target": target,
+                        "title": f"Özellikler: {title}",
+                        "live": False,
+                    },
+                )
+            )
 
     def _draw_toolbar(self) -> None:
         if imgui.button("Yenile"):
@@ -322,7 +420,6 @@ class TreePanel(PanelBase):
             self._rebuild_tree()
             self._dirty_bind = True
 
-        # ★ Önceki frame'in dirty'sini başta işle (gecikmeyi önler)
         if self._dirty_bind:
             self._dirty_bind = False
             self._refresh_panel()
@@ -342,7 +439,6 @@ class TreePanel(PanelBase):
         finally:
             imgui.end_child()
 
-        # Aynı frame'de bind'i hemen yap (draw() sonunda _schema.draw() çağrılacak)
         if self._dirty_bind:
             self._dirty_bind = False
             self._refresh_panel()

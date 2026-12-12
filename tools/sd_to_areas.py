@@ -1,4 +1,4 @@
-# geometry/sd_to_areas.py
+# tools/sd_to_areas.py
 import math
 
 from pyglm import glm

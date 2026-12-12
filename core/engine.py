@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "render" / "shaders"
-SHADER_NAMES = ("pick", "standard", "node", "simple", "2d_overlay", "preview", "grid", "axes","label")
+SHADER_NAMES = ("standard", "simple", "2d_overlay", "preview", "grid", "axes", "label")
 
 _DEFAULT_SHOW: dict[str, bool] = {
     "scene": True,
@@ -170,6 +170,21 @@ class GLContext:
             except Exception:
                 logger.exception("Shader yükleme hatası: %s", name)
                 self.shaders[name] = None
+
+        pick_frag = str(self.shader_dir / "pick.frag")
+        for pick_name, vert_name in (
+            ("pick_simple", "simple.vert"),
+            ("pick_shaded", "standard.vert"),
+        ):
+            try:
+                self.shaders[pick_name] = ShaderProgram(
+                    pick_name, str(self.shader_dir / vert_name), pick_frag
+                )
+            except Exception:
+                logger.exception("Pick shader yükleme hatası: %s", pick_name)
+                self.shaders[pick_name] = None
+
+        self.shaders["pick"] = self.shaders.get("pick_simple")
         self._initialized = True
 
     def resize(self, width: int, height: int) -> None:
@@ -357,9 +372,10 @@ class RendererPipeline:
     def _build(self) -> None:
         s = self.shaders
         mmr = MathModelRenderer(
-            pick_s=s["pick"],
+            pick_s=s.get("pick_simple"),
+            pick_shaded_s=s.get("pick_shaded"),
             standard_s=s["standard"],
-            node_s=s["node"],
+            
             simple_s=s["simple"],
             overlay_s=s["2d_overlay"],
             axes_s=s["axes"],
@@ -372,14 +388,13 @@ class RendererPipeline:
             overlay_shader=s["2d_overlay"],
             simple_shader=s["simple"],
             grid_shader=s["grid"],
-            label_shader=s["label"],
+            label_shader=s.get("label"),
             math_model_renderer=mmr,
         )
         self.renderer.init_gl()
         self.pick_pass = self.renderer.pick_pass
         self.pick_pass.set_main_fbo(self.mrt.fbo)
         self.presentation = self.renderer.presentation_renderer
-        
         self.interaction = InteractionRenderer(overlay_shader=s["2d_overlay"])
 
     def resize(self, width: int, height: int) -> None:
@@ -595,34 +610,46 @@ class Engine:
         if pipe is None:
             return
 
-        if pipe.math_model is not None:
-            vp.rebuild_visible_ids(pipe.math_model)
-        if getattr(vp, "visible_ids", None) is not None:
-            pool = getattr(pipe.math_model, "all_elements", {})
-       
-            # for uid, el in pool.items():
-            #     if getattr(el, "is_visible", True):
-            #         vp.visible_ids.add(uid)
+        if pipe.math_model is not None or pipe.scene is not None:
+            try:
+                vp.rebuild_visible_ids(pipe.math_model, pipe.scene)
+            except TypeError:
+                if pipe.math_model is not None:
+                    vp.rebuild_visible_ids(pipe.math_model)
 
-        is_2d = bool(getattr(vp, "is_2d", False))
-        renderer = pipe.renderer
-        mm_renderer = pipe.math_model_renderer
-        prev_proj = renderer.projection if renderer is not None else None
-        if is_2d:
-            if renderer is not None:
-                renderer.projection = "plane_2d"
-            if mm_renderer is not None:
-                mm_renderer.projection = "plane_2d"
+        renderer = getattr(pipe, "renderer", None)
+        mm_renderer = getattr(renderer, "math_model_renderer", None)
 
-        pointer = None
-        hov = self.hover
-        if hov is not None and hov.pointer is not None and hov.pointer[0] == vp.name:
-            pointer = hov.pointer[1:]
-        elif self.input is not None:
-            mp = self.input.state.mouse_pos
-            pointer = (int(mp.x), int(mp.y))
+        prev_show = dict(self.show)
+        prev_mode = getattr(mm_renderer, "render_mode", None) if mm_renderer is not None else None
+        prev_proj_r = getattr(renderer, "projection", None) if renderer is not None else None
+        prev_proj_m = getattr(mm_renderer, "projection", None) if mm_renderer is not None else None
 
         try:
+            self.show.update(vp.effective_show(prev_show))
+
+            if vp.render_mode and mm_renderer is not None:
+                if hasattr(mm_renderer, "set_render_mode"):
+                    mm_renderer.set_render_mode(vp.render_mode)
+                else:
+                    mm_renderer.render_mode = vp.render_mode
+
+            proj_tag = "plane_2d" if getattr(vp, "is_2d", False) else "3d"
+            if renderer is not None and hasattr(renderer, "projection"):
+                renderer.projection = proj_tag
+            if mm_renderer is not None and hasattr(mm_renderer, "projection"):
+                mm_renderer.projection = proj_tag
+
+            clip_planes = vp.clip_planes_4d() if hasattr(vp, "clip_planes_4d") else []
+
+            pointer = None
+            hov = self.hover
+            if hov is not None and hov.pointer is not None and hov.pointer[0] == vp.name:
+                pointer = hov.pointer[1:]
+            elif self.input is not None:
+                mp = self.input.state.mouse_pos
+                pointer = (int(mp.x), int(mp.y))
+
             pipe.render(
                 vp,
                 self.camera_rig,
@@ -631,11 +658,16 @@ class Engine:
                 draw_interaction=bool(self.show.get("interaction", True)),
             )
         finally:
-            if is_2d:
-                if renderer is not None:
-                    renderer.projection = prev_proj
-                if mm_renderer is not None:
-                    mm_renderer.projection = prev_proj
+            self.show = prev_show
+            if mm_renderer is not None and prev_mode is not None:
+                if hasattr(mm_renderer, "set_render_mode"):
+                    mm_renderer.set_render_mode(prev_mode)
+                else:
+                    mm_renderer.render_mode = prev_mode
+            if renderer is not None and prev_proj_r is not None:
+                renderer.projection = prev_proj_r
+            if mm_renderer is not None and prev_proj_m is not None:
+                mm_renderer.projection = prev_proj_m
 
     def tick(self) -> None:
         if self.hover is not None and self.hover._pending:

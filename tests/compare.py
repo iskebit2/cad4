@@ -536,7 +536,7 @@ def print_model_info(app: Any) -> None:
     _print_kv("unit_system", getattr(proj, "unit_system", None))
     _print_kv("Nodes / Frames / Areas / Links",
               f"{len(mm.nodes)} / {len(mm.frames)} / {len(mm.areas)} / {len(mm.links)}")
-    for attr in ("constraints", "diaphragms", "load_patterns", "load_cases", "combinations"):
+    for attr in ("constraint_definitions", "diaphragms", "load_patterns", "load_cases", "combinations"):
         val = getattr(proj, attr, None)
         if val is not None and hasattr(val, "__len__"):
             _print_kv(f"proj.{attr}", f"len={len(val)}")

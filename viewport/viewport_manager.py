@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from domain.ucs import UCS
-from viewport.viewport import ViewVolume, Viewport
+from viewport.viewport import ViewVolume, Viewport, ViewportRenderKind, VolumeClipMode
 
 
 class ViewportManager:
@@ -12,15 +12,26 @@ class ViewportManager:
         self.active_name: str | None = None
         self._counter = 0
 
-    def create_viewport(self, name=None, width=800, height=600, preset=None,
-                        ucs=None, volume=None, element_filter=None, is_2d=False) -> Viewport:
+    def create_viewport(
+        self,
+        name=None,
+        width=800,
+        height=600,
+        preset=None,
+        ucs=None,
+        volume=None,
+        element_filter=None,
+        is_2d=False,
+        render_kind: ViewportRenderKind | str = ViewportRenderKind.ALL,
+        render_mode: str | None = None,
+        show_overrides: dict[str, bool] | None = None,
+    ) -> Viewport:
         if name is None:
             self._counter += 1
             name = f"Viewport {self._counter}"
         if name in self.viewports:
             raise ValueError(f"Viewport zaten var: {name}")
 
-        user_ucs = ucs is not None
         if preset and ucs is None:
             ucs = UCS.from_preset(preset)
             if (preset or "").strip().lower() in (
@@ -29,9 +40,16 @@ class ViewportManager:
                 is_2d = True
 
         vp = Viewport(
-            name=name, width=width, height=height,
-            ucs=ucs, volume=volume,
-            element_filter=element_filter, is_2d=is_2d,
+            name=name,
+            width=width,
+            height=height,
+            ucs=ucs,
+            volume=volume,
+            element_filter=element_filter,
+            is_2d=is_2d,
+            render_kind=render_kind,
+            render_mode=render_mode,
+            show_overrides=show_overrides,
         )
         if preset:
             vp.camera.set_view_preset(preset)
@@ -52,8 +70,17 @@ class ViewportManager:
 
         return vp
 
-    def create_grid_viewport(self, axis, ordinate, label=None,
-                             depth_minus=100.0, depth_plus=100.0, is_2d=True) -> Viewport:
+    def create_grid_viewport(
+        self,
+        axis,
+        ordinate,
+        label=None,
+        depth_minus=100.0,
+        depth_plus=100.0,
+        is_2d=True,
+        render_kind: ViewportRenderKind | str = ViewportRenderKind.ALL,
+        clip_mode: VolumeClipMode = VolumeClipMode.CLIP,
+    ) -> Viewport:
         ax = axis.strip().lower()
         if ax == "x":
             ucs = UCS.from_axes((ordinate, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -62,10 +89,37 @@ class ViewportManager:
         else:
             ucs = UCS.from_axes((0.0, 0.0, ordinate), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
-        volume = ViewVolume(depth_minus=depth_minus, depth_plus=depth_plus)
+        volume = ViewVolume(depth_minus=depth_minus, depth_plus=depth_plus, mode=clip_mode)
         base = label or f"{ax.upper()}={ordinate:g}"
         name = self.next_name(base)
-        return self.create_viewport(name=name, ucs=ucs, volume=volume, is_2d=is_2d)
+        return self.create_viewport(
+            name=name,
+            ucs=ucs,
+            volume=volume,
+            is_2d=is_2d,
+            render_kind=render_kind,
+        )
+
+    def create_shaded_viewport(
+        self,
+        name: str | None = None,
+        preset: str = "iso",
+        ucs=None,
+        volume=None,
+        element_filter=None,
+    ) -> Viewport:
+        """Yalnızca MathModel (Node, Frame, Area, Link) çizen shaded analiz viewport'u açar."""
+        vp_name = self.next_name(name or "3D Shaded")
+        return self.create_viewport(
+            name=vp_name,
+            preset=preset,
+            ucs=ucs,
+            volume=volume,
+            element_filter=element_filter,
+            is_2d=False,
+            render_kind=ViewportRenderKind.MATH_MODEL,
+            render_mode="shaded",
+        )
 
     def next_name(self, base: str) -> str:
         if base not in self.viewports:
@@ -109,10 +163,11 @@ class ViewportManager:
         if eng is None:
             return
         math_model = getattr(eng, "math_model", None)
+        scene = getattr(eng, "scene", None)
         for vp in self.viewports.values():
             if not vp.visible:
                 continue
-            vp.rebuild_visible_ids(math_model)
+            vp.rebuild_visible_ids(math_model, scene)
             eng.render_viewport(vp)
 
     def cleanup(self) -> None:

@@ -1,172 +1,96 @@
 # geometry/area_builder.py
 
-import time
+from __future__ import annotations
 import mapbox_earcut as earcut
 import numpy as np
-
 from domain.element import Area
+from geometry.base_builder import BaseGeometryBuilder, MESH_STRIDE
+from geometry.math_utils import UNIT_Z, compute_plane_axes
 from logging_config import CadLogger
 
 logger = CadLogger.get(__name__)
 
-def normalize(v):
-    n = np.linalg.norm(v)
-    if n < 1e-10:
-        return np.array([0,0,1])
-    return v / n
+_QUAD_IDX_OFFSETS = np.array([0, 2, 1, 0, 3, 2], dtype=np.uint32)
 
-class AreaBuilder:
+
+class AreaBuilder(BaseGeometryBuilder[Area]):
     def build(self, area: Area) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        t0 = time.perf_counter()
-        points = np.array([[n.x, n.y, n.z] for n in area.nodes], dtype=np.float32)
-        N = len(points)
-        if N < 3: 
-            return np.array([], dtype=np.float32), np.array([], dtype=np.float32), np.array([], dtype=np.uint32)
+        raw_nodes = getattr(area, "nodes", None) or []
+        n = len(raw_nodes)
+        if n < 3:
+            return self.empty_mesh()
 
-        t1 = time.perf_counter()
-        
-        # Düzlem normali
-        v1 = points[1] - points[0]
-        v2 = points[2] - points[0]
-        normal = np.cross(v1, v2)
-        norm = np.linalg.norm(normal)
-        normal = np.array([0, 0, 1], dtype=np.float32) if norm < 1e-10 else normal / norm
-        
-        # Kalınlık
-        thick = area.thickness / 2.0
+        points = np.array([[nd.x, nd.y, nd.z] for nd in raw_nodes], dtype=np.float32)
+        u, v, normal = compute_plane_axes(points)
+
+        thick = float(getattr(area, "thickness", 0.0) or 0.0) * 0.5
         up = points + normal * thick
         down = points - normal * thick
-        
-        # 2D projeksiyon ve earcut
-        if abs(normal[2]) > 0.9:
-            u, v = np.array([1, 0, 0], dtype=np.float32), np.array([0, 1, 0], dtype=np.float32)
-        elif abs(normal[1]) > 0.9:
-            u, v = np.array([1, 0, 0], dtype=np.float32), np.array([0, 0, 1], dtype=np.float32)
-        elif abs(normal[0]) > 0.9:
-            u, v = np.array([0, 1, 0], dtype=np.float32), np.array([0, 0, 1], dtype=np.float32)
-        else:
-            world_up = np.array([0, 0, 1], dtype=np.float32)
-            u = normalize(np.cross(normal, world_up))
-            v = normalize(np.cross(normal, u))
-        
+
         center = points.mean(axis=0)
-        pts_2d = np.column_stack([((points - center) @ u), ((points - center) @ v)])
-        
-        rings = np.array([N], dtype=np.uint32)
-        tri = earcut.triangulate_float32(pts_2d, rings)
-        t1 = time.perf_counter()
+        rel = points - center
+        pts_2d = np.ascontiguousarray(np.column_stack((rel @ u, rel @ v)), dtype=np.float32)
+        tri = earcut.triangulate_float32(pts_2d, np.array([n], dtype=np.uint32))
+
         num_tri = len(tri) // 3
-        
+        side_verts = 4 * n
+        total_verts = side_verts + 2 * n
+        total_indices = 6 * n + 6 * num_tri
 
-        # Boyut hesapları:
-        # Yan yüzler: N adet dörtgen -> 4 * N vertex, 6 * N index
-        # Üst kapak: N vertex, num_tri * 3 index
-        # Alt kapak: N vertex, num_tri * 3 index
-        total_verts = 4 * N + 2 * N
-        total_indices = 6 * N + 6 * num_tri
-
-        verts = np.empty((total_verts, 6), dtype=np.float32)
+        verts = np.empty((total_verts, MESH_STRIDE), dtype=np.float32)
         idxs = np.empty(total_indices, dtype=np.uint32)
 
-        v_idx = 0
-        i_idx = 0
+        # Yan yüzeyler (vektörize)
+        next_idx = (np.arange(n) + 1) % n
+        v0, v1_pt, v2_pt, v3 = up, up[next_idx], down[next_idx], down
 
-        # ===== YAN YÜZLER =====
-        for i in range(N):
-            i_next = (i + 1) % N
-            v0, v1_pt, v2_pt, v3 = up[i], up[i_next], down[i_next], down[i]
-            
-            face_normal = normalize(np.cross(v2_pt - v0, v1_pt - v0))
-            
-            base = v_idx // 1  # her vertex için 6 eleman tutuyoruz ama indeksleme vertex bazlı
-            base_v = v_idx
-            
-            verts[v_idx]     = [v0[0], v0[1], v0[2], face_normal[0], face_normal[1], face_normal[2]]
-            verts[v_idx + 1] = [v1_pt[0], v1_pt[1], v1_pt[2], face_normal[0], face_normal[1], face_normal[2]]
-            verts[v_idx + 2] = [v2_pt[0], v2_pt[1], v2_pt[2], face_normal[0], face_normal[1], face_normal[2]]
-            verts[v_idx + 3] = [v3[0], v3[1], v3[2], face_normal[0], face_normal[1], face_normal[2]]
-            
-            idxs[i_idx:i_idx+6] = [base_v, base_v+2, base_v+1, base_v, base_v+3, base_v+2]
-            v_idx += 4
-            i_idx += 6
+        cross = np.cross(v2_pt - v0, v1_pt - v0)
+        norms_len = np.linalg.norm(cross, axis=1, keepdims=True)
+        face_normals = np.where(norms_len < 1e-10, UNIT_Z, cross / np.maximum(norms_len, 1e-10))
 
-        # ===== ÜST KAPAK =====
-        base_v = v_idx
-        verts[v_idx:v_idx+N, :3] = up
-        verts[v_idx:v_idx+N, 3:] = normal
-        v_idx += N
-        
-        idxs[i_idx:i_idx+num_tri*3] = base_v + tri
-        i_idx += num_tri * 3
+        side_view = verts[:side_verts].reshape(n, 4, MESH_STRIDE)
+        side_view[:, 0, :3] = v0
+        side_view[:, 1, :3] = v1_pt
+        side_view[:, 2, :3] = v2_pt
+        side_view[:, 3, :3] = v3
+        side_view[:, :, 3:] = face_normals[:, None, :]
 
-        # ===== ALT KAPAK =====
-        base_v = v_idx
-        verts[v_idx:v_idx+N, :3] = down
-        verts[v_idx:v_idx+N, 3:] = -normal
-        v_idx += N
-        
-        # Alt kapak için üçgen sıra tersi (triangulate sırasını değiştirerek veya index kaydırarak)
-        alt_tri = tri.reshape(-1, 3)[:, [0, 2, 1]].flatten()
-        idxs[i_idx:i_idx+num_tri*3] = base_v + alt_tri
-        i_idx += num_tri * 3
+        quad_bases = (np.arange(n, dtype=np.uint32) * 4)[:, None]
+        idxs[:6 * n] = (quad_bases + _QUAD_IDX_OFFSETS[None, :]).reshape(-1)
 
-        # Renkler
-        color = np.array([1, 1, 0] if area.is_selected else [0.5, 0.8, 1.0], dtype=np.float32)
-        colors = np.tile(color, (v_idx, 1))
+        # Üst yüzey
+        top_base = side_verts
+        verts[top_base:top_base + n, :3] = up
+        verts[top_base:top_base + n, 3:] = normal
+        top_idx_start = 6 * n
+        idxs[top_idx_start:top_idx_start + num_tri * 3] = top_base + tri
 
-        dt = (time.perf_counter() - t0) * 1000
-        if dt > 1.0:
-            logger.debug("[AreaBuilder] id=%s N=%d dt=%.2f ms",
-                        getattr(area, "unique_id", "?"), N, dt)
-            
+        # Alt yüzey
+        bot_base = top_base + n
+        verts[bot_base:bot_base + n, :3] = down
+        verts[bot_base:bot_base + n, 3:] = -normal
+        alt_tri = tri.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+        idxs[top_idx_start + num_tri * 3:] = bot_base + alt_tri
+
+        color = np.array([1.0, 1.0, 0.0] if area.is_selected else [0.5, 0.8, 1.0], dtype=np.float32)
+        colors = np.tile(color, (total_verts, 1))
+
         return verts.reshape(-1), colors, idxs
-    
-    def _plane_axes(self, points):
-        v1 = points[1] - points[0]
-        v2 = points[2] - points[0]
-        normal = np.cross(v1, v2)
-        norm = np.linalg.norm(normal)
-        if norm < 1e-10: normal = np.array([0,0,1])
-        else: normal /= norm
-        
-        if abs(normal[2]) > 0.9:
-            return np.array([1,0,0]), np.array([0,1,0]), normal
-        elif abs(normal[1]) > 0.9:
-            return np.array([1,0,0]), np.array([0,0,1]), normal
-        elif abs(normal[0]) > 0.9:
-            return np.array([0,1,0]), np.array([0,0,1]), normal
-        else:
-            world_up = np.array([0,0,1])
-            u = np.cross(normal, world_up)
-            u /= np.linalg.norm(u)
-            v = np.cross(normal, u)
-            return u, v, normal
 
     def build_simple(self, area: Area) -> np.ndarray:
-        points = np.array(
-            [[n.x, n.y, n.z] for n in area.nodes],
-            dtype=np.float32
-        )
+        raw_nodes = getattr(area, "nodes", None) or []
+        n = len(raw_nodes)
+        if n < 3:
+            return self.empty_verts()
 
-        if len(points) < 3:
-            return np.array([], dtype=np.float32)
+        points = np.array([[nd.x, nd.y, nd.z] for nd in raw_nodes], dtype=np.float32)
+        _, _, normal = compute_plane_axes(points)
+        center = points.mean(axis=0)
+        next_idx = (np.arange(n) + 1) % n
 
-        center = np.mean(points, axis=0)
-
-        verts = []
-
-        for i in range(len(points)):
-            p0 = points[i]
-            p1 = points[(i + 1) % len(points)]
-
-            # triangle: center - p0 - p1
-            verts.extend(center)
-            verts.extend([0.0, 0.0, 1.0])
-
-            verts.extend(p0)
-            verts.extend([0.0, 0.0, 1.0])
-
-            verts.extend(p1)
-            verts.extend([0.0, 0.0, 1.0])
-
-        return np.array(verts, dtype=np.float32)
+        tris = np.empty((n, 3, MESH_STRIDE), dtype=np.float32)
+        tris[:, 0, :3] = center
+        tris[:, 1, :3] = points
+        tris[:, 2, :3] = points[next_idx]
+        tris[:, :, 3:] = normal
+        return tris.reshape(-1)

@@ -2,26 +2,31 @@
 #version 460 core
 in vec3      v_world_pos;
 flat in uint vID;
+
 layout(location = 0) out uint FragID;
-uniform bool  u_clip_active;
-uniform int   u_clip_count;
-uniform vec4  u_clip_planes[6];
-bool clip_discard() {
-    if (!u_clip_active) {
-        return false;
-    }
-    for (int i = 0; i < 6; ++i) {
-        if (i >= u_clip_count) {
-            break;
-        }
-        if (dot(u_clip_planes[i].xyz, v_world_pos) + u_clip_planes[i].w < 0.0) {
-            return true;
-        }
-    }
+
+uniform int  uClipPlaneCount = 0;
+uniform vec4 uClipPlane0 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane1 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane2 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane3 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane4 = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 uClipPlane5 = vec4(0.0, 0.0, 0.0, 1.0);
+
+bool isClipped(vec3 worldPos) {
+    if (uClipPlaneCount <= 0) return false;
+    vec4 wp = vec4(worldPos, 1.0);
+    if (uClipPlaneCount > 0 && dot(wp, uClipPlane0) < 0.0) return true;
+    if (uClipPlaneCount > 1 && dot(wp, uClipPlane1) < 0.0) return true;
+    if (uClipPlaneCount > 2 && dot(wp, uClipPlane2) < 0.0) return true;
+    if (uClipPlaneCount > 3 && dot(wp, uClipPlane3) < 0.0) return true;
+    if (uClipPlaneCount > 4 && dot(wp, uClipPlane4) < 0.0) return true;
+    if (uClipPlaneCount > 5 && dot(wp, uClipPlane5) < 0.0) return true;
     return false;
 }
+
 void main() {
-    if (clip_discard()) {
+    if (isClipped(v_world_pos)) {
         discard;
     }
     FragID = vID;

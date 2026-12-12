@@ -15,11 +15,10 @@ from assets.themes import _apply_dark_theme, _load_fonts
 from logging_config import CadLogger
 from ui.context_menu import ContextMenuManager
 from ui.context_resolvers import resolve_context
-from ui.helpers.schemas import CatalogAdapter
+from ui.helpers.catalog import CatalogAdapter
 from ui.widgets.file_dialog import ImGuiFileDialog
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.toolbar import Toolbar
-from ui.panels.viewport_view_dialog import ViewportViewDialog
 from viewport.viewport_panel import ViewportPanel
 
 if TYPE_CHECKING:
@@ -29,16 +28,13 @@ logger = CadLogger.get(__name__)
 
 
 class UIHost:
-    """Orkestratör: panelleri çizer, olayları dağıtır, servisleri çağırır.
-    İş mantığı servislerde; viewport oluşturma ViewService'te, girdi köprüsü InputService'te.
-    """
+    """Orkestratör: panelleri çizer, olayları dağıtır, servisleri çağırır."""
 
     def __init__(self, app: CadApp):
         self.app = app
         self.toolbar: Toolbar | None = None
         self.status_bar = StatusBar()
         self.file_dialog: ImGuiFileDialog | None = None
-        self.viewport_view_dialog: ViewportViewDialog | None = None
         self.inspector = None
         self.context_menu = ContextMenuManager(self.app)
 
@@ -72,12 +68,11 @@ class UIHost:
 
         reg = app.panel_registry
         self.file_dialog = ImGuiFileDialog()
-        self.viewport_view_dialog = ViewportViewDialog(app)
 
-        self.inspector = reg.instance("inspector_panel") if reg is not None else None
-        if self.inspector is not None:
-            self.inspector.set_catalog(CatalogAdapter(app))
-            self.inspector.set_selection([])
+        # self.inspector = reg.instance("inspector_panel") if reg is not None else None
+        # if self.inspector is not None:
+        #     self.inspector.set_catalog(CatalogAdapter(app))
+        #     self.inspector.set_selection([])
 
         shortcut_store = getattr(app, "shortcut_store", None) or ShortcutStore()
         app.shortcut_store = shortcut_store
@@ -85,7 +80,6 @@ class UIHost:
         cmd_reg = getattr(app, "command_registry", None) or get_registry()
         app.command_registry = cmd_reg
 
-        # kısayolları bağla
         from app.input_bindings import apply_shortcuts
         dropped = apply_shortcuts(
             engine_input=app.engine.input,
@@ -95,7 +89,7 @@ class UIHost:
         )
         if dropped:
             logger.warning("[Shortcuts] Bağlanamayan: %s", dropped)
-            
+
         builder = ToolbarBuilder(
             cmd_registry=cmd_reg,
             panel_registry=reg,
@@ -127,8 +121,6 @@ class UIHost:
                 self.on_engine_ready()
             if not self._initialized:
                 return
-        # s = imgui.get_style()
-        # print("STYLE:", s.window_padding.x, s.window_padding.y, s.frame_padding.x, s.frame_padding.y, flush=True)
 
         self._draw_dock_space()
 
@@ -144,29 +136,28 @@ class UIHost:
         self._draw_marquee_overlays()
         if self.file_dialog is not None:
             self.file_dialog.draw()
-        if self.viewport_view_dialog is not None:
-            self.viewport_view_dialog.draw()
 
         eng = self.app.engine
         sel_mgr = getattr(eng, "sel_mgr", None) if eng is not None else None
         if sel_mgr is not None:
-            selected = list(sel_mgr.get_selected())
-            cur_ids = tuple(getattr(e, "unique_id", id(e)) for e in selected)
+            raw_sel = sel_mgr.get_selected()
+            cur_ids = tuple(getattr(e, "unique_id", id(e)) for e in raw_sel)
             if cur_ids != self._last_selection_ids:
                 self._last_selection_ids = cur_ids
-                self.on_selection_changed(selected)
+                self.on_selection_changed(list(raw_sel))
 
         for vp_panel in list(self._viewport_panels):
             vp_panel.draw()
 
         if self.app.panel_registry is not None:
             for _spec, panel in self.app.panel_registry.visible_instances():
-                if panel is self.inspector:
-                    continue
                 panel.draw()
 
-        if self.inspector is not None and getattr(self.inspector, "visible", True):
-            self.inspector.draw()
+        #         if panel is not self.inspector:
+        #             panel.draw()
+
+        # if self.inspector is not None and getattr(self.inspector, "visible", True):
+        #     self.inspector.draw()
 
         self._forward_viewport_mouse_events()
         self.status_bar.draw(app=self.app)
@@ -201,7 +192,7 @@ class UIHost:
         imgui.end()
 
     # ------------------------------------------------------------------
-    # Viewport panel orkestrasyonu (oluşturma YOK)
+    # Viewport panel orkestrasyonu
     # ------------------------------------------------------------------
     def on_viewport_created(self, viewport_name: str) -> None:
         if any(p.viewport_name == viewport_name for p in self._viewport_panels):
@@ -230,9 +221,6 @@ class UIHost:
         self._viewport_panels.clear()
         self._last_active_viewport_name = None
 
-    # ------------------------------------------------------------------
-    # Girdi köprüsü — mantık InputService'te
-    # ------------------------------------------------------------------
     def _forward_viewport_mouse_events(self) -> None:
         self._last_active_viewport_name = self.app.input_service.forward_viewport_pointer(
             self._viewport_panels,
@@ -240,7 +228,7 @@ class UIHost:
         )
 
     # ------------------------------------------------------------------
-    # Çizim yardımcıları (UI işi)
+    # Çizim yardımcıları
     # ------------------------------------------------------------------
     def _draw_marquee_overlays(self) -> None:
         eng = self.app.engine
@@ -250,10 +238,7 @@ class UIHost:
         coords = marquee.get_box_coords()
         if not coords:
             return
-        panel = next(
-            (p for p in self._viewport_panels if p.viewport_name == marquee.viewport_name),
-            None,
-        )
+        panel = next((p for p in self._viewport_panels if p.viewport_name == marquee.viewport_name), None)
         if not panel:
             return
         x1, y1, x2, y2 = coords
@@ -263,22 +248,14 @@ class UIHost:
         p0 = imgui.ImVec2(item_min.x + min_x, item_min.y + min_y)
         p1 = imgui.ImVec2(item_min.x + max_x, item_min.y + max_y)
         is_crossing = x2 < x1
-        fill_color = (
-            imgui.ImVec4(0.20, 0.85, 0.20, 0.22)
-            if is_crossing
-            else imgui.ImVec4(0.20, 0.50, 0.95, 0.22)
-        )
-        border_color = (
-            imgui.ImVec4(0.30, 1.00, 0.30, 0.95)
-            if is_crossing
-            else imgui.ImVec4(0.40, 0.75, 1.00, 0.95)
-        )
+        fill_color = imgui.ImVec4(0.20, 0.85, 0.20, 0.22) if is_crossing else imgui.ImVec4(0.20, 0.50, 0.95, 0.22)
+        border_color = imgui.ImVec4(0.30, 1.00, 0.30, 0.95) if is_crossing else imgui.ImVec4(0.40, 0.75, 1.00, 0.95)
         draw_list = imgui.get_foreground_draw_list()
         draw_list.add_rect_filled(p0, p1, imgui.get_color_u32(fill_color))
         draw_list.add_rect(p0, p1, imgui.get_color_u32(border_color))
 
     # ------------------------------------------------------------------
-    # Olay dağıtıcısı (panellere/status bar'a)
+    # Olay dağıtıcısı
     # ------------------------------------------------------------------
     def notify_key(self, key: int, action: int, mods: int) -> None:
         self.status_bar.notify_key(key, action, mods)
@@ -319,20 +296,29 @@ class UIHost:
         selected = list(selected or [])
         self._last_selection_ids = tuple(getattr(e, "unique_id", id(e)) for e in selected)
         self.status_bar.notify_selection(selected)
-        if self.inspector is not None:
-            self.inspector.set_selection(selected)
+        # if self.inspector is not None:
+        #     self.inspector.set_selection(selected)
         reg = getattr(self.app, "panel_registry", None)
         if reg is None:
             return
         for _spec, instance in reg.all_instances():
             if instance is self.inspector:
                 continue
-            hook = getattr(instance, "on_scene_selection_changed", None) or getattr(
-                instance, "on_selection_changed", None
-            )
+            hook = getattr(instance, "on_scene_selection_changed", None) or getattr(instance, "on_selection_changed", None)
             if callable(hook):
                 hook(selected)
+        self.show_in_schema_panel(selected)
 
+    def show_in_schema_panel(self, target: Any, *, title: str | None = None) -> None:
+        reg = getattr(self.app, "panel_registry", None)
+        if reg is None:
+            return
+        panel = reg.instance("schema_panel")
+        if panel is None:
+            return
+        panel.set_target(target, title=title)
+        panel.visible = True
+        
     def _dispatch_hook(self, hook_name: str, *args) -> None:
         reg = getattr(self.app, "panel_registry", None)
         if reg is None:
@@ -343,68 +329,45 @@ class UIHost:
                 hook(*args)
 
     # ------------------------------------------------------------------
-    # Sıfırlama: panel kısmı burada, sahne kısmı ViewService.reset_scene
+    # Sıfırlama
     # ------------------------------------------------------------------
     def reset_all(self) -> None:
-        logger.debug(f"[UI] ui reset_all:")
         if self._is_resetting:
             return
         self._is_resetting = True
         try:
-            reg = getattr(self.app, "panel_registry", None)
-            logger.debug(f"[UI] after reg")
-            # if reg is not None:
-            #     for spec, panel in reg.all_instances():
-            #         logger.debug(f"[UI] spec: {panel}")
-            #         if spec.name == "inspector_panel":
-            #             continue
-            #         reset = getattr(panel, "reset", None)
-            #         if callable(reset):
-            #             reset()
-            #             continue
-            #         if getattr(panel, "visible", False) and hasattr(panel, "close"):
-            #             panel.close()
-            #         else:
-            #             panel.visible = False
-            logger.debug(f"[UI] inspector:")
             if self.inspector is not None:
-                logger.debug(f"[UI] inspector set_selection:")
                 self.inspector.set_selection([])
-
-            logger.debug(f"[UI] reset_scene")
             self.app.view_service.reset_scene()
             self._viewport_panels.clear()
             self._last_active_viewport_name = None
-            logger.debug(f"[UI] _ensure_default_viewport")
             self._ensure_default_viewport()
             self.app.put_command(cmd.ClearSelection())
         finally:
             self._is_resetting = False
 
     # ------------------------------------------------------------------
-    # Dosya diyalogları (UI)
+    # Dosya diyalogları
     # ------------------------------------------------------------------
     def open_open_dialog(self, on_select: Callable[[str], None] | None = None) -> None:
         if self.file_dialog is not None:
-            cb = on_select or (lambda p: self.app.put_command(cmd.OpenProject(p)))
             self.file_dialog.open(
                 mode="open",
                 filters=[".cd4"],
                 title="Proje Aç",
                 initial_dir=os.getcwd(),
-                on_select=cb,
+                on_select=on_select or (lambda p: self.app.put_command(cmd.OpenProject(p))),
             )
 
     def open_save_dialog(self, on_select: Callable[[str], None] | None = None) -> None:
         if self.file_dialog is not None:
-            cb = on_select or (lambda p: self.app.put_command(cmd.SaveProjectAs(p)))
             self.file_dialog.open(
                 mode="save",
                 filters=[".cd4"],
                 title="Projeyi Kaydet",
                 initial_dir=os.getcwd(),
                 default_name="model.cd4",
-                on_select=cb,
+                on_select=on_select or (lambda p: self.app.put_command(cmd.SaveProjectAs(p))),
             )
 
     def open_export_dialog(

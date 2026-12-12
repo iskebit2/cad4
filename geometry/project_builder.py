@@ -1,8 +1,9 @@
 # geometry/project_builder.py
 from __future__ import annotations
-
-from core.units import UnitSystem, convert_project_units
+from core.units import Dimension, UnitSystem, convert_project_units, convert_value
+from data.enums import LinkPropType, MatType
 from domain.definition import (
+    DEFAULT_MATERIAL,
     AutoSeismicTSC2018,
     LinkProp,
     LinkPropLinear,
@@ -20,44 +21,19 @@ from domain.definition import (
 from domain.element import Area, Frame, Link, Node
 from domain.project import Project
 from geometry.scenebuilder import SceneBuilder
+from logging_config import CadLogger
 from tools.grid_tools import sync_grid_from_s2k_lines
 
-from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 
 class ProjectBuilder:
-    """
-    Proje oluşturucu — `project.unit_system`'de tüm tanımları yaratır.
-
-    Kullanım:
-        # Yeni proje (kullanıcı N_MM seçti)
-        builder = ProjectBuilder(project, UnitSystem.N_MM)
-        builder.set_project_info(...)
-        mat = builder.add_material("S235", E1=210000, G12=80769, density=7.85e-6)
-        sec = builder.add_section("HE220B", profile_params={...})
-        n1 = builder.create_node(0, 0, 0)
-        f1 = builder.create_frame(n1, n2, "HE220B")
-
-        # S2K import (CurrUnits = "Tonf, m, C")
-        builder = ProjectBuilder(project, UnitSystem.from_sap("Tonf, m, C"))
-        for row in df:
-            builder.add_material(row["Material"], E1=float(row["E1"]), ...)
-        builder.build_scene()   # scene'i finalize et
-        convert_project_units(project, UnitSystem.N_MM)   # SI'ya dön
-    """
-
     def __init__(self, project: Project, unit_system: UnitSystem):
         self.project = project
         self._orig_unit = project.unit_system
         project.unit_system = unit_system
+        self.scene_builder = SceneBuilder(project)
 
-        # Scene builder — node/frame/area/link
-        self.scene = SceneBuilder(project)
-        # Kısayol: scene builder'ın scene'i
-        self._scene_builder = self.scene
-
-        # Tanım kütüphaneleri
         self.materials: dict[str, Material] = {}
         self.sections: dict[str, Section] = {}
         self.link_props: dict[str, LinkProp] = {}
@@ -70,17 +46,12 @@ class ProjectBuilder:
         self.auto_seismics: dict[str, AutoSeismicTSC2018] = {}
         self.section_cuts: dict[str, SectionCut] = {}
         self.sd_sections: dict[str, SDSection] = {}
-
         self.mass_source_map: dict[str, float] = {}
         self.grid_lines: list[dict] = []
         self.joint_constraints: dict[str, str] = {}
         self.diaphragms: dict[str, dict] = {}
 
-    # ==================================================================
-    # PROJECT INFO
-    # ==================================================================
     def set_project_info(self, **kwargs):
-        """ProjectInfo, GeneralProjectInfo, SiteInformation alanları."""
         for key, value in kwargs.items():
             if hasattr(self.project.info, key):
                 setattr(self.project.info, key, value)
@@ -89,17 +60,12 @@ class ProjectBuilder:
             elif hasattr(self.project.site_info, key):
                 setattr(self.project.site_info, key, value)
 
-    # ==================================================================
-    # MATERIAL
-    # ==================================================================
     def add_material(
         self, name: str, *, mat_type=None, color=None,
         E1: float = 2.1e5, G12: float = 8.1e4, density: float = 7.85e-6,
         fy: float = 235.0, fu: float = 360.0, nu12: float = 0.3,
         **kwargs,
     ) -> Material:
-        """Material `project.unit_system`'de. Değerler dönüştürülmez."""
-        from data.enums import MatType
         mat = Material(
             name=name,
             mat_type=mat_type or MatType.STEEL,
@@ -113,19 +79,15 @@ class ProjectBuilder:
         self.project.materials[name] = mat
         return mat
 
-    # ==================================================================
-    # SECTION
-    # ==================================================================
     def add_section(
         self, name: str, *, profile_type, profile_params: dict,
         material: Material | None = None, color=None, sd_section=None,
         catalog_props: dict | None = None, catalog_source: str = "",
     ) -> Section:
-        """Section `project.unit_system`'de."""
         sec = Section(
             name=name,
             profile_type=profile_type,
-            profile_params=dict(profile_params),   # kopya
+            profile_params=dict(profile_params),
             material=material or self._default_material(),
             color=color or (0.8, 0.8, 0.8),
             catalog_props=dict(catalog_props) if catalog_props else {},
@@ -137,17 +99,11 @@ class ProjectBuilder:
         return sec
 
     def _default_material(self) -> Material:
-        """Hiç material yoksa DEFAULT_STEEL."""
         if self.materials:
             return next(iter(self.materials.values()))
-        from domain.definition import DEFAULT_MATERIAL
         return DEFAULT_MATERIAL
 
-    # ==================================================================
-    # LINK PROP
-    # ==================================================================
     def add_link_prop(self, name: str, *, prop_type, **kwargs) -> LinkProp:
-        from data.enums import LinkPropType
         if prop_type == LinkPropType.LINEAR:
             prop = LinkPropLinear(name=name, prop_type=prop_type, **kwargs)
         else:
@@ -156,9 +112,6 @@ class ProjectBuilder:
         self.project.link_props[name] = prop
         return prop
 
-    # ==================================================================
-    # LOAD PATTERN / CASE / COMBO
-    # ==================================================================
     def add_load_pattern(self, name: str, *, design_type: str = "Dead",
                          self_wt_mult: float = 0.0) -> LoadPattern:
         lp = LoadPattern(name=name, design_type=design_type, self_wt_mult=self_wt_mult)
@@ -184,9 +137,6 @@ class ProjectBuilder:
         self.project.combinations[name] = combo
         return combo
 
-    # ==================================================================
-    # SPECTRUM / SEISMIC
-    # ==================================================================
     def add_spectrum_function(self, **kwargs) -> SpectrumFunction:
         spec = SpectrumFunction(**kwargs)
         self.spectrum_functions[spec.name] = spec
@@ -205,9 +155,6 @@ class ProjectBuilder:
         self.project.auto_seismics[a.load_pattern] = a
         return a
 
-    # ==================================================================
-    # SECTION CUT / SD
-    # ==================================================================
     def add_section_cut(self, name: str, **kwargs) -> SectionCut:
         sc = SectionCut(name=name, **kwargs)
         self.section_cuts[name] = sc
@@ -219,51 +166,36 @@ class ProjectBuilder:
         self.sd_sections[name] = sd
         return sd
 
-    # ==================================================================
-    # SCENE (Node / Frame / Area / Link)
-    # ==================================================================
     def create_node(self, x: float, y: float, z: float, label: str = "", restraint=None) -> Node:
-        return self._scene_builder.create_node(x, y, z, label=label, restraint=restraint)
+        return self.scene_builder.create_node(x, y, z, label=label, restraint=restraint)
 
     def create_frame(self, node_i: Node, node_j: Node, section_name: str,
                      rotation_deg: float = 0.0, label: str = "") -> Frame:
-        return self._scene_builder.create_frame(node_i, node_j, section_name,
-                                                 rotation_deg=rotation_deg, label=label)
+        return self.scene_builder.create_frame(
+            node_i, node_j, section_name, rotation_deg=rotation_deg, label=label,
+        )
 
     def create_area(self, nodes: list[Node], thickness: float, label: str = "") -> Area:
-        return self._scene_builder.create_area(nodes, thickness=thickness, label=label)
+        return self.scene_builder.create_area(nodes, thickness=thickness, label=label)
 
     def create_link(self, node_i: Node, node_j: Node, prop_name: str, label: str = "") -> Link:
-        return self._scene_builder.create_link(node_i, node_j, prop_name=prop_name, label=label)
+        return self.scene_builder.create_link(node_i, node_j, prop_name=prop_name, label=label)
 
-    # ==================================================================
-    # GRID / CONSTRAINTS
-    # ==================================================================
     def set_grid_lines(self, grid_lines):
         self.grid_lines = grid_lines or []
         sync_grid_from_s2k_lines(self.project, self.grid_lines)
 
-    def set_joint_constraints(self, constraints: dict[str, str]):
-        self.joint_constraints = dict(constraints)
+    def set_joint_constraints(self, constraint_definitions: dict[str, str]):
+        self.joint_constraints = dict(constraint_definitions)
         self.project.joint_constraints = self.joint_constraints
 
-    # ==================================================================
-    # FINALIZE
-    # ==================================================================
     def finalize(self):
-        """
-        Scene'i project'e bağla, mass_source_map, load'ları kontrol et.
-        `convert_project_units` ÇAĞIRMAZ — çağıran karar verir.
-        """
-        math_model = self._scene_builder.math_model
+        math_model = self.scene_builder.math_model
         math_model.units = self.project.unit_system.value
         math_model.mark_dirty()
         self.project.math_model = math_model
-
-        # Mass source
         if self.mass_source_map:
             self.project.mass_source_map = dict(self.mass_source_map)
-
         logger.info(
             "[ProjectBuilder] finalize: %d material, %d section, %d node, %d frame",
             len(self.materials), len(self.sections),
@@ -272,14 +204,9 @@ class ProjectBuilder:
         return self.project
 
     def finalize_and_convert(self, target: UnitSystem = UnitSystem.N_MM):
-        logger.info("[ProjectBuilder] finalize")
         self.finalize()
         from_sys = self.project.unit_system
-        logger.info("[ProjectBuilder] convert_project_units")
         n = convert_project_units(self.project, target, reason="ProjectBuilder")
-
-        # Section cuts — quad points manuel
-        from core.units import Dimension, convert_value
         for sc in self.project.section_cuts.values():
             sc.global_x = convert_value(Dimension.LENGTH, sc.global_x, from_sys, target)
             sc.global_y = convert_value(Dimension.LENGTH, sc.global_y, from_sys, target)
@@ -289,7 +216,6 @@ class ProjectBuilder:
                     tuple(convert_value(Dimension.LENGTH, v, from_sys, target) for v in pt)
                     for pt in sc.quad.points
                 ]
-
         logger.info("[ProjectBuilder] %d alan dönüştürüldü (%s → %s)",
                     n, from_sys.value, target.value)
         return self.project

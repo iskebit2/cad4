@@ -1,401 +1,198 @@
 # geometry/frame_builder.py
 
+from __future__ import annotations
 import mapbox_earcut as earcut
 import numpy as np
-
 from domain.element import Frame
+from geometry.base_builder import BaseGeometryBuilder, MESH_STRIDE
+from geometry.math_utils import UNIT_X, UNIT_Y, UNIT_Z, normalize
 from geometry.profile_generator import ProfileGenerator
 
-from logging_config import CadLogger
-
-logger = CadLogger.get(__name__)
+_QUAD_IDX_OFFSETS = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
 
 
-def normalize(v):
-    n = np.linalg.norm(v)
-    if n < 1e-10:
-        return np.array([0, 0, 1], dtype=np.float32)
-    return v / n
-
-
-class FrameBuilder:
-
+class FrameBuilder(BaseGeometryBuilder[Frame]):
     def __init__(self):
         self.profile_gen = ProfileGenerator()
-        
+        self._profile_cache: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
 
-    def _ensure_closed_cw(self, profile):
+    @staticmethod
+    def _ensure_closed_cw(profile: np.ndarray) -> np.ndarray:
         if len(profile) < 3:
             return profile
+        x, y = profile[:, 0], profile[:, 1]
+        signed_area = float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+        return profile[::-1].copy() if signed_area > 0.0 else profile
 
-        area = 0.0
-
-        for i in range(len(profile)):
-            x1, y1 = profile[i]
-            x2, y2 = profile[(i + 1) % len(profile)]
-            area += x1 * y2 - x2 * y1
-
-        if area > 0:
-            profile = profile[::-1]
-
-        return profile
-
-    def _prepare_geometry(self, frame):
-        if frame is None:
-            return
-        section = frame.section
-        params = dict(section.profile_params or {})
+    def _get_cached_profile(self, section) -> tuple[np.ndarray, np.ndarray]:
         sd = getattr(section, "sd_section", None)
+        raw_params = section.profile_params or {}
+        cache_key = (
+            section.profile_type,
+            tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in raw_params.items())),
+            id(sd) if sd is not None else 0,
+        )
+        cached = self._profile_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        params = dict(raw_params)
         if sd is not None:
             params["sd_section"] = sd
-                            
-        profile = self.profile_gen.get_profile(section.profile_type, params)
 
-        profile = self._ensure_closed_cw(profile)
-
-        # Profil döndürme
-        if frame.rotation_deg != 0:
-
-            angle = np.radians(frame.rotation_deg)
-
-            c = np.cos(angle)
-            s = np.sin(angle)
-
-            R2 = np.array([
-                [c, -s],
-                [s,  c]
-            ])
-
-            profile = (R2 @ profile.T).T
-
-        start = np.array(
-            [
-                frame.node_i.x,
-                frame.node_i.y,
-                frame.node_i.z
-            ],
-            dtype=np.float32
-        )
-
-        end = np.array(
-            [
-                frame.node_j.x,
-                frame.node_j.y,
-                frame.node_j.z
-            ],
-            dtype=np.float32
-        )
-
-        axis = end - start
-        length = np.linalg.norm(axis)
-
-        if length < 1e-6:
-            return (
-                profile,
-                np.empty((0, 3), dtype=np.float32),
-                np.empty((0, 3), dtype=np.float32)
+        profile = self._ensure_closed_cw(self.profile_gen.get_profile(section.profile_type, params))
+        n = len(profile)
+        if n >= 3:
+            tri = earcut.triangulate_float32(
+                np.ascontiguousarray(profile[:, :2], dtype=np.float32),
+                np.array([n], dtype=np.uint32),
             )
+        else:
+            tri = np.empty(0, dtype=np.uint32)
+
+        result = (profile, tri)
+        self._profile_cache[cache_key] = result
+        return result
+
+    def _prepare_geometry(self, frame: Frame | None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        empty_2d = np.empty((0, 2), dtype=np.float32)
+        empty_3d = np.empty((0, 3), dtype=np.float32)
+        empty_tri = np.empty(0, dtype=np.uint32)
+
+        if frame is None or frame.node_i is None or frame.node_j is None or frame.section is None:
+            return empty_2d, empty_3d, empty_3d, empty_tri
+
+        profile, tri = self._get_cached_profile(frame.section)
+        if len(profile) == 0:
+            return empty_2d, empty_3d, empty_3d, empty_tri
+
+        if frame.rotation_deg != 0.0:
+            angle = np.radians(frame.rotation_deg)
+            c, s = float(np.cos(angle)), float(np.sin(angle))
+            r2 = np.array([[c, -s], [s, c]], dtype=np.float32)
+            rotated = profile @ r2.T
+        else:
+            rotated = profile
+
+        start = np.array([frame.node_i.x, frame.node_i.y, frame.node_i.z], dtype=np.float32)
+        end = np.array([frame.node_j.x, frame.node_j.y, frame.node_j.z], dtype=np.float32)
+        axis = end - start
+        length = float(np.linalg.norm(axis))
+        if length < 1e-6:
+            return empty_2d, empty_3d, empty_3d, empty_tri
 
         v1 = axis / length
-
-        world_up = np.array(
-            [0, 0, 1],
-            dtype=np.float32
-        )
-
-        if abs(np.dot(v1, world_up)) > 0.99:
-            # Düşey elemanlar (kolonlar) için SAP2000 yerel eksen kuralı:
-            # v1 yukarı bakıyorsa: v2 = +Y ([0,1,0]), v3 = -X ([-1,0,0])
-            # v1 aşağı bakıyorsa: v2 = +Y ([0,1,0]), v3 = +X ([1,0,0])
-            if v1[2] > 0:
-                v2 = np.array([0, 1, 0], dtype=np.float32)
-                v3 = np.array([-1, 0, 0], dtype=np.float32)
-            else:
-                v2 = np.array([0, 1, 0], dtype=np.float32)
-                v3 = np.array([1, 0, 0], dtype=np.float32)
+        if abs(float(np.dot(v1, UNIT_Z))) > 0.99:
+            v2 = UNIT_Y.copy()
+            v3 = -UNIT_X if v1[2] > 0.0 else UNIT_X.copy()
         else:
-            # Yatay ve eğik elemanlar için
-            v3_ref = world_up.copy()
-            v2 = normalize(
-                np.cross(v3_ref, v1)
-            )
-            v3 = normalize(
-                np.cross(v1, v2)
-            )
+            v2 = normalize(np.cross(UNIT_Z, v1), fallback=UNIT_Y)
+            v3 = normalize(np.cross(v1, v2), fallback=UNIT_Z)
 
-        R = np.column_stack((v1, v2, v3))
+        local = np.zeros((len(rotated), 3), dtype=np.float32)
+        local[:, 1] = rotated[:, 0]
+        local[:, 2] = rotated[:, 1]
 
-        N = len(profile)
+        rot_t = np.vstack((v1, v2, v3))  # R.T
+        offset_ring = local @ rot_t
+        return profile, start + offset_ring, end + offset_ring, tri
 
-        local = np.zeros(
-            (N, 3),
-            dtype=np.float32
-        )
+    def build(self, frame: Frame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        profile, start_ring, end_ring, tri = self._prepare_geometry(frame)
+        n = len(start_ring)
+        if n == 0:
+            return self.empty_mesh()
 
-        # Profil X → local Y
-        # Profil Y → local Z
-        local[:, 1] = profile[:, 0]
-        local[:, 2] = profile[:, 1]
+        has_caps = n >= 3 and len(tri) > 0
+        side_verts_count = 4 * n
+        total_verts = side_verts_count + (2 * n if has_caps else 0)
+        total_idxs = 6 * n + (2 * len(tri) if has_caps else 0)
 
-        start_ring = start + (R @ local.T).T
-        end_ring = end + (R @ local.T).T
+        verts = np.empty((total_verts, MESH_STRIDE), dtype=np.float32)
+        idxs = np.empty(total_idxs, dtype=np.uint32)
 
-        return profile, start_ring, end_ring
-    
-    def build(self,frame: Frame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        profile, start_ring, end_ring = self._prepare_geometry(frame)
-        if len(start_ring) == 0:
-            return (
-                np.array([], dtype=np.float32),
-                np.array([], dtype=np.float32),
-                np.array([], dtype=np.uint32)
-            )
-        N = len(profile)
-        verts = []
-        idxs = []
-        # ---------------------------------------------------------
-        # SIDE FACES
-        # ---------------------------------------------------------
-        for i in range(N):
+        # Yan yüzeyler (vektörize)
+        next_idx = (np.arange(n) + 1) % n
+        v0 = start_ring
+        v1 = start_ring[next_idx]
+        v2 = end_ring[next_idx]
+        v3 = end_ring
 
-            i_next = (i + 1) % N
+        cross = np.cross(v1 - v0, v2 - v0)
+        norms_len = np.linalg.norm(cross, axis=1, keepdims=True)
+        normals = np.where(norms_len < 1e-10, UNIT_Z, cross / np.maximum(norms_len, 1e-10))
 
-            v0 = start_ring[i]
-            v1 = start_ring[i_next]
-            v2 = end_ring[i_next]
-            v3 = end_ring[i]
+        side_view = verts[:side_verts_count].reshape(n, 4, MESH_STRIDE)
+        side_view[:, 0, :3] = v0
+        side_view[:, 1, :3] = v1
+        side_view[:, 2, :3] = v2
+        side_view[:, 3, :3] = v3
+        side_view[:, :, 3:] = normals[:, None, :]
 
-            normal = normalize(
-                np.cross(
-                    v1 - v0,
-                    v2 - v0
-                )
-            )
+        quad_bases = (np.arange(n, dtype=np.uint32) * 4)[:, None]
+        idxs[:6 * n] = (quad_bases + _QUAD_IDX_OFFSETS[None, :]).reshape(-1)
 
-            base = len(verts) // 6
+        # Başlangıç ve bitiş kapakları
+        if has_caps:
+            axis_dir = normalize(end_ring[0] - start_ring[0])
+            cap_offset = 6 * n
+            tri_len = len(tri)
 
-            for p in [v0, v1, v2, v3]:
+            # Start cap (ters sarım)
+            s_base = side_verts_count
+            verts[s_base:s_base + n, :3] = start_ring
+            verts[s_base:s_base + n, 3:] = -axis_dir
+            idxs[cap_offset:cap_offset + tri_len] = s_base + tri.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
 
-                verts.extend([
-                    p[0], p[1], p[2],
-                    normal[0], normal[1], normal[2]
-                ])
-
-            idxs.extend([
-                base,
-                base + 1,
-                base + 2,
-
-                base,
-                base + 2,
-                base + 3
-            ])
-
-        # ---------------------------------------------------------
-        # END CAPS
-        # ---------------------------------------------------------
-
-        if N >= 3:
-
-            profile_2d = profile[:, :2]
-
-            rings = np.array(
-                [N],
-                dtype=np.uint32
-            )
-
-            tri = earcut.triangulate_float32(profile_2d, rings).tolist()
-            axis = end_ring[0] - start_ring[0]
-            axis = normalize(axis)
-            n_start = -axis
-            base = len(verts) // 6
-            for p in start_ring:
-                verts.extend([
-                    p[0], p[1], p[2],
-                    n_start[0],
-                    n_start[1],
-                    n_start[2]
-                ])
-            for i in range(0, len(tri), 3):
-                idxs.extend([
-                    base + tri[i],
-                    base + tri[i + 2],
-                    base + tri[i + 1]
-                ])
-
-            # -----------------------------------------------------
-            # END CAP
-            # -----------------------------------------------------
-
-            n_end = axis
-
-            base = len(verts) // 6
-
-            for p in end_ring:
-
-                verts.extend([
-                    p[0], p[1], p[2],
-                    n_end[0],
-                    n_end[1],
-                    n_end[2]
-                ])
-
-            for i in range(0, len(tri), 3):
-
-                idxs.extend([
-                    base + tri[i],
-                    base + tri[i + 1],
-                    base + tri[i + 2]
-                ])
-
-        # ---------------------------------------------------------
-        # COLORS (Daima RGB - 3 Kanal Olmak Zorunda!)
-        # ---------------------------------------------------------
-
-        raw_color = frame.section.color if hasattr(frame.section, 'color') else [0.5, 0.5, 0.5]
+            # End cap
+            e_base = s_base + n
+            verts[e_base:e_base + n, :3] = end_ring
+            verts[e_base:e_base + n, 3:] = axis_dir
+            idxs[cap_offset + tri_len:] = e_base + tri
 
         if frame.is_selected:
             color = np.array([0.2, 1.0, 0.2], dtype=np.float32)
         else:
-            # KRİTİK DÜZELTME: RGBA gelse bile sadece ilk 3 kanalı (RGB) al
-            color = np.array(raw_color[:3], dtype=np.float32)
+            raw_color = getattr(frame.section, "color", (0.5, 0.5, 0.5)) or (0.5, 0.5, 0.5)
+            color = np.asarray(raw_color[:3], dtype=np.float32)
 
-        colors = np.tile(
-            color,
-            (len(verts) // 6, 1)
-        )
-
-        return (
-            np.array(verts, dtype=np.float32),
-            colors,
-            np.array(idxs, dtype=np.uint32)
-        )
-        
-
+        colors = np.tile(color, (total_verts, 1))
+        return verts.reshape(-1), colors, idxs
 
     def build_lines(self, frame: Frame) -> np.ndarray:
-        """
-        Frame geometrisinin gerçek kenarlarını oluşturur.
+        _, start_ring, end_ring, _ = self._prepare_geometry(frame)
+        n = len(start_ring)
+        if n == 0:
+            return self.empty_indices()
 
-        Burada triangle indexleri KULLANILMAZ.
+        i = np.arange(n, dtype=np.uint32)
+        j = (i + 1) % n
+        base = 4 * i
+        start_cap = 4 * n
+        end_cap = 5 * n
 
-        Çizilen kenarlar:
-            - Profilin başlangıç çevresi
-            - Profilin bitiş çevresi
-            - Profil köşeleri boyunca boyuna kenarlar
-        """
-
-        profile, start_ring, end_ring = self._prepare_geometry(frame)
-
-        if len(start_ring) == 0:
-            return np.array([], dtype=np.uint32)
-
-        N = len(profile)
-
-        line_indices = []
-
-        # ---------------------------------------------------------
-        # SIDE EDGES
-        #
-        # Her profil köşesinden diğer uca bir boyuna çizgi.
-        # ---------------------------------------------------------
-
-        side_base = 0
-
-        for i in range(N):
-
-            line_indices.extend([
-                side_base + 4 * i,
-                side_base + 4 * i + 3
-            ])
-
-        # ---------------------------------------------------------
-        # SIDE PROFILE EDGES
-        #
-        # Her yan yüzün profil doğrultusundaki iki kenarı.
-        #
-        # Dikkat:
-        # Her side face için vertexler ayrı üretildiğinden
-        # burada i'inci face'in kendi dört vertexini kullanıyoruz.
-        # ---------------------------------------------------------
-
-        for i in range(N):
-
-            base = 4 * i
-
-            line_indices.extend([
-                base,
-                base + 1,
-
-                base + 1,
-                base + 2,
-
-                base + 2,
-                base + 3,
-
-                base + 3,
-                base
-            ])
-
-        # ---------------------------------------------------------
-        # START CAP PROFILE
-        #
-        # build() içerisinde start cap, side vertexlerinden sonra
-        # geliyor.
-        #
-        # Side vertex sayısı = 4 * N
-        # ---------------------------------------------------------
-
-        start_cap_base = 4 * N
-
-        for i in range(N):
-
-            j = (i + 1) % N
-
-            line_indices.extend([
-                start_cap_base + i,
-                start_cap_base + j
-            ])
-
-        # ---------------------------------------------------------
-        # END CAP PROFILE
-        # ---------------------------------------------------------
-
-        end_cap_base = start_cap_base + N
-
-        for i in range(N):
-
-            j = (i + 1) % N
-
-            line_indices.extend([
-                end_cap_base + i,
-                end_cap_base + j
-            ])
-
-        return np.array(
-            line_indices,
-            dtype=np.uint32
-        )
+        edges = np.column_stack((
+            base, base + 3,
+            base, base + 1,
+            base + 1, base + 2,
+            base + 2, base + 3,
+            base + 3, base,
+            start_cap + i, start_cap + j,
+            end_cap + i, end_cap + j,
+        )).reshape(-1)
+        return edges
 
     def build_simple_lines(self, frame: Frame) -> np.ndarray:
-        """
-        Frame'in sadece merkez eksenini çizen basit çizgi.
-        Returns: vertices array [x,y,z, nx,ny,nz] (2 nokta = 12 float)
-        """
+        if frame is None or frame.node_i is None or frame.node_j is None:
+            return self.empty_verts()
         start = np.array([frame.node_i.x, frame.node_i.y, frame.node_i.z], dtype=np.float32)
         end = np.array([frame.node_j.x, frame.node_j.y, frame.node_j.z], dtype=np.float32)
-        
         axis = end - start
-        length = np.linalg.norm(axis)
+        length = float(np.linalg.norm(axis))
         if length < 1e-6:
-            return np.array([], dtype=np.float32)
-        
+            return self.empty_verts()
         d = axis / length
-        
-        # 2 nokta, her biri: pos3 + normal3 = 6 float
-        verts = np.array([
+        return np.array([
             start[0], start[1], start[2], d[0], d[1], d[2],
-            end[0],   end[1],   end[2],   d[0], d[1], d[2]
+            end[0], end[1], end[2], d[0], d[1], d[2],
         ], dtype=np.float32)
-        
-        return verts

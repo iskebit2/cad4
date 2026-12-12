@@ -16,12 +16,33 @@ from render.element_renderer import (
     SolidRenderer,
     _final_color_for,
 )
-from render.gl_utils import mat4_data
 from render.pickpass import PickPass
 from render.selection_overlay import SelectionOverlay
 
 from logging_config import CadLogger
 logger = CadLogger.get(__name__)
+
+
+def apply_clip_planes(shader, clip_planes) -> None:
+    if shader is None:
+        return
+    planes = list(clip_planes) if clip_planes else []
+    count = min(len(planes), 6)
+    shader.use()
+
+    loc_cnt = shader.get_loc("uClipPlaneCount")
+    if loc_cnt != -1:
+        glUniform1i(loc_cnt, count)
+
+    for i in range(6):
+        loc = shader.get_loc(f"uClipPlane{i}")
+        if loc == -1:
+            continue
+        if i < count:
+            a, b, c, d = planes[i]
+            glUniform4f(loc, float(a), float(b), float(c), float(d))
+        else:
+            glUniform4f(loc, 0.0, 0.0, 0.0, 1.0)
 
 
 class MathModelRenderer:
@@ -31,17 +52,20 @@ class MathModelRenderer:
         self,
         pick_s,
         standard_s,
-        node_s,
         simple_s,
         overlay_s,
         axes_s,
         w=1024,
         h=768,
         create_pick_pass=True,
+        pick_shaded_s=None,
     ):
         self.pick_s = pick_s
+        self.pick_simple_s = pick_s
+        self.pick_shaded_s = pick_shaded_s or pick_s
+        self.shader = standard_s
         self.standard_shader = standard_s
-        self.node_shader = node_s
+        
         self.simple_shader = simple_s
         self.overlay_shader = overlay_s
         self.axes_shader = axes_s
@@ -55,8 +79,8 @@ class MathModelRenderer:
         }
         self.render_mode = "simple"
         self.projection: str = "3d"
-        
-        self.point_r = PointRenderer(self.node_shader or self.simple_shader)
+
+        self.point_r = PointRenderer(self.simple_shader or self.standard_shader)
         self.line_r = LineRenderer(self.simple_shader or self.standard_shader)
         self.polygon_r = PolygonRenderer(self.simple_shader or self.standard_shader)
         self.solid_r = SolidRenderer(self.standard_shader)
@@ -69,7 +93,17 @@ class MathModelRenderer:
         if self.pick_pass:
             self.pick_pass.set_viewport(w, h)
 
-        self.show: dict[str, bool] = {}
+        self.show: dict[str, bool] = {
+            "points": True,
+            "lines": True,
+            "polygon": True,
+            "solid": True,
+            "frame": True,
+            "node": True,
+            "area": True,
+            "link": True,
+            "restraint": True,
+        }
         self.assoc_preview = None
 
         self.model_mat = glm.mat4(1.0)
@@ -104,8 +138,12 @@ class MathModelRenderer:
             if r is not None:
                 r._color_func = self._get_final_color
 
-    def bind_show(self, show: dict[str, bool]) -> None:
-        self.show = show
+    def bind_show(self, show: dict[str, bool] | None) -> None:
+        if show:
+            self.show = dict(show)
+
+    def _apply_clip_uniforms(self, shader, clip_planes) -> None:
+        apply_clip_planes(shader, clip_planes)
 
     def set_cam(self, c):
         self.camera = c
@@ -161,25 +199,27 @@ class MathModelRenderer:
 
         flt = getattr(math_model, "_render_filter", None) if math_model else None
 
-        def _f(src_obj, attr_name, prepared):
+        def _f(primary_obj, fallback_obj, attr_name, prepared):
             if prepared is not None:
                 elements = list(prepared)
-            elif src_obj is not None and hasattr(src_obj, attr_name):
-                elements = list(getattr(src_obj, attr_name).values())
+            elif primary_obj is not None and hasattr(primary_obj, attr_name):
+                elements = list(getattr(primary_obj, attr_name).values())
+            elif fallback_obj is not None and hasattr(fallback_obj, attr_name):
+                elements = list(getattr(fallback_obj, attr_name).values())
             else:
                 elements = []
             if flt is None:
                 return elements
             return [e for e in elements if e.unique_id in flt]
 
-        points = _f(math_model, "points", points)
-        lines = _f(math_model, "lines", lines)
-        polygons = _f(math_model, "polygons", polygons)
-        solids = _f(math_model, "solids", solids)
-        frames = _f(math_model, "frames", frames)
-        nodes = _f(math_model, "nodes", nodes)
-        areas = _f(math_model, "areas", areas)
-        links = _f(math_model, "links", links)
+        points = _f(math_model, scene, "points", points)
+        lines = _f(math_model, scene, "lines", lines)
+        polygons = _f(math_model, scene, "polygons", polygons)
+        solids = _f(math_model, scene, "solids", solids)
+        frames = _f(math_model, scene, "frames", frames)
+        nodes = _f(math_model, scene, "nodes", nodes)
+        areas = _f(math_model, scene, "areas", areas)
+        links = _f(math_model, scene, "links", links)
 
         self._render_elements = {
             "points": points, "lines": lines, "polygons": polygons, "solids": solids,
@@ -279,29 +319,29 @@ class MathModelRenderer:
         self.render_mode = modes[(idx + 1) % len(modes)]
         return self.render_mode
 
-    def _apply_clip_uniforms(self, shader, clip_planes):
-        if shader is None:
-            return
-        planes = list(clip_planes) if clip_planes else []
-        count = min(len(planes), 6)
-        shader.use()
-        shader.set_int("u_clip_active", 1 if count > 0 else 0)
-        loc_cnt = shader.get_loc("u_clip_count")
-        if loc_cnt != -1:
-            glUniform1i(loc_cnt, count)
-        loc_arr = shader.get_loc("u_clip_planes[0]")
-        if loc_arr != -1 and count > 0:
-            data = np.zeros((6, 4), dtype=np.float32)
-            for i in range(count):
-                data[i] = planes[i]
-            glUniform4fv(loc_arr, 6, data)
-
     def render(self, cam, target_fbo=0, force_id_pass=False, clip_planes=None, visible_ids=None):
         if not cam:
             return
 
-        for shader in (self.standard_shader, self.simple_shader, self.node_shader, self.pick_s):
+        for shader in (
+            self.standard_shader,
+            self.simple_shader,
+            self.pick_simple_s,
+            self.pick_shaded_s,
+        ):
             self._apply_clip_uniforms(shader, clip_planes)
+
+        for shader in (self.standard_shader, self.simple_shader):
+            if shader is None:
+                continue
+            shader.use()
+            loc_vc = shader.get_loc("useVertexColor")
+            if loc_vc != -1:
+                glUniform1i(loc_vc, 1)
+            loc_a = shader.get_loc("alpha")
+            if loc_a != -1:
+                glUniform1f(loc_a, 1.0)
+        glUseProgram(0)
 
         v = cam.get_view_matrix()
         p = cam.get_projection_matrix()
@@ -311,15 +351,16 @@ class MathModelRenderer:
         glEnable(GL_DEPTH_TEST)
         glDepthMask(GL_TRUE)
         glDisable(GL_CULL_FACE)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glDisable(GL_BLEND)
 
         mode = 1 if self.render_mode == "shaded" else 0
         for r in (self.frame_r, self.node_r, self.area_r, self.link_r, self.solid_r):
             if r:
                 r.render_mode = mode
 
-        glDrawBuffer(GL_COLOR_ATTACHMENT0)
+        cur_fbo = int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING))
+        if cur_fbo != 0:
+            glDrawBuffer(GL_COLOR_ATTACHMENT0)
 
         if self.render_mode == "shaded":
             self._render_shaded(mvp, cpos, v, p, visible_ids)
@@ -329,69 +370,18 @@ class MathModelRenderer:
         if getattr(self, "sel_overlay", None) is not None:
             self.sel_overlay.render(mvp, self.w, self.h)
 
-        if force_id_pass and self.pick_s is not None:
+        if force_id_pass and cur_fbo != 0 and (self.pick_simple_s is not None or self.pick_shaded_s is not None):
             self._render_id_pass(mvp, visible_ids)
 
-        glDrawBuffer(GL_COLOR_ATTACHMENT0)
-
-    def _render_shaded(self, mvp, cpos, v, p, visible_ids=None):
-        self._render_scene_geometry(mvp, shaded=True, visible_ids=visible_ids)
-        if self.show.get("area", False) and self.area_r:
-            self.area_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
-        if self.show.get("frame", False) and self.frame_r:
-            self.frame_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
-        if self.show.get("link", False) and self.link_r:
-            self.link_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
-        if self.show.get("node", False) and self.node_r:
-            self.node_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
-
-    def _render_simple(self, mvp, visible_ids=None):
-        if not self.simple_shader:
-            return
-        glDisable(GL_CULL_FACE)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glEnable(GL_DEPTH_TEST)
-
-        self._render_scene_geometry(mvp, shaded=False, visible_ids=visible_ids)
-
-        if self.show.get("frame", False) and self.frame_r:
-            self.frame_r.render_simple(mvp, self.simple_shader, alpha=1.0, visible_ids=visible_ids)
-
-        if self.show.get("area", False) and self.area_r:
-            glDepthMask(GL_FALSE)
-            self.area_r.render_simple(mvp, self.simple_shader, alpha=0.35, visible_ids=visible_ids)
-            glDepthMask(GL_TRUE)
-
-        if self.show.get("link", False) and self.link_r:
-            self.link_r.render_simple(mvp, self.simple_shader, alpha=1.0, visible_ids=visible_ids)
-
-        glDisable(GL_DEPTH_TEST)
-        if self.show.get("node", False) and self.node_r:
-            self.node_r.render_simple(mvp, self.node_shader, alpha=1.0, visible_ids=visible_ids)
-        glEnable(GL_DEPTH_TEST)
-
-    def _render_scene_geometry(self, mvp, shaded: bool, visible_ids=None):
-        shader = self.simple_shader or self.standard_shader
-        if self.show.get("polygon", True) and self.polygon_r:
-            glDepthMask(GL_FALSE)
-            self.polygon_r.render_simple(mvp, shader, alpha=0.45, visible_ids=visible_ids)
-            glDepthMask(GL_TRUE)
-        if self.show.get("solid", True) and self.solid_r:
-            if shaded:
-                self.solid_r.render(mvp, self.model_mat, visible_ids=visible_ids)
-            else:
-                self.solid_r.render_simple(mvp, shader, alpha=0.9, visible_ids=visible_ids)
-        if self.show.get("lines", True) and self.line_r:
-            self.line_r.render_simple(mvp, shader, alpha=1.0, visible_ids=visible_ids)
-        if self.show.get("points", True) and self.point_r:
-            glDisable(GL_DEPTH_TEST)
-            self.point_r.render_simple(mvp, self.node_shader or shader, alpha=1.0, visible_ids=visible_ids)
-            glEnable(GL_DEPTH_TEST)
+        if cur_fbo != 0:
+            glDrawBuffer(GL_COLOR_ATTACHMENT0)
+        glUseProgram(0)
 
     def _render_id_pass(self, mvp, visible_ids=None):
-        pick_s = self.pick_s
-        if pick_s is None:
+        is_shaded = (self.render_mode == "shaded")
+        main_pick = self.pick_shaded_s if is_shaded else self.pick_simple_s
+        simple_pick = self.pick_simple_s or main_pick
+        if main_pick is None and simple_pick is None:
             return
 
         depth_test = glIsEnabled(GL_DEPTH_TEST)
@@ -404,27 +394,49 @@ class MathModelRenderer:
         glEnable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)
 
-        pick_s.use()
-        loc = pick_s.get_loc("mvp")
-        if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE, mat4_data(mvp))
+        if main_pick is not None:
+            if self.show.get("area", True) and self.area_r:
+                self.area_r.render_pick(
+                    mvp, main_pick, visible_ids=visible_ids,
+                    use_shaded=is_shaded, model=self.model_mat,
+                )
+            if self.show.get("solid", True) and self.solid_r:
+                self.solid_r.render_pick(
+                    mvp, main_pick, visible_ids=visible_ids,
+                    use_shaded=is_shaded, model=self.model_mat,
+                )
+            if self.show.get("frame", True) and self.frame_r:
+                self.frame_r.render_pick(
+                    mvp, main_pick, visible_ids=visible_ids,
+                    use_shaded=is_shaded, model=self.model_mat,
+                )
+            if self.show.get("link", True) and self.link_r:
+                self.link_r.render_pick(
+                    mvp, main_pick, visible_ids=visible_ids,
+                    use_shaded=is_shaded, model=self.model_mat,
+                )
+            if self.show.get("node", True) and self.node_r:
+                self.node_r.render_pick(
+                    mvp, main_pick, visible_ids=visible_ids,
+                    use_shaded=is_shaded, model=self.model_mat,
+                )
 
-        if self.show.get("area", False) and self.area_r:
-            self.area_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("solid", True) and self.solid_r:
-            self.solid_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("frame", False) and self.frame_r:
-            self.frame_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("link", False) and self.link_r:
-            self.link_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("polygon", True) and self.polygon_r:
-            self.polygon_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("lines", True) and self.line_r:
-            self.line_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("node", False) and self.node_r:
-            self.node_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
-        if self.show.get("points", True) and self.point_r:
-            self.point_r.render_pick(mvp, pick_s, visible_ids=visible_ids)
+        if simple_pick is not None:
+            if self.show.get("polygon", True) and self.polygon_r:
+                self.polygon_r.render_pick(
+                    mvp, simple_pick, visible_ids=visible_ids,
+                    use_shaded=False, model=self.model_mat,
+                )
+            if self.show.get("lines", True) and self.line_r:
+                self.line_r.render_pick(
+                    mvp, simple_pick, visible_ids=visible_ids,
+                    use_shaded=False, model=self.model_mat,
+                )
+            if self.show.get("points", True) and self.point_r:
+                self.point_r.render_pick(
+                    mvp, simple_pick, visible_ids=visible_ids,
+                    use_shaded=False, model=self.model_mat,
+                )
 
         glDepthMask(GL_TRUE if depth_mask else GL_FALSE)
         if depth_test:
@@ -436,6 +448,68 @@ class MathModelRenderer:
         else:
             glDisable(GL_BLEND)
         glDrawBuffer(GL_COLOR_ATTACHMENT0)
+
+    def _render_shaded(self, mvp, cpos, v, p, visible_ids=None):
+        glDisable(GL_BLEND)
+        self._render_scene_geometry(mvp, shaded=True, visible_ids=visible_ids)
+        if self.show.get("area", True) and self.area_r:
+            self.area_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
+        if self.show.get("frame", True) and self.frame_r:
+            self.frame_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
+        if self.show.get("link", True) and self.link_r:
+            self.link_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
+        if self.show.get("node", True) and self.node_r:
+            self.node_r.render(mvp, self.model_mat, cpos, v, p, visible_ids=visible_ids)
+
+    def _render_simple(self, mvp, visible_ids=None):
+        if not self.simple_shader:
+            return
+        glDisable(GL_CULL_FACE)
+        glEnable(GL_DEPTH_TEST)
+        glDisable(GL_BLEND)
+
+        self._render_scene_geometry(mvp, shaded=False, visible_ids=visible_ids)
+
+        if self.show.get("frame", True) and self.frame_r:
+            self.frame_r.render_simple(mvp, self.simple_shader, alpha=1.0, visible_ids=visible_ids)
+
+        if self.show.get("link", True) and self.link_r:
+            self.link_r.render_simple(mvp, self.simple_shader, alpha=1.0, visible_ids=visible_ids)
+
+        if self.show.get("area", True) and self.area_r:
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            glDepthMask(GL_FALSE)
+            self.area_r.render_simple(mvp, self.simple_shader, alpha=0.35, visible_ids=visible_ids)
+            glDepthMask(GL_TRUE)
+            glDisable(GL_BLEND)
+
+        glDisable(GL_DEPTH_TEST)
+        if self.show.get("node", True) and self.node_r:
+            self.node_r.render_simple(mvp, self.simple_shader, alpha=1.0, visible_ids=visible_ids)
+        glEnable(GL_DEPTH_TEST)
+
+    def _render_scene_geometry(self, mvp, shaded: bool, visible_ids=None):
+        shader = self.simple_shader or self.standard_shader
+        glDisable(GL_BLEND)
+        if self.show.get("solid", True) and self.solid_r:
+            if shaded:
+                self.solid_r.render(mvp, self.model_mat, visible_ids=visible_ids)
+            else:
+                self.solid_r.render_simple(mvp, shader, alpha=0.9, visible_ids=visible_ids)
+        if self.show.get("lines", True) and self.line_r:
+            self.line_r.render_simple(mvp, shader, alpha=1.0, visible_ids=visible_ids)
+        if self.show.get("polygon", True) and self.polygon_r:
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            glDepthMask(GL_FALSE)
+            self.polygon_r.render_simple(mvp, shader, alpha=0.45, visible_ids=visible_ids)
+            glDepthMask(GL_TRUE)
+            glDisable(GL_BLEND)
+        if self.show.get("points", True) and self.point_r:
+            glDisable(GL_DEPTH_TEST)
+            self.point_r.render_simple(mvp, self.simple_shader or shader, alpha=1.0, visible_ids=visible_ids)
+            glEnable(GL_DEPTH_TEST)
 
     def get_bounds(self):
         return self.center, self.size

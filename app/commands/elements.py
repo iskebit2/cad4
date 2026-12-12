@@ -93,11 +93,9 @@ class Redo:
 class RefreshGeometry:
     pass
 
-
 @dataclass
 class PropagateGeometryChange:
     node_uids: list[int] = field(default_factory=list)
-
 
 def _find_node(math_model, ref: Any):
     if ref is None:

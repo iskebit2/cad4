@@ -2,14 +2,14 @@
 from dataclasses import dataclass
 
 from app.settings.categories import Category
-from ui.inspector.window import InspectorWindow
-from ui.inspector.polygon_tabs_panels import (
-    FrameAssocPanel,
-    FrameTransferPanel,
-    PolygonAssignLoadPanel,
-    PolygonLoadManagerPanel,
-    PolygonWindZonesPanel,
-)
+# from ui.inspector.window import InspectorWindow
+# from ui.inspector.polygon_tabs_panels import (
+#     FrameAssocPanel,
+#     FrameTransferPanel,
+#     PolygonAssignLoadPanel,
+#     PolygonLoadManagerPanel,
+#     PolygonWindZonesPanel,
+# )
 
 from ui.panels.analysis_panel import AnalysisManagerPanel
 from ui.panels.command_panel import CommandPanel
@@ -38,6 +38,8 @@ from ui.panels.viewport_view_dialog import ViewportViewDialog
 from ui.panels.visibility_panel import VisibilityPanel
 from ui.panels.wind_analysis_panel import WindAnalysisPanel
 from ui.base.schema_panel import SchemaPanel
+# from ui.widgets.plane_2d_view import Plane2DView
+from ui.widgets.render_panel import RenderPanel
 
 @dataclass
 class PanelSpec:
@@ -65,8 +67,9 @@ class PanelSpec:
         if self.context is None: self.context = tuple(getattr(c, "context", ()))
 
 PANELS:list[PanelSpec]=[
+    # PanelSpec(cls=Plane2DView,order=5,),
     PanelSpec(cls=CommandPanel,order=10,),
-    PanelSpec(cls=InspectorWindow,order=15,),
+    PanelSpec(cls=VisibilityPanel,order=15,),
     PanelSpec(cls=OutlinerPanel,order=16,),
     PanelSpec(cls=GridPanel,order=20,),
     PanelSpec(cls=LoadDisplayPanel,order=30,),
@@ -81,7 +84,7 @@ PANELS:list[PanelSpec]=[
     PanelSpec(cls=LoadAssignPanel,order=130,),
     PanelSpec(cls=SelectionPanel,order=160,),
     PanelSpec(cls=ViewFilterPanel,order=180,),
-    PanelSpec(cls=VisibilityPanel,order=190,),
+    PanelSpec(cls=RenderPanel,order=190,),
     PanelSpec(cls=AnalysisManagerPanel,order=200),
     PanelSpec(cls=ProjectInfoPanel,order=210),
     PanelSpec(cls=ProjectConfigPanel,order=220),
@@ -92,11 +95,11 @@ PANELS:list[PanelSpec]=[
     PanelSpec(cls=PlaneManagerPanel,order=270),
     PanelSpec(cls=ViewportViewDialog,order=280,),
     PanelSpec(cls=ViewPlanePropertiesDialog,order=290,),
-    PanelSpec(cls=FrameAssocPanel,order=300,),
-    PanelSpec(cls=PolygonAssignLoadPanel,order=301,),
-    PanelSpec(cls=PolygonLoadManagerPanel,order=302,),
-    PanelSpec(cls=PolygonWindZonesPanel,order=303,),
-    PanelSpec(cls=FrameTransferPanel,order=304,),
+    # PanelSpec(cls=FrameAssocPanel,order=300,),
+    # PanelSpec(cls=PolygonAssignLoadPanel,order=301,),
+    # PanelSpec(cls=PolygonLoadManagerPanel,order=302,),
+    # PanelSpec(cls=PolygonWindZonesPanel,order=303,),
+    # PanelSpec(cls=FrameTransferPanel,order=304,),
     PanelSpec(cls=TreePanel,order=400,),
     PanelSpec(cls=SchemaPanel,order=401,),
     ]

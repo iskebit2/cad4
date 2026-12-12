@@ -3,11 +3,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ui.helpers.schemas import viewport_ucs_schema, viewport_volume_schema, viewport_filter_schema
 from imgui_bundle import imgui
 import app.commands as cmd
 from assets.themes import ICONS
-from ui.panels.viewport_view_dialog import ViewportViewDialog
 
 if TYPE_CHECKING:
     from ui.ui_host import UIHost
@@ -16,19 +14,6 @@ if TYPE_CHECKING:
 
 def _vec2(x: float, y: float) -> imgui.ImVec2:
     return imgui.ImVec2(x, y)
-
-
-def _v4(r: float, g: float, b: float, a: float = 1.0) -> imgui.ImVec4:
-    return imgui.ImVec4(r, g, b, a)
-
-
-def _rgb(hex_color: int, alpha: float = 1.0) -> imgui.ImVec4:
-    return imgui.ImVec4(
-        ((hex_color >> 16) & 255) / 255.0,
-        ((hex_color >> 8) & 255) / 255.0,
-        (hex_color & 255) / 255.0,
-        alpha,
-    )
 
 
 class ViewportPanel:
@@ -50,27 +35,6 @@ class ViewportPanel:
         self._item_size = imgui.ImVec2(0.0, 0.0)
 
         name = self.viewport_name
-        vp = self.manager.get(name)
-
-        def _open_schema(schema, title_suffix: str, proxy_attr: str):
-            """Butona basıldığında komut üretir; hedefi (proxy'yi) o an çeker."""
-            def _factory():
-                current = self.manager.get(name)
-                if current is None:
-                    return None
-                target = getattr(current, proxy_attr, None)
-                if target is None:
-                    return None
-                return cmd.OpenPanel(
-                    name="schema_panel",
-                    kwargs={
-                        "target": target,
-                        "schema": schema,
-                        "title": f"{title_suffix} ({name})",
-                        "live": False,
-                    },
-                )
-            return _factory
 
         self._buttons = [
             ("fit", "fit", "Fit",
@@ -91,23 +55,26 @@ class ViewportPanel:
              lambda: cmd.ToggleRenderFlag(
                  "plane", not bool(self.host.app.engine.show.get("plane", True))),
              lambda: bool(self.host.app.engine.show.get("plane", True))),
-            ("render", "render", "Render modu",
+            ("render", "render", "Render modu (Shaded / Simple)",
              lambda: cmd.ToggleRenderMode(target=name),
-             lambda: False),
+             lambda: bool((self.manager.get(name) is not None)
+                          and self.manager.get(name).render_mode == "shaded")),
             ("view_mode", "2d", "2D / 3D",
              lambda: cmd.Toggle2D(target=name),
              lambda: bool((self.manager.get(name) is not None)
                           and self.manager.get(name).is_2d)),
-            ("ucs_panel", "axes", "UCS / Plan",
-             _open_schema(viewport_ucs_schema, "UCS", "ucs_proxy"),
-             None),
-            ("volume_panel", "plane", "Hacim / Clip",
-             _open_schema(viewport_volume_schema, "Hacim", "volume_proxy"),
-             None),
-            ("filter_panel", "command", "Eleman Filtresi",
-             _open_schema(viewport_filter_schema, "Filtre", "filter_proxy"),
+            ("viewport_settings", "settings", "Viewport Ayarları (UCS / Hacim / Filtre)",
+             lambda: cmd.OpenPanel(
+                 name="schema_panel",
+                 kwargs={
+                     "target": self.manager.get(name),
+                     "title": f"Viewport ({name})",
+                     "live": True,
+                 },
+             ),
              None),
         ]
+
     # ------------------------------------------------------------------
     def _emit(self, command) -> None:
         if command is None:
@@ -134,7 +101,6 @@ class ViewportPanel:
             imgui.WindowFlags_.no_scrollbar
             | imgui.WindowFlags_.no_scroll_with_mouse
         )
-        # Sadece bu viewport penceresinin iç boşluğunu sıfırla (begin öncesi push, hemen sonrası pop)
         imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0.0, 0.0))
         expanded, p_open = imgui.begin(
             f"{self.title}###vp_{self.viewport_name}", True, flags
@@ -154,7 +120,6 @@ class ViewportPanel:
                 self._is_hovered = False
                 return
 
-            # Lokal stil yalnızca toolbar child penceresine uygulanır
             self._push_toolbar_style()
             try:
                 if imgui.begin_child(
@@ -171,7 +136,6 @@ class ViewportPanel:
             imgui.same_line(spacing=0.0)
             content_w = max(self._MIN_W, int(avail_w - self._TOOLBAR_W))
 
-            # Render görüntüsü child penceresi kendi izole stiliyle çizilir
             imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0.0, 0.0))
             try:
                 if imgui.begin_child(
@@ -192,23 +156,10 @@ class ViewportPanel:
         imgui.push_style_var(imgui.StyleVar_.frame_padding, _vec2(0.0, 0.0))
         imgui.push_style_var(imgui.StyleVar_.item_spacing, _vec2(0.0, self._SPACING))
         imgui.push_style_var(imgui.StyleVar_.child_border_size, 0.0)
-        # Tema'daki window_bg rengini okuyarak senkron kal
         win_bg = imgui.get_style_color_vec4(imgui.Col_.window_bg)
         imgui.push_style_color(imgui.Col_.child_bg, win_bg)
 
     def _pop_toolbar_style(self) -> None:
-        imgui.pop_style_color(1)
-        imgui.pop_style_var(4)
-
-    # ------------------------------------------------------------------
-    def _push_style(self) -> None:
-        imgui.push_style_var(imgui.StyleVar_.window_padding, _vec2(0, 0))
-        imgui.push_style_var(imgui.StyleVar_.cell_padding, _vec2(0, 0))
-        imgui.push_style_var(imgui.StyleVar_.frame_padding, _vec2(0, 0))
-        imgui.push_style_var(imgui.StyleVar_.item_spacing, _vec2(0, self._SPACING))
-        imgui.push_style_color(imgui.Col_.child_bg, _rgb(0x20242B))
-
-    def _pop_style(self) -> None:
         imgui.pop_style_color(1)
         imgui.pop_style_var(4)
 
@@ -244,6 +195,101 @@ class ViewportPanel:
             if clicked and cmd_factory is not None:
                 self._emit(cmd_factory())
 
+        imgui.separator()
+        self._draw_source_buttons()
+        imgui.separator()
+        self._draw_filter_button()
+        self._draw_volume_button()
+
+    def _draw_volume_button(self):
+        # Hacim/sınır ayarları
+        vp = self.manager.get(self.viewport_name)
+        if imgui.button(f"V##vp_volume_{self.viewport_name}",
+                        imgui.ImVec2(-1, self._BTN_H)):
+            app = getattr(self.host, "app", None)
+            if app is not None:
+                app.put_command(cmd.OpenPanel(
+                    name="schema_panel",
+                    kwargs={
+                        "target": vp.volume_proxy,
+                        "title": f"Hacim ({self.viewport_name})",
+                        "live": True,
+                    },
+                ))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Kesit hacmi / derinlik")
+    
+    def _draw_source_buttons(self) -> None:
+        app = getattr(self.host, "app", None)
+        if app is None:
+            return
+        proj = getattr(app, "current_project", None)
+        if proj is None:
+            return
+
+        # --- Grid ---
+        vp = self.manager.get(self.viewport_name)
+        grid_label = "G"
+        if vp is not None and vp.source_kind == "grid" and vp.grid_level is not None:
+            grid_label = f"{vp.grid_axis.upper()}{vp.grid_level:g}"
+        if imgui.button(f"{grid_label}##vp_grid_{self.viewport_name}",
+                        imgui.ImVec2(-1, self._BTN_H)):
+            imgui.open_popup(f"##vp_grid_popup_{self.viewport_name}")
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Grid düzlemi seç")
+        if imgui.begin_popup(f"##vp_grid_popup_{self.viewport_name}"):
+            planes = self._grid_planes(proj)
+            if not planes:
+                imgui.text_disabled("Grid yok")
+            for axis, level in planes:
+                sel = (vp is not None and vp.source_kind == "grid"
+                    and vp.grid_axis == axis and vp.grid_level is not None
+                    and abs(vp.grid_level - level) < 1e-6)
+                if imgui.menu_item(f"{axis.upper()} @ {level:g}", "", sel)[0]:
+                    vp.apply_grid_plane(axis, level)
+            imgui.end_popup()
+
+        # --- Story ---
+        stories = proj.ordered_stories() if hasattr(proj, "ordered_stories") else []
+        label = "S"
+        if vp is not None and vp.source_kind == "story" and vp.source_story:
+            label = vp.source_story[:6]
+        if imgui.button(f"{label}##vp_story_{self.viewport_name}",
+                        imgui.ImVec2(-1, self._BTN_H)):
+            imgui.open_popup(f"##vp_story_popup_{self.viewport_name}")
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Kat seç")
+        if imgui.begin_popup(f"##vp_story_popup_{self.viewport_name}"):
+            if not stories:
+                imgui.text_disabled("Story yok")
+            for st in stories:
+                sel = (vp is not None and vp.source_story == st.name)
+                if imgui.menu_item(st.name, f"{st.elevation:g}", sel)[0]:
+                    vp.apply_story(st)
+            imgui.end_popup()
+
+        # --- Plane ---
+        cuts = list(proj.section_cuts.keys()) if hasattr(proj, "section_cuts") else []
+        label = "P"
+        if vp is not None and vp.source_kind == "plane" and vp.source_plane:
+            label = vp.source_plane[:6]
+        if imgui.button(f"{label}##vp_plane_{self.viewport_name}",
+                        imgui.ImVec2(-1, self._BTN_H)):
+            imgui.open_popup(f"##vp_plane_popup_{self.viewport_name}")
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Kesit düzlemi seç")
+        if imgui.begin_popup(f"##vp_plane_popup_{self.viewport_name}"):
+            if not cuts:
+                imgui.text_disabled("Section cut yok")
+            for name in cuts:
+                sel = (vp is not None and vp.source_plane == name)
+                if imgui.menu_item(name, "", sel)[0]:
+                    sc = proj.section_cuts.get(name)
+                    plane = self._section_cut_to_plane(sc, proj)
+                    if plane is not None:
+                        vp.apply_plane(plane)
+            imgui.end_popup()
+        
     # ------------------------------------------------------------------
     def _draw_image(self, vp) -> None:
         avail = imgui.get_content_region_avail()
@@ -255,7 +301,6 @@ class ViewportPanel:
         if w < 8 or h < 8:
             return
 
-        # DPI ölçeklemesi: ImGui Bundle'da display_framebuffer_scale
         scale = 1.0
         io = imgui.get_io()
         fb = getattr(io, "display_framebuffer_scale", None)
@@ -274,6 +319,64 @@ class ViewportPanel:
         self._item_size = imgui.get_item_rect_size()
         self._is_hovered = imgui.is_item_hovered()
 
+    def _grid_planes(self, proj):
+        grid = getattr(proj, "grid", None)
+        if grid is None:
+            return []
+        xs = sorted(set(grid.x_coords))
+        ys = sorted(set(grid.y_coords))
+        zs = sorted(set(grid.z_coords)) or [0.0]
+        out = []
+        if xs and ys:
+            out += [("xy", float(z)) for z in zs]
+        if xs and zs:
+            out += [("xz", float(y)) for y in ys]
+        if ys and zs:
+            out += [("yz", float(x)) for x in xs]
+        return out
+
+    def _section_cut_to_plane(self, sc, proj):
+        if sc is None:
+            return None
+        from domain.plane import Plane
+        quad = getattr(sc, "quad", None)
+        pts = getattr(quad, "points", None) if quad is not None else None
+        if not pts or len(pts) < 3:
+            return None
+        plane = Plane.from_3_points(pts[0], pts[1], pts[2])
+        us, vs = [], []
+        for p in pts:
+            u, v = plane.to_2d(p)
+            us.append(u); vs.append(v)
+        plane.set_bounds(min(us), max(us), min(vs), max(vs))
+        return plane
+
+    def _draw_filter_button(self) -> None:
+        vp = self.manager.get(self.viewport_name)
+        if vp is None:
+            return
+        f = vp.element_filter
+        active = f is not None and not f.is_empty()
+        if active:
+            imgui.push_style_color(imgui.Col_.button,
+                                imgui.get_style_color_vec4(imgui.Col_.button_active))
+        if imgui.button(f"F##vp_filter_{self.viewport_name}",
+                        imgui.ImVec2(-1, self._BTN_H)):
+            app = getattr(self.host, "app", None)
+            if app is not None:
+                app.put_command(cmd.OpenPanel(
+                    name="schema_panel",
+                    kwargs={
+                        "target": vp.filter_proxy,
+                        "title": f"Filtre ({self.viewport_name})",
+                        "live": True,
+                    },
+                ))
+        if active:
+            imgui.pop_style_color()
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Eleman filtresi (schema panel)")
+            
     # ------------------------------------------------------------------
     def _close(self) -> None:
         self.manager.remove_viewport(self.viewport_name)

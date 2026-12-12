@@ -1,16 +1,13 @@
 # geometry/geometry_processor.py
-
 from __future__ import annotations
-
 from copy import copy
 from dataclasses import dataclass
-
 import numpy as np
-
-
 from data.enums import SectionFilterMode
 from logging_config import CadLogger
+
 logger = CadLogger.get(__name__)
+
 
 @dataclass(slots=True)
 class ProcessedGeometry:
@@ -30,18 +27,18 @@ class GeometryProcessor:
     def process(cls, scene, plane=None, math_model=None) -> ProcessedGeometry:
         grid_axes = cls.process_grid_axes(scene.grid, plane)
 
-        # All drawable elements are owned by MathModel.
-        raw_points = list(getattr(math_model, "points", {}).values())
-        raw_lines = list(getattr(math_model, "lines", {}).values())
-        raw_polygons = list(getattr(math_model, "polygons", {}).values())
-        raw_solids = list(getattr(math_model, "solids", {}).values())
+        # 1) Saf Geometri (Scene)
+        raw_points = list(getattr(scene, "points", {}).values())
+        raw_lines = list(getattr(scene, "lines", {}).values())
+        raw_polygons = list(getattr(scene, "polygons", {}).values())
+        raw_solids = list(getattr(scene, "solids", {}).values())
 
         points = cls.process_nodes(raw_points, plane)
         lines = cls.process_lines(raw_lines, plane)
         polygons = cls.process_polygons(raw_polygons, plane)
-        solids = raw_solids  # İstenirse plane filtresi eklenir
+        solids = cls.process_solids(raw_solids, plane)
 
-        # Structural elements are stored in the same model.
+        # 2) Yapısal Analiz Elemanları (MathModel)
         frames, nodes, areas, links = [], [], [], []
         if math_model is not None:
             frames = cls.process_lines(list(math_model.frames.values()), plane)
@@ -65,14 +62,23 @@ class GeometryProcessor:
     def process_nodes(cls, nodes: list, plane) -> list:
         if plane is None or not nodes:
             return list(nodes)
-        
+        return [
+            node for node in nodes
+            if plane.element_passes_filter([cls._coordinates(node)])
+        ]
+
+    @classmethod
+    def process_solids(cls, solids: list, plane) -> list:
+        if plane is None or not solids:
+            return list(solids)
         filtered = []
-        for node in nodes:
-            coords = getattr(node, "coords", None)
-            if coords is None:
-                coords = (node.x, node.y, node.z)
-            if plane.element_passes_filter([np.asarray(coords, dtype=float)]):
-                filtered.append(node)
+        for solid in solids:
+            pts = list(getattr(solid, "points", None) or getattr(solid, "nodes", ()))
+            if not pts:
+                continue
+            world_pts = [cls._coordinates(p) for p in pts]
+            if plane.element_passes_filter(world_pts):
+                filtered.append(solid)
         return filtered
 
     @staticmethod
@@ -94,6 +100,10 @@ class GeometryProcessor:
         if not all(hasattr(point, name) for name in ("x", "y", "z")):
             return _CoordinatePoint(*map(float, coordinates))
         result = copy(point)
+        # Node ise alttaki Point referansını ayır ki canlı düğüm bozulmasın
+        sub_pt = getattr(result, "point", None)
+        if sub_pt is not None:
+            result.point = copy(sub_pt)
         if hasattr(result, "set_coords"):
             result.set_coords(*coordinates)
         else:
@@ -110,7 +120,6 @@ class GeometryProcessor:
 
     @classmethod
     def process_grid_axes(cls, project_or_grid, plane=None) -> list:
-        """Filter or clip grid axes for the active plane."""
         if hasattr(project_or_grid, "grid"):
             project = project_or_grid
             grid = project.grid
@@ -147,61 +156,47 @@ class GeometryProcessor:
 
     @classmethod
     def process_lines(cls, lines: list, plane) -> list:
-        """Filter or clip lines and frame-like segments efficiently."""
         if plane is None or not lines:
             return list(lines)
 
         processed = []
         is_clip = cls._mode(plane) == SectionFilterMode.CLIP
-        
-        first = lines[0]
-        if hasattr(first, "p1") and hasattr(first, "p2"):
-            endpoint_names = ("p1", "p2")
-        elif hasattr(first, "v1") and hasattr(first, "v2"):
-            endpoint_names = ("v1", "v2")
-        elif hasattr(first, "node_i") and hasattr(first, "node_j"):
-            endpoint_names = ("node_i", "node_j")
-        else:
-            endpoint_names = None
 
         for line in lines:
-            if endpoint_names is None:
-                if hasattr(line, "v1"):
-                    ep_names = ("v1", "v2")
-                elif hasattr(line, "node_i"):
-                    ep_names = ("node_i", "node_j")
-                else:
-                    raise TypeError(f"Desteklenmeyen çizgi türü: {type(line).__name__}")
+            if hasattr(line, "p1") and hasattr(line, "p2"):
+                ep_names = ("p1", "p2")
+            elif hasattr(line, "node_i") and hasattr(line, "node_j"):
+                ep_names = ("node_i", "node_j")
+            elif hasattr(line, "v1") and hasattr(line, "v2"):
+                ep_names = ("v1", "v2")
             else:
-                ep_names = endpoint_names
+                raise TypeError(f"Desteklenmeyen çizgi türü: {type(line).__name__}")
 
             start = cls._coordinates(getattr(line, ep_names[0]))
             end = cls._coordinates(getattr(line, ep_names[1]))
-            
             if is_clip:
                 clipped = plane.clip_line_segment(start, end)
                 if clipped is not None:
-                    processed.append(
-                        cls._copy_segment(line, ep_names, *clipped)
-                    )
+                    processed.append(cls._copy_segment(line, ep_names, *clipped))
             elif plane.element_passes_filter([start, end]):
                 processed.append(line)
         return processed
 
     @classmethod
     def process_polygons(cls, polygons: list, plane) -> list:
-        """Filter surfaces or crop their boundaries against the plane bounds."""
         if plane is None or not polygons:
             return list(polygons)
 
         processed = []
         is_clip = cls._mode(plane) == SectionFilterMode.CLIP
+
         for polygon in polygons:
-            nodes = list(getattr(polygon, "nodes", ()))
+            pts_attr = "points" if getattr(polygon, "points", None) is not None else "nodes"
+            nodes = list(getattr(polygon, pts_attr, ()) or ())
             if len(nodes) < 3:
                 continue
-            world_points = np.asarray([cls._coordinates(node) for node in nodes])
 
+            world_points = np.asarray([cls._coordinates(node) for node in nodes], dtype=float)
             if not is_clip:
                 if plane.element_passes_filter(world_points.tolist()):
                     processed.append(polygon)
@@ -220,13 +215,12 @@ class GeometryProcessor:
                 processed.append(polygon)
             else:
                 result = copy(polygon)
-                result.nodes = [
-                    cls._copy_polygon_point(nodes, world_points, point)
-                    for point in clipped
-                ]
-                result._geometry_source = getattr(
-                    polygon, "_geometry_source", polygon,
+                setattr(
+                    result,
+                    pts_attr,
+                    [cls._copy_polygon_point(nodes, world_points, point) for point in clipped],
                 )
+                result._geometry_source = getattr(polygon, "_geometry_source", polygon)
                 processed.append(result)
         return processed
 
@@ -256,6 +250,7 @@ class GeometryProcessor:
                 cleaned.append(point)
         if len(cleaned) > 1 and np.linalg.norm(cleaned[0] - cleaned[-1]) <= tolerance:
             cleaned.pop()
+
         return np.asarray([plane.local_to_world(point) for point in cleaned], dtype=float)
 
     @classmethod
@@ -269,9 +264,7 @@ class GeometryProcessor:
     @staticmethod
     def _clip_polygon_halfspace(points, axis, bound, *, keep_above, tolerance):
         def inside(point):
-            if keep_above:
-                return point[axis] >= bound - tolerance
-            return point[axis] <= bound + tolerance
+            return point[axis] >= bound - tolerance if keep_above else point[axis] <= bound + tolerance
 
         result = []
         previous = points[-1]

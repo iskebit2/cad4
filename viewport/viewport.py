@@ -1,7 +1,7 @@
 # viewport/viewport.py
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import numpy as np
 from OpenGL.GL import (
@@ -19,20 +19,25 @@ from render.offscreen_fbo import OffscreenFBO
 from tools.filter_query import ElementFilterQuery, ModelFilterEngine
 from domain.ucs import UCS as ViewUCS
 
+
+
 class VolumeClipMode(str, Enum):
     INTERSECT = "intersect"
     STRICT = "strict"
     CLIP = "clip"
 
+
+class ViewportRenderKind(str, Enum):
+    ALL = "all"                 # Geometri + MathModel birlikte
+    GEOMETRY = "geometry"       # Yalnızca Scene (Point, Line, Polygon, Solid)
+    MATH_MODEL = "math_model"   # Yalnızca MathModel (Node, Frame, Area, Link - Shaded)
+
+
 # ----------------------------------------------------------------------
 # SchemaPanel hedefleri
 # ----------------------------------------------------------------------
 class ViewportUCSProxy:
-    """Viewport.ucs'i SchemaPanel'in okuyup yazabileceği düz bir görünüme çevirir.
-
-    origin/u/v yazıldığında UCS.from_axes ile yeniden kurulur; böylece
-    ortogonallik korunur ve viewport invalidate edilir.
-    """
+    """Viewport.ucs'i SchemaPanel'in okuyup yazabileceği düz bir görünüme çevirir."""
 
     def __init__(self, vp: "Viewport") -> None:
         self._vp = vp
@@ -42,7 +47,6 @@ class ViewportUCSProxy:
         o = np.asarray(origin if origin is not None else ucs.origin, dtype=float)
         uu = np.asarray(u if u is not None else ucs.u, dtype=float)
         vv = np.asarray(v if v is not None else ucs.v, dtype=float)
-        # Diklik / sıfır vektör koruması: geçersizse mevcut UCS'i koru
         if np.linalg.norm(uu) < 1e-9 or np.linalg.norm(vv) < 1e-9:
             return
         if np.linalg.norm(np.cross(uu, vv)) < 1e-9:
@@ -54,7 +58,6 @@ class ViewportUCSProxy:
         self._vp.ucs = new_ucs
         self._vp.invalidate()
 
-    # --- origin ---
     @property
     def origin(self) -> list[float]:
         return [float(x) for x in self._vp.ucs.origin]
@@ -63,7 +66,6 @@ class ViewportUCSProxy:
     def origin(self, value) -> None:
         self._rebuild(origin=value)
 
-    # --- u ekseni ---
     @property
     def u(self) -> list[float]:
         return [float(x) for x in self._vp.ucs.u]
@@ -72,7 +74,6 @@ class ViewportUCSProxy:
     def u(self, value) -> None:
         self._rebuild(u=value)
 
-    # --- v ekseni ---
     @property
     def v(self) -> list[float]:
         return [float(x) for x in self._vp.ucs.v]
@@ -81,12 +82,10 @@ class ViewportUCSProxy:
     def v(self, value) -> None:
         self._rebuild(v=value)
 
-    # --- normal (salt okunur bilgi) ---
     @property
     def normal(self) -> list[float]:
         return [float(x) for x in self._vp.ucs.normal]
 
-    # --- 2D modu ---
     @property
     def is_2d(self) -> bool:
         return bool(self._vp.is_2d)
@@ -97,12 +96,7 @@ class ViewportUCSProxy:
 
 
 class ViewportVolumeProxy:
-    """ViewVolume alanlarını SchemaPanel'e açar.
-
-    None değerler (sınırsız) panelde 0.0 gibi görünmemesi için
-    sentinel davranışı: yazılan sayısal değer doğrudan sınır yapar.
-    Temizlemek için `clear_volume()` kullanılır (toolbar butonu).
-    """
+    """ViewVolume alanlarını SchemaPanel'e açar."""
 
     def __init__(self, vp: "Viewport") -> None:
         self._vp = vp
@@ -159,16 +153,11 @@ class ViewportVolumeProxy:
 
 
 class ViewportFilterProxy:
-    """Viewport.element_filter'ı checkbox/str alanlarına açar.
-
-    Her setter mevcut filtre durumunu koruyarak yeni bir
-    ElementFilterQuery üretir (None = filtre yok).
-    """
+    """Viewport.element_filter'ı checkbox/str alanlarına açar."""
 
     def __init__(self, vp: "Viewport") -> None:
         self._vp = vp
 
-    # --- mevcut filtreden durum okuma ---
     def _state(self) -> dict:
         q = self._vp.element_filter
         if q is None or q.is_empty():
@@ -201,7 +190,6 @@ class ViewportFilterProxy:
         st = self._state()
         st.update(changes)
 
-        # Alt tipler
         subtypes = set()
         if st["only_beams"]:
             subtypes.add("beam")
@@ -210,7 +198,6 @@ class ViewportFilterProxy:
         if st["only_braces"]:
             subtypes.add("brace")
 
-        # Eleman tipleri
         etypes = set()
         all_types_on = st["show_nodes"] and st["show_areas"] and st["show_links"]
         if subtypes or not all_types_on:
@@ -236,7 +223,6 @@ class ViewportFilterProxy:
         )
         self._vp.set_element_filter(None if q.is_empty() else q)
 
-    # --- bool alanlar ---
     @property
     def show_nodes(self) -> bool: return self._state()["show_nodes"]
     @show_nodes.setter
@@ -267,7 +253,6 @@ class ViewportFilterProxy:
     @only_braces.setter
     def only_braces(self, v): self._write(only_braces=bool(v))
 
-    # --- metin alanlar ---
     @property
     def name_pattern(self) -> str: return self._state()["name_pattern"]
     @name_pattern.setter
@@ -283,6 +268,7 @@ class ViewportFilterProxy:
     @materials.setter
     def materials(self, v): self._write(materials=str(v or ""))
 
+
 @dataclass
 class ViewVolume:
     u_min: float | None = None
@@ -291,7 +277,8 @@ class ViewVolume:
     v_max: float | None = None
     depth_minus: float | None = None
     depth_plus: float | None = None
-    mode: VolumeClipMode = VolumeClipMode.STRICT
+    mode: VolumeClipMode = VolumeClipMode.CLIP
+    absolute_planes: list[tuple[float, float, float, float]] = field(default_factory=list)
 
     @property
     def is_unbounded(self) -> bool:
@@ -303,6 +290,11 @@ class ViewVolume:
             and self.depth_minus is None
             and self.depth_plus is None
         )
+    def set_absolute_planes(self, planes: list[tuple[float, float, float, float]]) -> None:
+        self.absolute_planes = list(planes)
+
+    def clear_absolute_planes(self) -> None:
+        self.absolute_planes.clear()
 
     def set_bounds(
         self,
@@ -392,23 +384,47 @@ class ViewVolume:
         return max(max(spans) * 0.5, 100.0)
 
     def clip_planes_4d(self, ucs: ViewUCS) -> list[tuple[float, float, float, float]]:
+        """render_panel.py ile aynı düzlem denklemleri: dot(vec4(vWorld, 1), plane) >= 0."""
+        if self.absolute_planes:
+            return list(self.absolute_planes)
         planes: list[tuple[float, float, float, float]] = []
-        if self.u_min is not None:
-            planes.append((float(ucs.u[0]), float(ucs.u[1]), float(ucs.u[2]), -float(np.dot(ucs.origin, ucs.u) + self.u_min)))
-        if self.u_max is not None:
-            planes.append((-float(ucs.u[0]), -float(ucs.u[1]), -float(ucs.u[2]), float(np.dot(ucs.origin, ucs.u) + self.u_max)))
-        if self.v_min is not None:
-            planes.append((float(ucs.v[0]), float(ucs.v[1]), float(ucs.v[2]), -float(np.dot(ucs.origin, ucs.v) + self.v_min)))
-        if self.v_max is not None:
-            planes.append((-float(ucs.v[0]), -float(ucs.v[1]), -float(ucs.v[2]), float(np.dot(ucs.origin, ucs.v) + self.v_max)))
         if self.depth_minus is not None:
-            planes.append((float(ucs.normal[0]), float(ucs.normal[1]), float(ucs.normal[2]), -float(np.dot(ucs.origin, ucs.normal) - self.depth_minus)))
+            planes.append((
+                float(ucs.normal[0]), float(ucs.normal[1]), float(ucs.normal[2]),
+                -float(np.dot(ucs.origin, ucs.normal)) + float(self.depth_minus),
+            ))
         if self.depth_plus is not None:
-            planes.append((-float(ucs.normal[0]), -float(ucs.normal[1]), -float(ucs.normal[2]), float(np.dot(ucs.origin, ucs.normal) + self.depth_plus)))
+            planes.append((
+                -float(ucs.normal[0]), -float(ucs.normal[1]), -float(ucs.normal[2]),
+                float(np.dot(ucs.origin, ucs.normal)) + float(self.depth_plus),
+            ))
+        if self.u_min is not None:
+            planes.append((
+                float(ucs.u[0]), float(ucs.u[1]), float(ucs.u[2]),
+                -float(np.dot(ucs.origin, ucs.u)) - float(self.u_min),
+            ))
+        if self.u_max is not None:
+            planes.append((
+                -float(ucs.u[0]), -float(ucs.u[1]), -float(ucs.u[2]),
+                float(np.dot(ucs.origin, ucs.u)) + float(self.u_max),
+            ))
+        if self.v_min is not None:
+            planes.append((
+                float(ucs.v[0]), float(ucs.v[1]), float(ucs.v[2]),
+                -float(np.dot(ucs.origin, ucs.v)) - float(self.v_min),
+            ))
+        if self.v_max is not None:
+            planes.append((
+                -float(ucs.v[0]), -float(ucs.v[1]), -float(ucs.v[2]),
+                float(np.dot(ucs.origin, ucs.v)) + float(self.v_max),
+            ))
         return planes
 
 
 class Viewport:
+    _MATH_ATTRS = ("nodes", "frames", "areas", "links")
+    _SCENE_ATTRS = ("points", "lines", "polygons", "solids")
+
     def __init__(
         self,
         name: str,
@@ -419,6 +435,9 @@ class Viewport:
         volume: ViewVolume | None = None,
         element_filter: ElementFilterQuery | None = None,
         is_2d: bool = False,
+        render_kind: ViewportRenderKind | str = ViewportRenderKind.ALL,
+        render_mode: str | None = None,
+        show_overrides: dict[str, bool] | None = None,
     ) -> None:
         self.name = name
         self.width = max(1, int(width))
@@ -433,13 +452,60 @@ class Viewport:
         self.element_filter: ElementFilterQuery | None = element_filter
         self.is_2d: bool = bool(is_2d)
 
+        # Her viewport kendi görünüm türünü ve katman geçersiz kılmalarını taşır
+        self.render_kind = ViewportRenderKind(render_kind)
+        self.render_mode: str | None = render_mode
+        self.show_overrides: dict[str, bool] = dict(show_overrides) if show_overrides else {}
+
         self.visible_ids: set[int] | None = None
         self._dirty: bool = True
-        # --- SchemaPanel hedefleri (ViewportViewDialog yerine) ---
+
         self.ucs_proxy = ViewportUCSProxy(self)
         self.volume_proxy = ViewportVolumeProxy(self)
         self.filter_proxy = ViewportFilterProxy(self)
 
+        self.source_kind: str = "grid"          # "grid" | "story" | "plane"
+        self.source_story: str | None = None
+        self.source_plane: str | None = None
+        self.grid_axis: str = "xy"
+        self.grid_level: float | None = None
+
+    # ------------------------------------------------------------------
+    # Viewport'a özel render konfigürasyonu
+    # ------------------------------------------------------------------
+    def set_render_kind(self, kind: ViewportRenderKind | str) -> None:
+        self.render_kind = ViewportRenderKind(kind)
+        self.invalidate()
+
+    def set_render_mode(self, mode: str | None) -> None:
+        self.render_mode = mode
+        if mode == "shaded" and self.render_kind == ViewportRenderKind.ALL:
+            self.render_kind = ViewportRenderKind.MATH_MODEL
+        self.invalidate()
+
+    def set_layer_visible(self, key: str, visible: bool) -> None:
+        self.show_overrides[key] = bool(visible)
+        self.invalidate()
+
+    def effective_show(self, base_show: dict[str, bool]) -> dict[str, bool]:
+        """Engine.show üzerine bu viewport'un kendi render_kind ve show_overrides kurallarını uygular."""
+        out = dict(base_show)
+        if self.render_kind == ViewportRenderKind.GEOMETRY:
+            for k in ("node", "frame", "area", "link", "restraint", "loads"):
+                out[k] = False
+            for k in ("points", "lines", "polygon", "solid"):
+                out[k] = True
+        elif self.render_kind == ViewportRenderKind.MATH_MODEL:
+            for k in ("points", "lines", "polygon", "solid"):
+                out[k] = False
+            for k in ("node", "frame", "area", "link"):
+                out[k] = True
+        out.update(self.show_overrides)
+        return out
+
+    # ------------------------------------------------------------------
+    # UCS & Hacim & Filtre
+    # ------------------------------------------------------------------
     def set_ucs(self, ucs: ViewUCS, refocus: bool = True) -> None:
         self.ucs = ucs
         self.invalidate()
@@ -478,13 +544,70 @@ class Viewport:
         self.volume.clear()
         self.invalidate()
 
-    def apply_story(self, story, fit_xy: bool = True, math_model=None, margin_ratio: float = 0.05) -> None:
-        self.ucs = story.to_ucs()
-        self.volume = story.to_view_volume(mode=self.volume.mode)
-        if fit_xy and math_model is not None:
-            self.fit_volume_to_model(math_model, margin_ratio=margin_ratio, include_depth=False)
+    def apply_grid_plane(self, axis, level, depth_minus=100.0, depth_plus=100.0):
+        ax = axis.lower()
+        lvl = float(level)
+        if (self.source_kind == "grid" and self.grid_axis == ax
+                and self.grid_level is not None
+                and abs(self.grid_level - lvl) < 1e-6):
+            self.clear_section()
+            return
+        dm, dp = float(depth_minus), float(depth_plus)
+        if ax == "xy":
+            n, p = (0.0, 0.0, 1.0), (0.0, 0.0, lvl)
+        elif ax == "xz":
+            n, p = (0.0, 1.0, 0.0), (0.0, lvl, 0.0)
         else:
-            self.invalidate()
+            n, p = (1.0, 0.0, 0.0), (lvl, 0.0, 0.0)
+        d = -(n[0]*p[0] + n[1]*p[1] + n[2]*p[2])
+        lo = (n[0], n[1], n[2], d + dm)
+        hi = (-n[0], -n[1], -n[2], -d + dp)
+        self.source_kind = "grid"
+        self.grid_axis = ax
+        self.grid_level = lvl
+        if self.volume is None:
+            self.volume = ViewVolume(mode=VolumeClipMode.CLIP)
+        self.volume.set_absolute_planes([lo, hi])
+        self.volume.mode = VolumeClipMode.CLIP
+        self.invalidate()
+
+    def apply_story(self, story) -> None:
+        z = float(story.elevation)
+        dm = max(float(story.height), 0.0)
+        dp = 0.0
+        lo = (0.0, 0.0, 1.0, -z + dm)
+        hi = (0.0, 0.0, -1.0, z + dp)
+        self.source_kind = "story"
+        self.source_story = getattr(story, "name", None)
+        if self.volume is None:
+            self.volume = ViewVolume(mode=VolumeClipMode.CLIP)
+        self.volume.set_absolute_planes([lo, hi])
+        self.volume.mode = VolumeClipMode.CLIP
+        self.invalidate()
+
+    def apply_plane(self, plane) -> None:
+        n = plane.normal
+        o = plane.origin
+        dm, dp = float(plane.depth_minus), float(plane.depth_plus)
+        d = -float(np.dot(n, o))
+        lo = (float(n[0]), float(n[1]), float(n[2]), d + dm)
+        hi = (-float(n[0]), -float(n[1]), -float(n[2]), -d + dp)
+        self.source_kind = "plane"
+        self.source_plane = getattr(plane, "name", getattr(plane, "plane_id", None))
+        if self.volume is None:
+            self.volume = ViewVolume(mode=VolumeClipMode.CLIP)
+        self.volume.set_absolute_planes([lo, hi])
+        self.volume.mode = VolumeClipMode.CLIP
+        self.invalidate()
+
+    def clear_section(self) -> None:
+        self.source_kind = None
+        self.source_story = None
+        self.source_plane = None
+        self.grid_level = None
+        if self.volume is not None:
+            self.volume.clear_absolute_planes()
+        self.invalidate()
 
     def fit_volume_to_model(self, math_model, margin_ratio: float = 0.05, min_margin: float = 100.0, include_depth: bool = True) -> None:
         nodes = list(math_model.nodes.values()) if math_model is not None else []
@@ -515,6 +638,7 @@ class Viewport:
 
     def set_2d_mode(self, enabled: bool, refocus: bool = True) -> None:
         self.is_2d = bool(enabled)
+        self.camera.is_2d = self.is_2d
         self.invalidate()
         if refocus:
             self.focus_on_volume()
@@ -544,34 +668,58 @@ class Viewport:
             )
 
     def clip_planes_4d(self) -> list[tuple[float, float, float, float]]:
-        if self.volume.is_unbounded or self.volume.mode != VolumeClipMode.CLIP:
+        if self.volume is None:
             return []
-        return self.volume.clip_planes_4d(self.ucs)
-
+        if self.volume.absolute_planes:
+            return list(self.volume.absolute_planes)
+        if self.volume.is_unbounded:
+            return []
+        if self.volume.mode in (VolumeClipMode.CLIP, VolumeClipMode.INTERSECT):
+            return self.volume.clip_planes_4d(self.ucs)
+        return []
+    
     def invalidate(self) -> None:
         self._dirty = True
 
-    def rebuild_visible_ids(self, math_model) -> set[int] | None:
+    def _active_collections(self, math_model, scene=None) -> list[dict]:
+        cols: list[dict] = []
+        if math_model is not None and self.render_kind != ViewportRenderKind.GEOMETRY:
+            for attr in self._MATH_ATTRS:
+                c = getattr(math_model, attr, None)
+                if isinstance(c, dict):
+                    cols.append(c)
+        if self.render_kind != ViewportRenderKind.MATH_MODEL:
+            for src in (scene, math_model):
+                if src is None:
+                    continue
+                for attr in self._SCENE_ATTRS:
+                    c = getattr(src, attr, None)
+                    if isinstance(c, dict) and c not in cols:
+                        cols.append(c)
+        return cols
+
+    def rebuild_visible_ids(self, math_model, scene=None) -> set[int] | None:
         if not self._dirty:
             return self.visible_ids
 
         has_volume = self.volume is not None and not self.volume.is_unbounded
         has_filter = self.element_filter is not None and not self.element_filter.is_empty()
+        has_kind_split = self.render_kind != ViewportRenderKind.ALL
 
-        if not has_volume and not has_filter:
+        # GPU CLIP modunda CPU elemesine gerek yoksa ve filtre/kind ayrımı yoksa tümünü çiz
+        cpu_volume_filter = has_volume and self.volume.mode != VolumeClipMode.CLIP
+
+        if not cpu_volume_filter and not has_filter and not has_kind_split:
             self.visible_ids = None
             self._dirty = False
             return None
 
-        ids: set[int] = set()
-        if has_volume:
-            ids = self._compute_volume_ids(math_model)
+        if cpu_volume_filter:
+            ids = self._compute_volume_ids(math_model, scene)
         else:
-            if math_model is not None:
-                for attr in ("nodes", "frames", "areas", "links", "points", "lines", "polygons", "solids"):
-                    collection = getattr(math_model, attr, None)
-                    if isinstance(collection, dict):
-                        ids.update(collection.keys())
+            ids = set()
+            for col in self._active_collections(math_model, scene):
+                ids.update(col.keys())
 
         if has_filter:
             filter_ids = (
@@ -579,18 +727,16 @@ class Viewport:
                 if math_model is not None
                 else frozenset()
             )
-            ids = ids.intersection(filter_ids) if has_volume else set(filter_ids)
+            ids = ids.intersection(filter_ids)
 
         self.visible_ids = ids
         self._dirty = False
         return ids
 
     def _iter_geometry_points(self, element) -> list[tuple[float, float, float]]:
-        # 0B: Node / Point
         if hasattr(element, "x") and hasattr(element, "y") and hasattr(element, "z"):
             return [(float(element.x), float(element.y), float(element.z))]
 
-        # 1B: Frame / Link
         ni = getattr(element, "node_i", None)
         nj = getattr(element, "node_j", None)
         if ni is not None and nj is not None:
@@ -599,7 +745,6 @@ class Viewport:
                 (float(nj.x), float(nj.y), float(nj.z)),
             ]
 
-        # 1B: Line (p1/p2 veya v1/v2)
         p1 = getattr(element, "p1", None) or getattr(element, "v1", None)
         p2 = getattr(element, "p2", None) or getattr(element, "v2", None)
         if p1 is not None and p2 is not None:
@@ -608,33 +753,17 @@ class Viewport:
                 (float(p2.x), float(p2.y), float(p2.z)),
             ]
 
-        # 2B / 3B: Area / Polygon / Solid
         pts = getattr(element, "points", None) or getattr(element, "nodes", None) or ()
         return [(float(p.x), float(p.y), float(p.z)) for p in pts]
 
-    def _compute_volume_ids(self, math_model) -> set[int]:
+    def _compute_volume_ids(self, math_model, scene=None) -> set[int]:
         ids: set[int] = set()
         ucs = self.ucs
         vol = self.volume
         if ucs is None or vol is None:
             return ids
 
-        collections = []
-        if math_model is not None:
-            collections.extend([
-                getattr(math_model, "nodes", None),
-                getattr(math_model, "frames", None),
-                getattr(math_model, "areas", None),
-                getattr(math_model, "links", None),
-                getattr(math_model, "points", None),
-                getattr(math_model, "lines", None),
-                getattr(math_model, "polygons", None),
-                getattr(math_model, "solids", None),
-            ])
-
-        for col in collections:
-            if not isinstance(col, dict):
-                continue
+        for col in self._active_collections(math_model, scene):
             for uid, elem in col.items():
                 if not getattr(elem, "is_visible", True):
                     continue
@@ -644,6 +773,8 @@ class Viewport:
                 local_pts = [ucs.world_to_local(p) for p in pts]
                 if vol.mode == VolumeClipMode.STRICT:
                     ok = all(vol.contains_local_point(lp) for lp in local_pts)
+                elif len(local_pts) == 2:
+                    ok = vol.intersects_local_segment(local_pts[0], local_pts[1])
                 else:
                     ok = any(vol.contains_local_point(lp) for lp in local_pts)
                 if ok:

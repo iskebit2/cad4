@@ -48,6 +48,15 @@ class ResetToolbarLayout:
 class SaveToolbarLayout:
     pass
 
+@dataclass
+class ExecuteAction:
+    target: Any
+    action_label: str
+    payload: Any = None
+
+@command(ExecuteAction)
+def _execute_action(app, cmd: ExecuteAction) -> CommandResult:
+    print("ExecuteAction def _execute_action yazılacak")
 
 @command(TogglePanel)
 def _toggle_panel(app, cmd: TogglePanel) -> CommandResult:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any, Iterator
 
 import numpy as np
@@ -10,6 +10,7 @@ from pyglm import glm
 
 from core.id_manager import IDManager
 from core.units import Dimension
+from enum import Enum
 from data import enums as E
 from domain import definition as D
 from tools.polygon_frame_assoc import (
@@ -17,7 +18,7 @@ from tools.polygon_frame_assoc import (
     passes_direction_filter,
     segment_hits_band_and_box,
 )
-
+from domain.serializable import encode_value
 _ELEMENT_INIT_KEYS = frozenset({
     "label",
     "is_selected",
@@ -55,13 +56,13 @@ def _apply_extra_attrs(target: Any, extras: dict[str, Any]) -> None:
             continue
         setattr(target, k, v)
 
-
 # ============================================================================
 # BASE: ELEMENT
 # ============================================================================
 @dataclass(eq=False, init=False)
 class Element:
     label: str = ""
+    story: str = ""  # StoryDefinition.name referansı (boşsa Z kotundan otomatik çözümlenir)
     is_selected: bool = False
     is_visible: bool = True
     needs_update: bool = True
@@ -77,6 +78,7 @@ class Element:
     def __init__(
         self,
         label: str = "",
+        story: str = "",
         is_selected: bool = False,
         is_visible: bool = True,
         needs_update: bool = True,
@@ -88,6 +90,7 @@ class Element:
         **ignored_kwargs,
     ) -> None:
         self.label = label
+        self.story = str(story or "")
         self.is_selected = bool(is_selected)
         self.is_visible = bool(is_visible)
         self.needs_update = bool(needs_update)
@@ -106,6 +109,18 @@ class Element:
 
     def mark_dirty(self) -> None:
         self.needs_update = True
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state.pop("_dependents", None)
+        state["is_selected"] = False
+        state["needs_update"] = True
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        from weakref import WeakSet
+        self.__dict__.update(state)
+        self._dependents = WeakSet()    
 
 
 # ============================================================================
@@ -338,6 +353,30 @@ class Line(Element):
             is_column=self.is_column,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "p1_id": int(self.p1.unique_id) if self.p1 is not None else None,
+            "p2_id": int(self.p2.unique_id) if self.p2 is not None else None,
+            "width": float(self.width),
+            "style": self.style,
+            "is_column": bool(self.is_column),
+        })
+        return d
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], points: dict[int, Point]) -> "Line":
+        p1 = points.get(int(data["p1_id"])) if data.get("p1_id") is not None else Point()
+        p2 = points.get(int(data["p2_id"])) if data.get("p2_id") is not None else Point()
+        ln = cls(
+            p1=p1,
+            p2=p2,
+            width=float(data.get("width", 1.0)),
+            style=str(data.get("style", "solid")),
+            is_column=bool(data.get("is_column", False)),
+        )
+        cls._apply_base_dict(ln, data)
+        return ln
 
 # ============================================================================
 # 2B: POLYGON (Saf 2B Geometri — Kalınlık/Malzeme Yok)
@@ -543,7 +582,35 @@ class Polygon(Element):
         self.dist_type = dist_type
         self.mark_dirty()
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "point_ids": [int(p.unique_id) for p in self.points],
+            "poly_type": encode_value(self.poly_type),
+            "dist_type": encode_value(getattr(self, "dist_type", None)),
+            "associated": sorted(int(x) for x in self.associated),
+            "excluded": sorted(int(x) for x in self.excluded),
+            "show_zones_direction": self.show_zones_direction,
+            "zone_children_by_direction": encode_value(self.zone_children_by_direction),
+        })
+        return d
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], points: dict[int, Point]) -> "Polygon":
+        pts = [points[int(pid)] for pid in data.get("point_ids", []) if int(pid) in points]
+        poly = cls(points=pts)
+        cls._apply_base_dict(poly, data)
+        raw_pt = data.get("poly_type")
+        if isinstance(raw_pt, dict) and "value" in raw_pt:
+            poly.poly_type = E.PolygonType(raw_pt["value"])
+        elif raw_pt is not None:
+            poly.poly_type = E.PolygonType(raw_pt)
+        poly.associated = {int(x) for x in data.get("associated", [])}
+        poly.excluded = {int(x) for x in data.get("excluded", [])}
+        poly.show_zones_direction = data.get("show_zones_direction")
+        poly.zone_children_by_direction = data.get("zone_children_by_direction") or {}
+        return poly
+    
 # ============================================================================
 # 3B: SOLID (Stok 3B Hacim Geometrisi)
 # ============================================================================
@@ -606,7 +673,22 @@ class Solid(Element):
             sum(p.z for p in self.points) / n,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "point_ids": [int(p.unique_id) for p in self.points],
+            "faces": [list(f) for f in self.faces],
+        })
+        return d
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], points: dict[int, Point]) -> "Solid":
+        pts = [points[int(pid)] for pid in data.get("point_ids", []) if int(pid) in points]
+        faces = [tuple(int(i) for i in f) for f in data.get("faces", [])]
+        solid = cls(points=pts, faces=faces)
+        cls._apply_base_dict(solid, data)
+        return solid
+    
 # ============================================================================
 # NODE -> Point Sarmalayıcısı (0B Analiz Düğümü)
 # ============================================================================
@@ -765,7 +847,42 @@ class Node(Element):
     def has_mass(self) -> bool:
         return any(abs(v) > 1e-12 for v in self.total_mass)
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "point_id": int(self.point.unique_id) if self.point is not None else None,
+            "x": float(self.x),
+            "y": float(self.y),
+            "z": float(self.z),
+            "restraint": encode_value(self.restraint),
+            "spring": encode_value(self.spring),
+            "mass": encode_value(self.mass),
+            "added_mass": encode_value(self.added_mass),
+            "loads": encode_value(self.loads),
+            "constraint_name": self.constraint_name,
+            "special_jt": bool(self.special_jt),
+        })
+        return d
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], points: dict[int, Point], decode_fn) -> "Node":
+        pt = points.get(int(data["point_id"])) if data.get("point_id") is not None else None
+        if pt is None:
+            pt = Point(float(data.get("x", 0.0)), float(data.get("y", 0.0)), float(data.get("z", 0.0)))
+            points[pt.unique_id] = pt
+        node = cls(
+            point=pt,
+            restraint=decode_fn(data.get("restraint")),
+            spring=decode_fn(data.get("spring")),
+            mass=decode_fn(data.get("mass")),
+            added_mass=decode_fn(data.get("added_mass")),
+            loads=decode_fn(data.get("loads")) or [],
+            constraint_name=data.get("constraint_name"),
+            special_jt=bool(data.get("special_jt", False)),
+        )
+        cls._apply_base_dict(node, data)
+        return node
+    
 # ============================================================================
 # FRAME -> Line Sarmalayıcısı (1B Çubuk Analiz Elemanı)
 # ============================================================================
@@ -1080,6 +1197,54 @@ class Frame(Element):
             glm.vec3(float(R_col[0, 2]), float(R_col[1, 2]), float(R_col[2, 2])),
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        self.releases = [self.release_i, self.release_j]
+        d = super().to_dict()
+        d.update({
+            "node_i_id": int(self.node_i.unique_id) if self.node_i is not None else None,
+            "node_j_id": int(self.node_j.unique_id) if self.node_j is not None else None,
+            "line_id": int(self.line.unique_id) if self.line is not None else None,
+            "section_name": self.section.name if self.section is not None else "",
+            "rotation_deg": float(self.rotation_deg),
+            "cardinal_pt": self.cardinal_pt,
+            "load_transfer": bool(self.load_transfer),
+            "releases": list(self.releases),
+            "end_offsets": list(self.end_offsets),
+            "dist_load_sets": encode_value(self.dist_load_sets),
+            "gravity_loads": encode_value(self.gravity_loads),
+            "temperature_loads": encode_value(self.temperature_loads),
+        })
+        return d
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        nodes: dict[int, Node],
+        lines: dict[int, Line],
+        sections: dict[str, Any],
+        decode_fn,
+    ) -> "Frame":
+        ni = nodes.get(int(data["node_i_id"])) if data.get("node_i_id") is not None else None
+        nj = nodes.get(int(data["node_j_id"])) if data.get("node_j_id") is not None else None
+        ln = lines.get(int(data["line_id"])) if data.get("line_id") is not None else None
+        sec = sections.get(data.get("section_name", ""))
+        frame = cls(
+            node_i=ni,
+            node_j=nj,
+            line=ln,
+            section=sec,
+            rotation_deg=float(data.get("rotation_deg", 0.0)),
+            cardinal_pt=str(data.get("cardinal_pt", "10 (centroid)")),
+            load_transfer=bool(data.get("load_transfer", True)),
+            releases=tuple(bool(x) for x in data.get("releases", (False,) * 6)),
+            end_offsets=tuple(float(x) for x in data.get("end_offsets", (0.0, 0.0))),
+            dist_load_sets=decode_fn(data.get("dist_load_sets")) or {},
+            gravity_loads=decode_fn(data.get("gravity_loads")) or [],
+            temperature_loads=decode_fn(data.get("temperature_loads")) or [],
+        )
+        cls._apply_base_dict(frame, data)
+        return frame
 
 # ============================================================================
 # LINK -> Line Sarmalayıcısı (1B Bağ Elemanı)
@@ -1121,7 +1286,32 @@ class Link(Element):
 
         _apply_extra_attrs(self, extras)
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "node_i_id": int(self.node_i.unique_id) if self.node_i is not None else None,
+            "node_j_id": int(self.node_j.unique_id) if self.node_j is not None else None,
+            "line_id": int(self.line.unique_id) if self.line is not None else None,
+            "propname": self.propname,
+            "rotation_deg": float(self.rotation_deg),
+        })
+        return d
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], nodes: dict[int, Node], lines: dict[int, Line]) -> "Link":
+        ni = nodes.get(int(data["node_i_id"])) if data.get("node_i_id") is not None else None
+        nj = nodes.get(int(data["node_j_id"])) if data.get("node_j_id") is not None else None
+        ln = lines.get(int(data["line_id"])) if data.get("line_id") is not None else None
+        link = cls(
+            node_i=ni,
+            node_j=nj,
+            line=ln,
+            propname=str(data.get("propname", "LINK1")),
+            rotation_deg=float(data.get("rotation_deg", 0.0)),
+        )
+        cls._apply_base_dict(link, data)
+        return link
+    
 # ============================================================================
 # AREA -> Polygon Sarmalayıcısı (2B Kabuk/Membran Analiz Elemanı)
 # ============================================================================
@@ -1254,6 +1444,56 @@ class Area(Element):
         cx, cy, cz = self.centroid()
         return glm.vec3(cx, cy, cz), u, v, n
 
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "node_ids": [int(n.unique_id) for n in self.nodes],
+            "polygon_id": int(self.polygon.unique_id) if self.polygon is not None else None,
+            "area_section_name": self.area_section.name if self.area_section is not None else "",
+            "thickness": float(self.thickness),
+            "thick_over": self.thick_over,
+            "mat_angle": float(self.mat_angle),
+            "uniform_loads": encode_value(self.uniform_loads),
+            "uniform_to_frame_loads": encode_value(self.uniform_to_frame_loads),
+            "surface_pressure_loads": encode_value(self.surface_pressure_loads),
+            "wind_pressure_loads": encode_value(self.wind_pressure_loads),
+            "gravity_loads": encode_value(self.gravity_loads),
+            "temperature_loads": encode_value(self.temperature_loads),
+            "ref_temperature_loads": encode_value(self.ref_temperature_loads),
+            "strain_loads": encode_value(self.strain_loads),
+        })
+        return d
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        nodes: dict[int, Node],
+        polygons: dict[int, Polygon],
+        area_sections: dict[str, Any],
+        decode_fn,
+    ) -> "Area":
+        nds = [nodes[int(nid)] for nid in data.get("node_ids", []) if int(nid) in nodes]
+        poly = polygons.get(int(data["polygon_id"])) if data.get("polygon_id") is not None else None
+        sec = area_sections.get(data.get("area_section_name", ""))
+        area = cls(
+            nodes=nds,
+            polygon=poly,
+            area_section=sec,
+            thickness=float(data.get("thickness", 0.0)),
+            thick_over=data.get("thick_over"),
+            mat_angle=float(data.get("mat_angle", 0.0)),
+            uniform_loads=decode_fn(data.get("uniform_loads")) or [],
+            uniform_to_frame_loads=decode_fn(data.get("uniform_to_frame_loads")) or [],
+            surface_pressure_loads=decode_fn(data.get("surface_pressure_loads")) or [],
+            wind_pressure_loads=decode_fn(data.get("wind_pressure_loads")) or [],
+            gravity_loads=decode_fn(data.get("gravity_loads")) or [],
+            temperature_loads=decode_fn(data.get("temperature_loads")) or [],
+            ref_temperature_loads=decode_fn(data.get("ref_temperature_loads")) or [],
+            strain_loads=decode_fn(data.get("strain_loads")) or [],
+        )
+        cls._apply_base_dict(area, data)
+        return area
 
 # ============================================================================
 # SOLID ELEMENT -> Solid Sarmalayıcısı (3B Stok Sonlu Eleman)
@@ -1287,3 +1527,39 @@ class SolidElement(Element):
         self.element_type = "SolidElement"
         self.solid.structural_elem = self
         _apply_extra_attrs(self, extras)
+
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update({
+            "solid_id": int(self.solid.unique_id) if self.solid is not None else None,
+            "node_ids": [int(n.unique_id) for n in self.nodes],
+            "solid_prop": self.solid_prop,
+            "material_name": self.material.name if self.material is not None else "",
+            "mat_angle_a": float(self.mat_angle_a),
+            "mat_angle_b": float(self.mat_angle_b),
+            "mat_angle_c": float(self.mat_angle_c),
+        })
+        return d
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        solids: dict[int, Solid],
+        nodes: dict[int, Node],
+        materials: dict[str, Any],
+    ) -> "SolidElement":
+        sol = solids.get(int(data["solid_id"])) if data.get("solid_id") is not None else None
+        nds = [nodes[int(nid)] for nid in data.get("node_ids", []) if int(nid) in nodes]
+        mat = materials.get(data.get("material_name", ""))
+        se = cls(
+            solid=sol,
+            nodes=nds,
+            solid_prop=str(data.get("solid_prop", "")),
+            material=mat,
+            mat_angle_a=float(data.get("mat_angle_a", 0.0)),
+            mat_angle_b=float(data.get("mat_angle_b", 0.0)),
+            mat_angle_c=float(data.get("mat_angle_c", 0.0)),
+        )
+        cls._apply_base_dict(se, data)
+        return se

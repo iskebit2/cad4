@@ -1,11 +1,5 @@
 # geometry/scenebuilder.py
-"""ProjectBuilder'ın alt katmanı — primitive yaratım.
-
-S2K parse/bağlama işleri `tools/s2k/scene_builder.py`'da.
-Bu sınıf sadece Node/Frame/Area/Link/Material/Section/LinkProp yaratır.
-"""
 from __future__ import annotations
-
 from data.enums import LinkPropType, MatType, SectionType
 from domain.definition import (
     LinkProp,
@@ -14,21 +8,19 @@ from domain.definition import (
     Restraint,
     Section,
 )
-from domain.element import Area, Frame, Link, Node
+from domain.element import Area, Frame, Line, Link, Node, Point, Polygon
 from domain.project import Project
-from logging_config import CadLogger
-
-logger = CadLogger.get(__name__)
 
 
 class SceneBuilder:
     def __init__(self, project: Project):
         self.project = project
+        self.scene = getattr(project, "scene", None)
         self.math_model = project.math_model
         self._node_cache: dict[str, Node] = {}
 
     # ------------------------------------------------------------------
-    # MATERIAL / SECTION / LINKPROP
+    # TANIMLAR
     # ------------------------------------------------------------------
     def create_material(
         self, name: str, mat_type: MatType,
@@ -73,7 +65,28 @@ class SceneBuilder:
         return prop
 
     # ------------------------------------------------------------------
-    # NODE
+    # SAF GEOMETRİ (Scene)
+    # ------------------------------------------------------------------
+    def create_point(self, x: float, y: float, z: float, label: str = "") -> Point:
+        pt = Point(x=x, y=y, z=z, label=label)
+        if self.scene is not None and hasattr(self.scene, "add_point"):
+            self.scene.add_point(pt)
+        return pt
+
+    def create_line(self, p1: Point, p2: Point, label: str = "") -> Line:
+        line = Line(p1=p1, p2=p2, label=label)
+        if self.scene is not None and hasattr(self.scene, "add_line"):
+            self.scene.add_line(line)
+        return line
+
+    def create_polygon(self, points: list[Point], label: str = "") -> Polygon:
+        poly = Polygon(points=points, label=label)
+        if self.scene is not None and hasattr(self.scene, "add_polygon"):
+            self.scene.add_polygon(poly)
+        return poly
+
+    # ------------------------------------------------------------------
+    # YAPISAL ELEMANLAR (Scene + MathModel)
     # ------------------------------------------------------------------
     def create_node(
         self, x: float, y: float, z: float,
@@ -81,15 +94,13 @@ class SceneBuilder:
         restraint: dict[str, bool] | Restraint | None = None,
     ) -> Node:
         restraint_obj = Restraint(**restraint) if isinstance(restraint, dict) else restraint
-        node = Node(x, y, z, label=label, restraint=restraint_obj)
+        pt = self.create_point(x, y, z, label=label)
+        node = Node(point=pt, label=label, restraint=restraint_obj)
         self.math_model.add_node(node)
         if label:
             self._node_cache[label] = node
         return node
 
-    # ------------------------------------------------------------------
-    # FRAME
-    # ------------------------------------------------------------------
     def create_frame(
         self, node_i: Node | str, node_j: Node | str, section_name: str,
         rotation_deg: float = 0.0, label: str = "",
@@ -103,16 +114,17 @@ class SceneBuilder:
         if section is None:
             raise ValueError(f"Section '{section_name}' not found in Project!")
 
+        pi = getattr(node_i, "point", None)
+        pj = getattr(node_j, "point", None)
+        line = self.create_line(pi, pj, label=label) if (pi is not None and pj is not None) else None
+
         frame = Frame(
-            node_i=node_i, node_j=node_j, section=section,
+            line=line, node_i=node_i, node_j=node_j, section=section,
             rotation_deg=rotation_deg, label=label,
         )
         self.math_model.add_frame(frame)
         return frame
 
-    # ------------------------------------------------------------------
-    # AREA
-    # ------------------------------------------------------------------
     def create_area(
         self, nodes: list, thickness: float, label: str = "",
     ) -> Area:
@@ -120,13 +132,13 @@ class SceneBuilder:
             self._node_cache[n] if isinstance(n, str) else n
             for n in nodes
         ]
-        area = Area(nodes=area_nodes, thickness=thickness, label=label)
+        pts = [getattr(nd, "point", None) for nd in area_nodes]
+        poly = self.create_polygon(pts, label=label) if all(p is not None for p in pts) else None
+
+        area = Area(polygon=poly, nodes=area_nodes, thickness=thickness, label=label)
         self.math_model.add_area(area)
         return area
 
-    # ------------------------------------------------------------------
-    # LINK
-    # ------------------------------------------------------------------
     def create_link(
         self, node_i: Node | str, node_j: Node | str,
         prop_name: str = "LINK1", label: str = "",
@@ -136,6 +148,10 @@ class SceneBuilder:
         if isinstance(node_j, str):
             node_j = self._node_cache[node_j]
 
-        link = Link(node_i=node_i, node_j=node_j, propname=prop_name, label=label)
+        pi = getattr(node_i, "point", None)
+        pj = getattr(node_j, "point", None)
+        line = self.create_line(pi, pj, label=label) if (pi is not None and pj is not None) else None
+
+        link = Link(line=line, node_i=node_i, node_j=node_j, propname=prop_name, label=label)
         self.math_model.add_link(link)
         return link

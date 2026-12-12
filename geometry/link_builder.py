@@ -1,81 +1,63 @@
 # geometry/link_builder.py
 
+from __future__ import annotations
 import numpy as np
-
 from domain.element import Link
+from geometry.base_builder import BaseGeometryBuilder, MESH_STRIDE
+from geometry.math_utils import UNIT_X, UNIT_Z, normalize
 
 
-def normalize(v):
-    n = np.linalg.norm(v)
-    if n < 1e-10:
-        return np.array([0, 0, 1])
-    return v / n
+class LinkBuilder(BaseGeometryBuilder[Link]):
+    def __init__(self, thickness: float = 15.0):
+        self.thickness = float(thickness)
 
-class LinkBuilder:
-    
     def build(self, link: Link) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Basit link - sadece pos ve norm (6 float)"""
+        if link is None or link.node_i is None or link.node_j is None:
+            return self.empty_mesh()
+
         start = np.array([link.node_i.x, link.node_i.y, link.node_i.z], dtype=np.float32)
         end = np.array([link.node_j.x, link.node_j.y, link.node_j.z], dtype=np.float32)
-        
         axis = end - start
-        length = np.linalg.norm(axis)
+        length = float(np.linalg.norm(axis))
         if length < 1e-6:
-            return np.array([]), np.array([]), np.array([])
-        
-        # Sadece bir kalın çizgi (basit quad)
-        dir = axis / length
-        
-        # Dik vektörler bul
-        up = np.array([0, 0, 1])
-        if abs(np.dot(dir, up)) > 0.99:
-            right = np.array([1, 0, 0])
+            return self.empty_mesh()
+
+        direction = axis / length
+        if abs(float(np.dot(direction, UNIT_Z))) > 0.99:
+            right = UNIT_X.copy()
         else:
-            right = np.cross(up, dir)
-            right = right / np.linalg.norm(right)
-        up = np.cross(dir, right)
-        up = up / np.linalg.norm(up)
-        
-        thickness = 15.0  # Daha kalın
-        
-        # 4 köşe noktası
-        p1 = start + right * thickness
-        p2 = start - right * thickness
-        p3 = end - right * thickness
-        p4 = end + right * thickness
+            right = normalize(np.cross(UNIT_Z, direction), fallback=UNIT_X)
+        up = normalize(np.cross(direction, right), fallback=UNIT_Z)
 
-        face_normal = normalize(np.cross(p2 - p1, p3 - p1))
+        t = self.thickness
+        # Çapraz iki şerit (her açıdan görünür 8 köşe, 4 üçgen)
+        verts = np.array([
+            *(start + right * t), *up,
+            *(start - right * t), *up,
+            *(end - right * t),   *up,
+            *(end + right * t),   *up,
+            *(start + up * t),    *right,
+            *(start - up * t),    *right,
+            *(end - up * t),      *right,
+            *(end + up * t),      *right,
+        ], dtype=np.float32).reshape(8, MESH_STRIDE)
 
-        # Point'ler: pos3 + norm3
-        verts = []
-        for p in [p1, p2, p3, p4]:
-            verts.extend([
-                p[0], p[1], p[2],
-                face_normal[0], face_normal[1], face_normal[2],
-            ])
-        
-        # İndeksler (2 üçgen)
-        idxs = [0, 1, 2, 0, 2, 3]
-        
-        # Renkler
-        color = np.array([1, 0, 0] if link.is_selected else [0, 1, 0], dtype=np.float32)
-        colors = np.tile(color, (4, 1))
-        
-        return np.array(verts, dtype=np.float32), colors, np.array(idxs, dtype=np.uint32)
+        idxs = np.array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], dtype=np.uint32)
+        color = np.array([1.0, 0.0, 0.0] if link.is_selected else [0.0, 1.0, 0.0], dtype=np.float32)
+        colors = np.tile(color, (8, 1))
+        return verts.reshape(-1), colors, idxs
 
     def build_simple_lines(self, link: Link) -> np.ndarray:
-        """Link'in sadece merkez çizgisi."""
+        if link is None or link.node_i is None or link.node_j is None:
+            return self.empty_verts()
         start = np.array([link.node_i.x, link.node_i.y, link.node_i.z], dtype=np.float32)
         end = np.array([link.node_j.x, link.node_j.y, link.node_j.z], dtype=np.float32)
-        
         axis = end - start
-        length = np.linalg.norm(axis)
+        length = float(np.linalg.norm(axis))
         if length < 1e-6:
-            return np.array([], dtype=np.float32)
-        
+            return self.empty_verts()
         d = axis / length
-        verts = np.array([
+        return np.array([
             start[0], start[1], start[2], d[0], d[1], d[2],
-            end[0],   end[1],   end[2],   d[0], d[1], d[2]
+            end[0],   end[1],   end[2],   d[0], d[1], d[2],
         ], dtype=np.float32)
-        return verts

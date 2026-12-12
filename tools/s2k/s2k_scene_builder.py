@@ -1,15 +1,16 @@
 # tools/s2k/scene_builder.py
-"""Scene inşası: node/frame/area/link + load assignment.
+"""Scene & MathModel inşası: node/frame/area/link + load assignment.
 
 S2K değerleri float (S2K CurrUnits) — dönüşüm convert_project_units'te.
 """
 from __future__ import annotations
 
 import logging
+import math
 from collections import defaultdict
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from domain.definition import (
     AreaSection,
@@ -36,52 +37,40 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 def _order_polygon_nodes(nodes: list[Node]) -> list[Node]:
-    """Poligon düğümlerini sırala — kelebek düzeltir.
-
-    3 olası 2D projeksiyon dener (XY, XZ, YZ), her birinde açısal
-    sıralama yapar, shoelace alanı en büyük olanı seçer.
-    """
-    if len(nodes) < 3:
-        return nodes
-    if len(nodes) == 3:
+    """Poligon düğümlerini sırala — kelebek (self-intersecting) geometrisini düzeltir."""
+    n = len(nodes)
+    if n <= 3:
         return nodes
 
-    import numpy as np
-    pts = np.array([[n.x, n.y, n.z] for n in nodes], dtype=float)
-    centroid = pts.mean(axis=0)
-    rel = pts - centroid
+    pts = np.array([[nd.x, nd.y, nd.z] for nd in nodes], dtype=float)
+    rel = pts - pts.mean(axis=0)
 
     def _shoelace(proj_pts: np.ndarray) -> float:
-        N = len(proj_pts)
-        s = 0.0
-        for i in range(N):
-            a = proj_pts[i]
-            b = proj_pts[(i + 1) % N]
-            s += a[0] * b[1] - b[0] * a[1]
-        return abs(s) * 0.5
+        x, y = proj_pts[:, 0], proj_pts[:, 1]
+        return float(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
 
     best_area = -1.0
-    best_order = list(range(len(nodes)))
+    best_order = list(range(n))
 
-    for keep in [(0, 1), (0, 2), (1, 2)]:
+    for keep in ((0, 1), (0, 2), (1, 2)):
         proj = rel[:, keep]
-        angles = np.arctan2(proj[:, 1], proj[:, 0])
-        order = np.argsort(angles)
-
+        order = np.argsort(np.arctan2(proj[:, 1], proj[:, 0]))
         for cand in (order, order[::-1]):
             area = _shoelace(proj[cand])
             if area > best_area:
                 best_area = area
-                best_order = list(cand)
+                best_order = cand.tolist()
 
     return [nodes[i] for i in best_order]
 
-def _safe_float(row, key, default=0.0):
+
+def _safe_float(row: dict, key: str, default: float = 0.0) -> float:
     val = row.get(key)
     if val is None:
         return default
     try:
-        return float(val)
+        f = float(val)
+        return default if math.isnan(f) or math.isinf(f) else f
     except (ValueError, TypeError):
         return default
 
@@ -90,10 +79,11 @@ def _opt_float(v) -> float | None:
     if v is None:
         return None
     s = str(v).strip()
-    if s in ("", "None", "nan", "NaN"):
+    if s in ("", "None", "nan", "NaN", "inf", "-inf"):
         return None
     try:
-        return float(s)
+        f = float(s)
+        return None if math.isnan(f) or math.isinf(f) else f
     except (TypeError, ValueError):
         return None
 
@@ -104,41 +94,60 @@ def _to_bool(v, default: bool = False) -> bool:
     return str(v).strip().upper() in ("YES", "TRUE", "1")
 
 
+def _clean_str(v, default: str = "") -> str:
+    if v is None:
+        return default
+    s = str(v).strip()
+    return default if s in ("", "None", "nan", "NaN") else s
+
+
+def _rows(df: pd.DataFrame | None) -> list[dict]:
+    if df is None or df.empty:
+        return []
+    return df.to_dict("records")
+
+
+def _sections_dict(builder) -> dict:
+    secs = getattr(builder, "sections", None)
+    if secs:
+        return secs
+    proj = getattr(builder, "project", None)
+    return getattr(proj, "sections", {}) if proj is not None else {}
+
+
 # ============================================================================
 # PARSER
 # ============================================================================
-def _parse_restraints(df: pd.DataFrame) -> dict[str, dict]:
-    if df is None or df.empty:
+def _parse_restraints(df: pd.DataFrame | None) -> dict[str, dict[str, bool]]:
+    rows = _rows(df)
+    if not rows:
         return {}
     dof_map = {"U1": "ux", "U2": "uy", "U3": "uz", "R1": "rx", "R2": "ry", "R3": "rz"}
-    out = {}
-    for _, row in df.iterrows():
-        jid = str(row.get("Joint", "")).strip()
+    out: dict[str, dict[str, bool]] = {}
+    for row in rows:
+        jid = _clean_str(row.get("Joint"))
         if not jid:
             continue
-        rel = {our: True for sap, our in dof_map.items()
-               if str(row.get(sap, "")).strip().upper() == "YES"}
+        rel = {our: True for sap, our in dof_map.items() if _clean_str(row.get(sap)).upper() == "YES"}
         if rel:
             out[jid] = rel
     return out
 
 
-def _parse_frame_assign(df, ctx) -> dict[str, tuple[str, float]]:
+def _parse_frame_assign(df: pd.DataFrame | None, ctx: LoadContext) -> dict[str, tuple[str, float]]:
     if df is None or df.empty or "Frame" not in df.columns:
         return {}
-    out = {}
-    for _, row in df.iterrows():
-        fid = str(row.get("Frame", "")).strip()
+    out: dict[str, tuple[str, float]] = {}
+    for row in _rows(df):
+        fid = _clean_str(row.get("Frame"))
         if not fid:
             continue
         sect = ""
         for col in ("AnalSect", "Section", "SectionName"):
-            val = row.get(col)
-            if val is not None:
-                s = str(val).strip()
-                if s and s.lower() not in ("none", "nan"):
-                    sect = s
-                    break
+            s = _clean_str(row.get(col))
+            if s:
+                sect = s
+                break
         if ctx and sect in ctx.auto_select_lists:
             members = ctx.auto_select_lists[sect]
             if members:
@@ -147,50 +156,49 @@ def _parse_frame_assign(df, ctx) -> dict[str, tuple[str, float]]:
     return out
 
 
-def _parse_frame_release(df) -> dict[str, dict]:
+def _parse_frame_release(df: pd.DataFrame | None) -> dict[str, dict]:
     if df is None or df.empty or "Frame" not in df.columns:
         return {}
-    i_cols = {"R1": "PI", "R2": "V2I", "R3": "V3I", "R4": "TI", "R5": "M2I", "R6": "M3I"}
-    j_cols = {"R1": "PJ", "R2": "V2J", "R3": "V3J", "R4": "TJ", "R5": "M2J", "R6": "M3J"}
-    out = {}
-    for _, row in df.iterrows():
-        fid = str(row.get("Frame", "")).strip()
+    i_cols = ("PI", "V2I", "V3I", "TI", "M2I", "M3I")
+    j_cols = ("PJ", "V2J", "V3J", "TJ", "M2J", "M3J")
+    out: dict[str, dict] = {}
+    for row in _rows(df):
+        fid = _clean_str(row.get("Frame"))
         if not fid:
             continue
-        ri = {c: str(row.get(c, "No")).strip().upper() == "YES" for c in i_cols.values()}
-        rj = {c: str(row.get(c, "No")).strip().upper() == "YES" for c in j_cols.values()}
+        ri = {c: _clean_str(row.get(c), "No").upper() == "YES" for c in i_cols}
+        rj = {c: _clean_str(row.get(c), "No").upper() == "YES" for c in j_cols}
         if any(ri.values()) or any(rj.values()):
             out[fid] = {"i": ri, "j": rj}
     return out
 
 
-def _parse_area_assign(df) -> dict[str, dict]:
-    """AREA SECTION ASSIGNMENTS → {area_id: {section, mat_prop, thick_over, offset_over}}."""
+def _parse_area_assign(df: pd.DataFrame | None) -> dict[str, dict]:
     if df is None or df.empty or "Area" not in df.columns:
         return {}
     out: dict[str, dict] = {}
-    for _, r in df.iterrows():
-        aid = str(r.get("Area", "")).strip()
+    for r in _rows(df):
+        aid = _clean_str(r.get("Area"))
         if not aid:
             continue
         out[aid] = {
-            "section": str(r.get("Section", "")).strip(),
-            "mat_prop": str(r.get("MatProp", "")).strip(),
+            "section": _clean_str(r.get("Section")),
+            "mat_prop": _clean_str(r.get("MatProp")),
             "thick_over": _opt_float(r.get("ThickOver")),
             "offset_over": _opt_float(r.get("OffsetOver")),
         }
     return out
 
 
-def _parse_link_assign(df) -> dict[str, str]:
+def _parse_link_assign(df: pd.DataFrame | None) -> dict[str, str]:
     if df is None or df.empty or "Link" not in df.columns:
         return {}
-    out = {}
-    for _, r in df.iterrows():
-        lid = str(r.get("Link", "")).strip()
+    out: dict[str, str] = {}
+    for r in _rows(df):
+        lid = _clean_str(r.get("Link"))
         if not lid:
             continue
-        prop = str(r.get("Prop", r.get("LinkProp", r.get("PropName", "")))).strip()
+        prop = _clean_str(r.get("Prop") or r.get("LinkProp") or r.get("PropName"))
         if prop:
             out[lid] = prop
     return out
@@ -203,18 +211,25 @@ def _sap_area_dir(s: str) -> LoadDirection:
         "GX": LoadDirection.GLOBAL_X, "GY": LoadDirection.GLOBAL_Y, "GZ": LoadDirection.GLOBAL_Z,
         "GRAV": LoadDirection.GRAVITY, "GRAVITY": LoadDirection.GRAVITY,
         "PX": LoadDirection.PROJECTED_X, "PY": LoadDirection.PROJECTED_Y, "PZ": LoadDirection.PROJECTED_Z,
-    }.get(str(s).strip().upper(), LoadDirection.GRAVITY)
+    }.get(_clean_str(s).upper(), LoadDirection.GRAVITY)
 
 
-def _fallback_section_name(builder, ctx) -> str:
-    if builder.sections:
-        return next(iter(builder.sections.keys()))
+def _fallback_section_name(builder, ctx: LoadContext) -> str:
+    secs = _sections_dict(builder)
+    if secs:
+        return next(iter(secs.keys()))
     from data.enums import SectionType
-    builder.add_section(
-        "DEFAULT", profile_type=SectionType.RECT,
-        profile_params={"h": 200.0, "b": 100.0}, color=(0.5, 0.5, 0.5),
-    )
-    ctx.sections.setdefault("DEFAULT", builder.sections["DEFAULT"])
+    if hasattr(builder, "add_section"):
+        sec = builder.add_section(
+            "DEFAULT", profile_type=SectionType.RECT,
+            profile_params={"h": 200.0, "b": 100.0}, color=(0.5, 0.5, 0.5),
+        )
+    else:
+        sec = builder.create_section(
+            "DEFAULT", profile_type=SectionType.RECT,
+            profile_params={"h": 200.0, "b": 100.0}, color=(0.5, 0.5, 0.5),
+        )
+    ctx.sections.setdefault("DEFAULT", sec)
     return "DEFAULT"
 
 
@@ -222,29 +237,30 @@ def _fallback_section_name(builder, ctx) -> str:
 # NODE
 # ============================================================================
 def create_nodes(builder, ctx: LoadContext) -> dict[str, Node]:
-    if ctx.df_joints is None or ctx.df_joints.empty:
+    rows = _rows(ctx.df_joints)
+    if not rows:
         return {}
 
     restraints = _parse_restraints(ctx.df_restraints)
     out: dict[str, Node] = {}
 
-    for _, row in ctx.df_joints.iterrows():
-        jid = str(row.get("Joint", "")).strip()
+    for row in rows:
+        jid = _clean_str(row.get("Joint"))
         if not jid:
             continue
-        try:
-            x = float(row.get("XorR", row.get("X", 0)))
-            y = float(row.get("Y", 0))
-            z = float(row.get("Z", 0))
-        except (ValueError, TypeError):
+        raw_x = row.get("XorR") if row.get("XorR") is not None else row.get("X")
+        x = _opt_float(raw_x)
+        y = _opt_float(row.get("Y"))
+        z = _opt_float(row.get("Z"))
+        if x is None or y is None or z is None:
             logger.info("[Node] %s: geçersiz koordinat", jid)
             continue
 
         restraint_data = restraints.get(jid)
         restraint = Restraint(**restraint_data) if restraint_data else None
         node = builder.create_node(x, y, z, label=jid, restraint=restraint)
-        node.coord_sys = str(row.get("CoordSys", "GLOBAL")).strip()
-        node.coord_type = str(row.get("CoordType", "Cartesian")).strip()
+        node.coord_sys = _clean_str(row.get("CoordSys"), "GLOBAL")
+        node.coord_type = _clean_str(row.get("CoordType"), "Cartesian")
         node.special_jt = _to_bool(row.get("SpecialJt"), False)
         out[jid] = node
 
@@ -260,7 +276,8 @@ def _apply_joint_constraints(ctx: LoadContext, node_map: dict[str, Node]) -> Non
         if node is not None:
             node.constraint_name = cname
 
-def _apply_joint_springs(ctx, node_map: dict[str, Node]) -> None:
+
+def _apply_joint_springs(ctx: LoadContext, node_map: dict[str, Node]) -> None:
     for jid, data in ctx.joint_springs.items():
         node = node_map.get(jid)
         if node is None:
@@ -270,6 +287,7 @@ def _apply_joint_springs(ctx, node_map: dict[str, Node]) -> None:
               for dof in ("u1", "u2", "u3", "r1", "r2", "r3"))
         )
 
+
 def _apply_joint_added_mass(ctx: LoadContext, node_map: dict[str, Node]) -> None:
     if not ctx.joint_added_mass:
         return
@@ -277,7 +295,7 @@ def _apply_joint_added_mass(ctx: LoadContext, node_map: dict[str, Node]) -> None
         node = node_map.get(jid)
         if node is None:
             continue
-        node.mass_coord_sys = str(data.get("coord_sys", "Joint Local"))
+        node.mass_coord_sys = _clean_str(data.get("coord_sys"), "Joint Local")
         node.added_mass = NodalMass(
             *(float(data.get(key, 0.0) or 0.0)
               for key in ("mass1", "mass2", "mass3", "mmi1", "mmi2", "mmi3"))
@@ -290,24 +308,24 @@ def _apply_joint_added_mass(ctx: LoadContext, node_map: dict[str, Node]) -> None
 def create_frames(
     builder, ctx: LoadContext, node_map: dict[str, Node],
 ) -> tuple[dict[str, Frame], int]:
-    if ctx.df_frame_conn is None or ctx.df_frame_conn.empty:
+    rows = _rows(ctx.df_frame_conn)
+    if not rows:
         return {}, 0
 
     assign = _parse_frame_assign(ctx.df_frame_assign, ctx)
     releases = _parse_frame_release(ctx.df_frame_release)
+    sections = _sections_dict(builder)
     fallback = _fallback_section_name(builder, ctx)
 
     out: dict[str, Frame] = {}
-    count = 0
-
-    for _, row in ctx.df_frame_conn.iterrows():
-        fid = str(row.get("Frame", "")).strip()
-        ji = str(row.get("JointI", "")).strip()
-        jj = str(row.get("JointJ", "")).strip()
+    for row in rows:
+        fid = _clean_str(row.get("Frame"))
+        ji = _clean_str(row.get("JointI"))
+        jj = _clean_str(row.get("JointJ"))
         if not fid or ji not in node_map or jj not in node_map:
             continue
         sect, rot = assign.get(fid, ("", 0.0))
-        if not sect or sect not in builder.sections:
+        if not sect or sect not in sections:
             logger.warning("[Frame] %s: kesit %r bulunamadi, fallback=%r atandi", fid, sect, fallback)
             sect = fallback
         frame = builder.create_frame(
@@ -318,7 +336,6 @@ def create_frames(
             frame.release_i = releases[fid]["i"]
             frame.release_j = releases[fid]["j"]
         out[fid] = frame
-        count += 1
 
     _apply_frame_insertion_points(ctx, out)
     _apply_frame_end_offsets(ctx, out)
@@ -330,75 +347,72 @@ def create_frames(
     _apply_frame_load_transfer(ctx, out)
     _apply_frame_local_axes(ctx, out)
 
-    return out, count
+    return out, len(out)
 
 
-def _apply_frame_insertion_points(ctx, frame_map):
+def _apply_frame_insertion_points(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, data in ctx.frame_insertion_points.items():
         frame = frame_map.get(fid)
         if frame is None:
             continue
-        frame.cardinal_pt = str(data.get("cardinal_pt", "10 (centroid)"))
+        frame.cardinal_pt = _clean_str(data.get("cardinal_pt"), "10 (centroid)")
         frame.mirror2 = bool(data.get("mirror2"))
         frame.mirror3 = bool(data.get("mirror3"))
         frame.transform = bool(data.get("transform", True))
-        frame.insertion_coord_sys = str(data.get("coord_sys", "Local"))
+        frame.insertion_coord_sys = _clean_str(data.get("coord_sys"), "Local")
         frame.jt_offset_i = (
-            float(data.get("jt_offset_xi", 0.0)),
-            float(data.get("jt_offset_yi", 0.0)),
-            float(data.get("jt_offset_zi", 0.0)),
+            float(data.get("jt_offset_xi", 0.0) or 0.0),
+            float(data.get("jt_offset_yi", 0.0) or 0.0),
+            float(data.get("jt_offset_zi", 0.0) or 0.0),
         )
         frame.jt_offset_j = (
-            float(data.get("jt_offset_xj", 0.0)),
-            float(data.get("jt_offset_yj", 0.0)),
-            float(data.get("jt_offset_zj", 0.0)),
+            float(data.get("jt_offset_xj", 0.0) or 0.0),
+            float(data.get("jt_offset_yj", 0.0) or 0.0),
+            float(data.get("jt_offset_zj", 0.0) or 0.0),
         )
 
 
-def _apply_frame_end_offsets(ctx, frame_map):
+def _apply_frame_end_offsets(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, data in ctx.frame_end_offsets.items():
         frame = frame_map.get(fid)
         if frame is None:
             continue
-        frame.offset_type = str(data.get("type", "User"))
+        frame.offset_type = _clean_str(data.get("type"), "User")
         frame.offset_length_i = float(data.get("length_i", 0.0) or 0.0)
         frame.offset_length_j = float(data.get("length_j", 0.0) or 0.0)
         frame.rigid_factor = float(data.get("rigid_factor", 0.0) or 0.0)
 
 
-def _apply_frame_output_stations(ctx, frame_map):
-    df = getattr(ctx, "df_frame_output_stations", None)
-    if df is None or df.empty:
-        return
-    for _, r in df.iterrows():
-        frame = frame_map.get(str(r.get("Frame", "")).strip())
+def _apply_frame_output_stations(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
+    for r in _rows(getattr(ctx, "df_frame_output_stations", None)):
+        frame = frame_map.get(_clean_str(r.get("Frame")))
         if frame is None:
             continue
-        frame.station_type = str(r.get("StationType", "MinNumSta")).strip()
-        try:
-            frame.min_num_sta = int(float(r.get("MinNumSta", 3)))
-        except (TypeError, ValueError):
-            frame.min_num_sta = 3
+        frame.station_type = _clean_str(r.get("StationType"), "MinNumSta")
+        frame.min_num_sta = int(_safe_float(r, "MinNumSta", 3.0))
         frame.add_at_elm_int = _to_bool(r.get("AddAtElmInt"), True)
         frame.add_at_pt_load = _to_bool(r.get("AddAtPtLoad"), True)
         frame.max_sta_spcg = _opt_float(r.get("MaxStaSpcg"))
 
-def _apply_frame_load_transfer(ctx, frame_map):
+
+def _apply_frame_load_transfer(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, transfer in ctx.frame_load_transfer.items():
         frame = frame_map.get(fid)
         if frame is not None:
             frame.load_transfer = bool(transfer)
 
-def _apply_frame_local_axes(ctx, frame_map):
+
+def _apply_frame_local_axes(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, data in ctx.frame_local_axes.items():
         frame = frame_map.get(fid)
         if frame is None:
             continue
-        frame.rotation_deg = float(data.get("angle", 0.0))
+        frame.rotation_deg = float(data.get("angle", 0.0) or 0.0)
         frame.mirror_abt2 = bool(data.get("mirror_abt2", False))
         frame.mirror_abt3 = bool(data.get("mirror_abt3", False))
 
-def _apply_frame_auto_mesh(ctx, frame_map):
+
+def _apply_frame_auto_mesh(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, data in ctx.frame_auto_mesh.items():
         frame = frame_map.get(fid)
         if frame is None:
@@ -414,32 +428,45 @@ def _apply_frame_auto_mesh(ctx, frame_map):
         frame.mesh_max_degrees = float(data.get("max_degrees", 0.0) or 0.0)
 
 
-def _apply_frame_modifiers(ctx, frame_map):
+def _apply_frame_modifiers(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, mods in ctx.frame_modifiers.items():
         frame = frame_map.get(fid)
         if frame is not None:
             frame.modifiers = dict(mods)
 
 
-def _apply_frame_design_procs(ctx, frame_map):
+def _apply_frame_design_procs(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
     for fid, proc in ctx.frame_design_procs.items():
         frame = frame_map.get(fid)
         if frame is not None:
             frame.design_proc = proc
 
 
-def _apply_frame_time_dependent(ctx, frame_map):
-    df = getattr(ctx, "df_frame_time_dependent", None)
-    if df is None or df.empty:
+def _apply_frame_time_dependent(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
+    rows = _rows(getattr(ctx, "df_frame_time_dependent", None))
+    if not rows:
         return
-    for _, r in df.iterrows():
-        frame = frame_map.get(str(r.get("SectionName", "")).strip())
-        if frame is None:
-            continue
-        frame.time_dependent = {
-            "type_size": str(r.get("TypeSize", "Auto")).strip(),
+
+    # SAP2000 bu tabloyu SectionName veya Frame bazlı verebilir
+    by_section: dict[str, list[Frame]] = defaultdict(list)
+    for fr in frame_map.values():
+        sec_name = getattr(getattr(fr, "section", None), "name", "")
+        if sec_name:
+            by_section[sec_name].append(fr)
+
+    for r in rows:
+        td_payload = {
+            "type_size": _clean_str(r.get("TypeSize"), "Auto"),
             "auto_sf_size": _safe_float(r, "AutoSFSize", 1.0),
         }
+        fid = _clean_str(r.get("Frame"))
+        if fid and fid in frame_map:
+            frame_map[fid].time_dependent = dict(td_payload)
+            continue
+
+        sec_name = _clean_str(r.get("SectionName"))
+        for fr in by_section.get(sec_name, ()):
+            fr.time_dependent = dict(td_payload)
 
 
 # ============================================================================
@@ -448,28 +475,27 @@ def _apply_frame_time_dependent(ctx, frame_map):
 def create_areas(
     builder, ctx: LoadContext, node_map: dict[str, Node],
 ) -> tuple[dict[str, Area], int]:
-    if ctx.df_area_conn is None or ctx.df_area_conn.empty:
+    rows = _rows(ctx.df_area_conn)
+    if not rows:
         return {}, 0
 
     assign = _parse_area_assign(ctx.df_area_assign)
     out: dict[str, Area] = {}
 
-    for _, row in ctx.df_area_conn.iterrows():
-        aid = str(row.get("Area", "")).strip()
+    for row in rows:
+        aid = _clean_str(row.get("Area"))
         if not aid:
             continue
 
-        # --- düğümleri topla (3 veya 4) ---
         joints: list[Node] = []
         for i in range(1, 5):
-            jid = str(row.get(f"Joint{i}", "")).strip()
+            jid = _clean_str(row.get(f"Joint{i}"))
             node = node_map.get(jid)
             if node is not None:
                 joints.append(node)
         if len(joints) < 3:
             continue
 
-        # ★ Kelebek düzeltme
         joints = _order_polygon_nodes(joints)
 
         adata = assign.get(aid, {})
@@ -477,12 +503,15 @@ def create_areas(
         sec_obj: AreaSection | None = ctx.area_section_objects.get(sname)
 
         if sec_obj is not None:
-            thickness = sec_obj.thickness
+            thickness = float(sec_obj.thickness)
             material = sec_obj.material
         else:
             sdata = ctx.area_sections.get(sname, {})
-            thickness = sdata.get("thickness", 100.0)
+            thickness = float(sdata.get("thickness", 0.2) or 0.2)
             material = sdata.get("material")
+
+        if adata.get("thick_over") is not None:
+            thickness = float(adata["thick_over"])
 
         try:
             area = builder.create_area(joints, thickness=thickness, label=f"A{aid}")
@@ -506,17 +535,18 @@ def create_areas(
 # LINK
 # ============================================================================
 def create_links(builder, ctx: LoadContext, node_map: dict[str, Node]) -> int:
-    if ctx.df_link_conn is None or ctx.df_link_conn.empty:
+    rows = _rows(ctx.df_link_conn)
+    if not rows:
         return 0
 
     prop_map = _parse_link_assign(ctx.df_link_assign)
     default_prop = next(iter(ctx.link_props), "LINK1")
 
     count = 0
-    for _, row in ctx.df_link_conn.iterrows():
-        lid = str(row.get("Link", "")).strip()
-        ji = str(row.get("JointI", "")).strip()
-        jj = str(row.get("JointJ", "")).strip()
+    for row in rows:
+        lid = _clean_str(row.get("Link"))
+        ji = _clean_str(row.get("JointI"))
+        jj = _clean_str(row.get("JointJ"))
         if not lid or ji not in node_map or jj not in node_map:
             continue
         builder.create_link(
@@ -537,8 +567,7 @@ def assign_loads(ctx: LoadContext, node_map, frame_map, area_map) -> None:
     _load_area_loads(ctx, area_map)
 
 
-def assign_joint_loads(ctx: LoadContext, node_map) -> int:
-    """ctx.joint_loads (dict) → node.loads. Tek kaynak."""
+def assign_joint_loads(ctx: LoadContext, node_map: dict[str, Node]) -> int:
     if not ctx.joint_loads:
         return 0
     count = 0
@@ -551,49 +580,53 @@ def assign_joint_loads(ctx: LoadContext, node_map) -> int:
     return count
 
 
-def _load_frame_loads(ctx: LoadContext, frame_map):
-    # Gravity
-    if ctx.df_frame_gravity is not None and not ctx.df_frame_gravity.empty:
-        for _, r in ctx.df_frame_gravity.iterrows():
-            frame = frame_map.get(str(r.get("Frame", "")).strip())
-            if frame:
-                frame.gravity_loads.append(FrameGravityLoad(
-                    pattern_name=str(r.get("LoadPat", "DEFAULT")).strip(),
-                    multiplier_x=_safe_float(r, "MultiplierX"),
-                    multiplier_y=_safe_float(r, "MultiplierY"),
-                    multiplier_z=_safe_float(r, "MultiplierZ"),
-                ))
+def _load_frame_loads(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
+    for r in _rows(ctx.df_frame_gravity):
+        frame = frame_map.get(_clean_str(r.get("Frame")))
+        if frame:
+            frame.gravity_loads.append(FrameGravityLoad(
+                pattern_name=_clean_str(r.get("LoadPat"), "DEFAULT"),
+                multiplier_x=_safe_float(r, "MultiplierX"),
+                multiplier_y=_safe_float(r, "MultiplierY"),
+                multiplier_z=_safe_float(r, "MultiplierZ"),
+            ))
 
-    # Distributed
-    if ctx.df_frame_distributed is None or ctx.df_frame_distributed.empty:
+    dist_rows = _rows(ctx.df_frame_distributed)
+    if not dist_rows:
         return
 
-    # 1) Satırları frame bazında topla (pattern veya load_dir'e göre DEĞİL)
-    per_frame = defaultdict(list)
-    for _, r in ctx.df_frame_distributed.iterrows():
-        fid = str(r.get("Frame", "")).strip()
+    per_frame: dict[str, list[dict]] = defaultdict(list)
+    for r in dist_rows:
+        fid = _clean_str(r.get("Frame"))
         if not fid or fid not in frame_map:
             continue
 
-        pat = str(r.get("LoadPat", "DEFAULT")).strip()
-        csys_raw = str(r.get("CoordSys", "Local")).strip()
+        pat = _clean_str(r.get("LoadPat"), "DEFAULT")
+        csys_raw = _clean_str(r.get("CoordSys"), "Local")
         csys_norm = "Global" if csys_raw.lower().startswith("g") else "Local"
-        load_dir = _sap_frame_dir_code(str(r.get("Dir", "Gravity")))
-        force_or_moment = str(r.get("Type", "Force")).strip() or "Force"
-        mode = str(r.get("Mode", "REPLACE")).strip() or "REPLACE"
-        dist_type = str(r.get("DistType", "RelDist")).strip() or "RelDist"
+        load_dir = _sap_frame_dir_code(_clean_str(r.get("Dir"), "Gravity"))
+        force_or_moment = _clean_str(r.get("Type"), "Force")
+        mode = _clean_str(r.get("Mode"), "REPLACE")
+        dist_type = _clean_str(r.get("DistType"), "RelDist")
 
         is_rel = "REL" in dist_type.upper()
         if is_rel:
             x1 = _safe_float(r, "RelDistA", 0.0)
             x2 = _safe_float(r, "RelDistB", 1.0)
         else:
-            L = frame_map[fid].get_length()
-            x1 = _safe_float(r, "AbsDistA", _safe_float(r, "DistA", 0.0)) / L if L > 0 else 0.0
-            x2 = _safe_float(r, "AbsDistB", _safe_float(r, "DistB", L)) / L if L > 0 else 1.0
+            length = frame_map[fid].get_length()
+            abs_a = _opt_float(r.get("AbsDistA"))
+            if abs_a is None:
+                abs_a = _safe_float(r, "DistA", 0.0)
+            abs_b = _opt_float(r.get("AbsDistB"))
+            if abs_b is None:
+                abs_b = _safe_float(r, "DistB", length)
+            x1 = abs_a / length if length > 0.0 else 0.0
+            x2 = abs_b / length if length > 0.0 else 1.0
 
         v1 = _safe_float(r, "FOverLA", 0.0)
-        v2 = _safe_float(r, "FOverLB", v1)
+        v2_opt = _opt_float(r.get("FOverLB"))
+        v2 = v1 if v2_opt is None else v2_opt
 
         per_frame[fid].append({
             "pattern": pat,
@@ -606,25 +639,14 @@ def _load_frame_loads(ctx: LoadContext, frame_map):
             "x1": x1, "x2": x2, "v1": v1, "v2": v2,
         })
 
-    # 2) Her frame için satırları (pattern, load_dir, csys, force_or_moment)
-    #    bazında grupla ve her grup için tek bir FrameDistributedLoad oluştur.
-    for fid, rows in per_frame.items():
+    for fid, items_list in per_frame.items():
         frame = frame_map[fid]
-
         grouped: dict[tuple[str, str, str, str], list[dict]] = defaultdict(list)
-        for row in rows:
-            group_key = (
-                row["pattern"],
-                row["load_dir"],
-                row["csys"],
-                row["force_or_moment"],
-            )
-            grouped[group_key].append(row)
+        for row in items_list:
+            grouped[(row["pattern"], row["load_dir"], row["csys"], row["force_or_moment"])].append(row)
 
-        for group_key, items in grouped.items():
-            pattern, load_dir, csys_norm, force_or_moment = group_key
+        for (pattern, load_dir, csys_norm, force_or_moment), items in grouped.items():
             first = items[0]
-
             load_set = FrameDistributedLoad(
                 pattern_name=pattern,
                 coord_sys=csys_norm,
@@ -637,34 +659,27 @@ def _load_frame_loads(ctx: LoadContext, frame_map):
                 segments=[],
             )
             for it in items:
-                load_set.add_segment(
-                    x1=it["x1"], x2=it["x2"], q1=it["v1"], q2=it["v2"],
-                )
-
-            # 3) Yeni tuple-key formatıyla kaydet
+                load_set.add_segment(x1=it["x1"], x2=it["x2"], q1=it["v1"], q2=it["v2"])
             frame.dist_load_sets[load_set.key] = load_set
 
 
+def _load_area_loads(ctx: LoadContext, area_map: dict[str, Area]) -> None:
+    for r in _rows(ctx.df_area_uniform):
+        area = area_map.get(_clean_str(r.get("Area")))
+        if area:
+            area.uniform_loads.append(AreaUniformLoad(
+                pattern_name=_clean_str(r.get("LoadPat"), "DEFAULT"),
+                direction=_sap_area_dir(_clean_str(r.get("Dir"), "Gravity")),
+                value=_safe_float(r, "UnifLoad"),
+            ))
 
-def _load_area_loads(ctx: LoadContext, area_map):
-    if ctx.df_area_uniform is not None and not ctx.df_area_uniform.empty:
-        for _, r in ctx.df_area_uniform.iterrows():
-            area = area_map.get(str(r.get("Area", "")).strip())
-            if area:
-                area.uniform_loads.append(AreaUniformLoad(
-                    pattern_name=str(r.get("LoadPat", "DEFAULT")).strip(),
-                    direction=_sap_area_dir(str(r.get("Dir", "Gravity"))),
-                    value=_safe_float(r, "UnifLoad"),
-                ))
-
-    if ctx.df_area_uniform_to_frame is not None and not ctx.df_area_uniform_to_frame.empty:
-        for _, r in ctx.df_area_uniform_to_frame.iterrows():
-            area = area_map.get(str(r.get("Area", "")).strip())
-            if area:
-                area.uniform_to_frame_loads.append(AreaUniformToFrameLoad(
-                    pattern_name=str(r.get("LoadPat", "DEFAULT")).strip(),
-                    direction=_sap_area_dir(str(r.get("Dir", "Gravity"))),
-                    value=_safe_float(r, "UnifLoad"),
-                    dist_type=DistType.from_input(r.get("DistType", "One way")),
-                    coordinate_system=str(r.get("CoordSys", "GLOBAL")).strip(),
-                ))
+    for r in _rows(ctx.df_area_uniform_to_frame):
+        area = area_map.get(_clean_str(r.get("Area")))
+        if area:
+            area.uniform_to_frame_loads.append(AreaUniformToFrameLoad(
+                pattern_name=_clean_str(r.get("LoadPat"), "DEFAULT"),
+                direction=_sap_area_dir(_clean_str(r.get("Dir"), "Gravity")),
+                value=_safe_float(r, "UnifLoad"),
+                dist_type=DistType.from_input(_clean_str(r.get("DistType"), "One way")),
+                coordinate_system=_clean_str(r.get("CoordSys"), "GLOBAL"),
+            ))

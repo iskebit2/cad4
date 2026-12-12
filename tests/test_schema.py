@@ -1,4 +1,4 @@
-# tests/test_run_panel.py
+# tests/test_schema.py
 from __future__ import annotations
 from enum import Enum
 import time
@@ -22,14 +22,14 @@ from tests.test_commands_audit import HeadlessEngineStub
 app = CadApp()
 app.engine = HeadlessEngineStub(app.current_project)
 
-p = r"D:\Program\cad4\examples\model1.cd4"
+p = r"D:\Program\cad4\examples\model_2.cd4"
 app.put_command(cmd.OpenProject(path=p))
 app.tick(0.016)
 
 proj = app.current_project
 print("Project:", proj.scene.grid)
 mm= proj.math_model
-from itertools import islice
+# from itertools import islice
 
 
 # points= []
@@ -41,16 +41,20 @@ from itertools import islice
 # mm.add_polygon(polygon)    
    
 
-liste= []
+# liste= []
 
-liste.extend(list(islice(mm.nodes.values(), 3)))
-liste.extend(list(islice(mm.frames.values(), 2)))
-liste.extend(list(islice(mm.areas.values(), 2)))
-liste.extend(list(islice(mm.polygons.values(), 2)))
+# liste.extend(list(islice(mm.nodes.values(), 3)))
+# liste.extend(list(islice(mm.frames.values(), 2)))
+# liste.extend(list(islice(mm.areas.values(), 2)))
+# liste.extend(list(islice(mm.polygons.values(), 2)))
 
-app.engine.sel_mgr.select_multiple(liste)
-secili = list(app.engine.sel_mgr.get_selected())
-# print("secili:", secili)
+# app.engine.sel_mgr.select_multiple(liste)
+# secili = list(app.engine.sel_mgr.get_selected())
+# # print("secili:", secili)
+# print(f"x_coords: {proj.scene.grid.x_coords}",
+#       f"y_coords: {proj.scene.grid.y_coords}",
+#        f"z_coords: {proj.scene.grid.z_coords}"
+#       )
 
 def frame():
     import glfw
@@ -84,7 +88,9 @@ def frame():
 
     panel = SchemaPanel(app)
 
-    
+    app.execute_command(cmd.AddStory(name="Zemin", elevation=3500.0, height=3500.0, is_master=True))
+    app.execute_command(cmd.AddStory(name="1. Kat", height=3000.0, similar_to="Zemin"))
+    app.execute_command(cmd.CreatePlaneFromStory(story_name="1. Kat"))
 
     while not glfw.window_should_close(window):
         now = time.perf_counter()
@@ -97,13 +103,33 @@ def frame():
         glfw.poll_events()
         impl.process_inputs()
         imgui.new_frame()
-
+        
         imgui.set_next_window_size(imgui.ImVec2(1020, 680), imgui.Cond_.first_use_ever)
-        app.tick(0.016)
+
+        if imgui.button("Katlar (Stories)##open_stories_schema"):
+            proj = getattr(app, "current_project", None)
+            if proj is not None and getattr(proj, "stories", None):
+                stories = proj.ordered_stories() if hasattr(proj, "ordered_stories") else list(proj.stories.values())
+                app.put_command(
+                    cmd.OpenPanel(
+                        name="schema_panel",
+                        kwargs={
+                            "target": stories,
+                            "title": f"Katlar ({len(stories)})",
+                            "live": False,
+                        },
+                    )
+                )
+        if imgui.button("Panel##toggle_panel"):
+            app.put_command(
+                cmd.TogglePanel("polygon_properties")
+            )
+        
         if app.panel_registry is not None:
             for _spec, panel_reg in app.panel_registry.visible_instances():
                 panel_reg.draw()
-        panel.draw()
+        
+        # panel.draw()
         
         
         
