@@ -19,15 +19,15 @@ _MODE_LABEL = {
 
 class SelectionPanel(PanelBase):
     panel_name = "selection"
-    title = "Selection Manager"
+    title = "Seçim"
     category = Category.VIEW
     quick = False
     context = ("selection_manager", "selection_policy", "math_model")
 
-    uses_draft = False        # ★ seçim draft'lanmaz
-
-    width = 420
-    height = 560
+    as_toolbar = True
+    toolbar_height = 24
+    uses_draft = False
+    show_apply_bar = False
 
     def __init__(self, app=None, **overrides):
         super().__init__(app=app, **overrides)
@@ -137,8 +137,8 @@ class SelectionPanel(PanelBase):
         imgui.end_child()
 
     def _draw_undo_redo(self, sm) -> None:
-        can_undo = sm.cmd_mgr.can_undo() if sm.cmd_mgr else False
-        can_redo = sm.cmd_mgr.can_redo() if sm.cmd_mgr else False
+        can_undo = bool(sm.cmd_mgr.can_undo) if sm.cmd_mgr else False
+        can_redo = bool(sm.cmd_mgr.can_redo) if sm.cmd_mgr else False
 
         if not can_undo:
             imgui.begin_disabled()
@@ -177,7 +177,7 @@ class SelectionPanel(PanelBase):
                 uids = [e.unique_id for e in selected]
                 app.put_command(cmd.ShowOnly(uids))
             else:
-                ui.put_command(cmd.ShowOnly(None))
+                app.put_command(cmd.ShowOnly(None))
         if show_only:
             imgui.pop_style_color()
 
@@ -186,11 +186,103 @@ class SelectionPanel(PanelBase):
             selected = self.selection_manager.get_selected() if self.selection_manager else []
             if selected:
                 uids = [e.unique_id for e in selected]
-                ui.put_command(cmd.HideElements(uids))
+                app.put_command(cmd.HideElements(uids))
 
         imgui.same_line()
         if imgui.button("Tümünü Göster", imgui.ImVec2(140, 0)):
-            ui.put_command(cmd.ShowEntireModel())
+            app.put_command(cmd.ShowEntireModel())
 
         if hidden:
             imgui.text_disabled(f"({len(hidden)} eleman gizli)")
+
+    def draw_toolbar_content(self) -> None:
+        sm = self.selection_manager
+        if sm is None:
+            imgui.text_disabled("SelectionManager yok")
+            return
+
+        h = float(self.toolbar_height)
+        count = sm.count()
+
+        # Durum rozeti
+        if count > 0:
+            imgui.text_colored(imgui.ImVec4(0.4, 0.9, 0.6, 1.0), f"● {count}")
+        else:
+            imgui.text_disabled("○ 0")
+
+        imgui.same_line()
+        if imgui.button("Tümü##sel_all", imgui.ImVec2(0, h)):
+            sm.select_all()
+        imgui.same_line()
+        if imgui.button("Ters##sel_inv", imgui.ImVec2(0, h)):
+            sm.invert_selection()
+        imgui.same_line()
+        if imgui.button("Node##sel_nd", imgui.ImVec2(0, h)):
+            sm.expand_to_nodes()
+        imgui.same_line()
+        if imgui.button("Temizle##sel_clr", imgui.ImVec2(0, h)):
+            sm.clear()
+
+        # Görünürlük aksiyonları
+        if self.app is not None:
+            import app.commands as cmd
+            imgui.same_line()
+            imgui.text_disabled("|")
+            imgui.same_line()
+            if imgui.button("İzole##sel_iso", imgui.ImVec2(0, h)):
+                sel = sm.get_selected()
+                uids = [e.unique_id for e in sel] if sel else None
+                self.app.put_command(cmd.ShowOnly(uids))
+            imgui.same_line()
+            if imgui.button("Gizle##sel_hid", imgui.ImVec2(0, h)):
+                sel = sm.get_selected()
+                if sel:
+                    self.app.put_command(cmd.HideElements([e.unique_id for e in sel]))
+            imgui.same_line()
+            if imgui.button("Göster##sel_shw", imgui.ImVec2(0, h)):
+                self.app.put_command(cmd.ShowEntireModel())
+
+        # Kayıtlı Setler (Popup içinde yer kaplamaz)
+        imgui.same_line()
+        imgui.text_disabled("|")
+        imgui.same_line()
+        if imgui.button("Setler ▾##sel_sets_btn", imgui.ImVec2(0, h)):
+            imgui.open_popup("##sel_sets_popup")
+
+        if imgui.begin_popup("##sel_sets_popup"):
+            imgui.set_next_item_width(140)
+            ch, nm = imgui.input_text("##save_name", self._save_name_buffer)
+            if ch:
+                self._save_name_buffer = nm
+            imgui.same_line()
+            if imgui.button("Kaydet"):
+                if self._save_name_buffer.strip():
+                    sm.save_selection(self._save_name_buffer.strip())
+            sets = getattr(sm, "named_selections", {}) or {}
+            if sets:
+                imgui.separator()
+                for name in sorted(sets.keys()):
+                    if imgui.selectable(f"{name} ({len(sets[name])})##ld_{name}")[0]:
+                        sm.load_selection(name)
+            imgui.end_popup()
+
+        # Undo / Redo
+        can_undo = bool(sm.cmd_mgr.can_undo) if sm.cmd_mgr else False
+        can_redo = bool(sm.cmd_mgr.can_redo) if sm.cmd_mgr else False
+        imgui.same_line()
+        imgui.text_disabled("|")
+        imgui.same_line()
+        if not can_undo:
+            imgui.begin_disabled()
+        if imgui.button("↶##sel_undo", imgui.ImVec2(h, h)):
+            sm.undo()
+        if not can_undo:
+            imgui.end_disabled()
+
+        imgui.same_line()
+        if not can_redo:
+            imgui.begin_disabled()
+        if imgui.button("↷##sel_redo", imgui.ImVec2(h, h)):
+            sm.redo()
+        if not can_redo:
+            imgui.end_disabled()

@@ -8,6 +8,7 @@ from typing import Any, Callable
 from app.commands.base import BulkPlan, CommandMeta, CommandResult
 from app.commands.registry import command, factory
 from app.settings.categories import Category
+from domain.element import Point
 
 
 @dataclass
@@ -118,7 +119,10 @@ def _add_node(app, cmd: AddNode) -> CommandResult:
         res = ctrl.create("node", {"x": cmd.x, "y": cmd.y, "z": cmd.z, "label": cmd.label, "restraint": cmd.restraint})
         return CommandResult(handled=res.ok, geometry_dirty=res.ok, message=res.message)
     from domain.element import Node
-    node = Node(cmd.x, cmd.y, cmd.z, label=cmd.label or None, restraint=cmd.restraint)
+
+    lbl = cmd.label or ""
+    node = Node(point=Point(cmd.x, cmd.y, cmd.z, label=lbl), label=lbl, restraint=cmd.restraint)
+
     app.current_project.math_model.add_node(node)
     return CommandResult(handled=True, geometry_dirty=True, message=f"Node eklendi: {node.unique_id}")
 
@@ -452,3 +456,249 @@ def _f_replicate(args: list[str]):
     if count < 1:
         return None
     return ReplicateSelected(dx=float(args[0]), dy=float(args[1]), dz=float(args[2]), count=count)
+
+# ============================================================================
+# ETKİLEŞİMLİ TRANSFORM / REPLICATE / MOVE / MIRROR KOMUTLARI
+# ============================================================================
+@dataclass
+class InteractiveReplicate:
+    count: int = 1
+
+
+@dataclass
+class MoveElements:
+    dx: float | None = None
+    dy: float | None = None
+    dz: float | None = None
+
+
+@dataclass
+class MirrorElements:
+    copy: bool = True
+
+
+def _resolve_selected_elements(app) -> list[Any]:
+    eng = getattr(app, "engine", None)
+    sel_mgr = getattr(eng, "sel_mgr", None) if eng is not None else None
+    if sel_mgr is None:
+        return []
+    return list(sel_mgr.get_selected())
+
+
+@command(
+    InteractiveReplicate,
+    CommandMeta(
+        label="Çoğalt (Replicate - Etkileşimli)",
+        icon="rep",
+        category=Category.EDIT,
+        tooltip="Seçili elemanları baz ve hedef noktası seçerek çoğaltır",
+        visible_in_ui=True,
+    ),
+)
+def _interactive_replicate(app, cmd: InteractiveReplicate) -> CommandResult:
+    from app.services.pick_service import (
+        PickContext,
+        PickStep,
+        make_translation_ghost_preview,
+    )
+
+    pick = getattr(app, "pick_service", None)
+    ctrl = getattr(app, "edit_controller", None)
+    if pick is None or ctrl is None:
+        return CommandResult(handled=False, message="PickService veya EditController yok.", level="warn")
+
+    count = max(1, int(cmd.count))
+    selected = _resolve_selected_elements(app)
+    steps: list[PickStep] = []
+    if not selected:
+        steps.append(PickStep(kind="elements", prompt="Çoğaltılacak elemanları seçin (Onay: Enter/Sağ Tık)"))
+    steps.extend([
+        PickStep(kind="point", prompt="Baz noktasını (From) seçin"),
+        PickStep(kind="point", prompt=f"Hedef noktasını (To) seçin [{count} kopya]"),
+    ])
+
+    def _on_done(ctx: PickContext) -> None:
+        elems = list(ctx.elements)
+        if not elems or len(ctx.points) < 2:
+            return
+        dx, dy, dz = ctx.vector
+        res = ctrl.replicate(elems, dx=dx, dy=dy, dz=dz, count=count, select_created=True)
+        if res.ok:
+            app.put_command(RefreshGeometry())
+        from app.services.pick_service import notify
+        notify(app, res.message, "success" if res.ok else "warn")
+
+    pick.pick_workflow(
+        steps=steps,
+        on_done=_on_done,
+        title=f"Replicate ({count}x)",
+        initial_elements=selected,
+        preview_fn=make_translation_ghost_preview(count=count),
+    )
+    return CommandResult(handled=True)
+
+
+@command(
+    MoveElements,
+    CommandMeta(
+        label="Taşı (Move)",
+        icon="move",
+        category=Category.EDIT,
+        default_shortcut="M",
+        quick=True,
+        tooltip="Seçili elemanları taşır",
+        visible_in_ui=True,
+    ),
+)
+def _move_elements(app, cmd: MoveElements) -> CommandResult:
+    from app.commands.transform_math import translation
+    from app.services.pick_service import (
+        PickContext,
+        PickStep,
+        make_translation_ghost_preview,
+    )
+
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is None:
+        return CommandResult(handled=False)
+
+    # Sayısal vektör doğrudan verilmişse (komut satırı / makro) hemen uygula
+    if cmd.dx is not None and cmd.dy is not None:
+        selected = _resolve_selected_elements(app)
+        if not selected:
+            return CommandResult(handled=True, message="Seçili eleman yok.", level="warn")
+        dz = float(cmd.dz or 0.0)
+        res = ctrl.transform(selected, translation(float(cmd.dx), float(cmd.dy), dz), label="Taşı")
+        return CommandResult(
+            handled=True,
+            geometry_dirty=res.ok,
+            message=res.message,
+            level="success" if res.ok else "warn",
+        )
+
+    pick = getattr(app, "pick_service", None)
+    if pick is None:
+        return CommandResult(handled=False)
+
+    selected = _resolve_selected_elements(app)
+    steps: list[PickStep] = []
+    if not selected:
+        steps.append(PickStep(kind="elements", prompt="Taşınacak elemanları seçin (Onay: Enter/Sağ Tık)"))
+    steps.extend([
+        PickStep(kind="point", prompt="Baz noktasını (From) seçin"),
+        PickStep(kind="point", prompt="Hedef noktasını (To) seçin"),
+    ])
+
+    def _on_done(ctx: PickContext) -> None:
+        elems = list(ctx.elements)
+        if not elems or len(ctx.points) < 2:
+            return
+        dx, dy, dz = ctx.vector
+        res = ctrl.transform(elems, translation(dx, dy, dz), label="Taşı")
+        if res.ok:
+            app.put_command(RefreshGeometry())
+        from app.services.pick_service import notify
+        notify(app, res.message, "success" if res.ok else "warn")
+
+    pick.pick_workflow(
+        steps=steps,
+        on_done=_on_done,
+        title="Taşı",
+        initial_elements=selected,
+        preview_fn=make_translation_ghost_preview(count=1),
+    )
+    return CommandResult(handled=True)
+
+
+@command(
+    MirrorElements,
+    CommandMeta(
+        label="Aynala (Mirror)",
+        icon="mirror",
+        category=Category.EDIT,
+        tooltip="Seçili elemanları seçilen iki nokta eksenine göre aynalar",
+        visible_in_ui=True,
+    ),
+)
+def _mirror_elements(app, cmd: MirrorElements) -> CommandResult:
+    import numpy as np
+    from app.services.pick_service import (
+        PickContext,
+        PickStep,
+        make_mirror_ghost_preview,
+    )
+
+    pick = getattr(app, "pick_service", None)
+    ctrl = getattr(app, "edit_controller", None)
+    if pick is None or ctrl is None:
+        return CommandResult(handled=False)
+
+    selected = _resolve_selected_elements(app)
+    steps: list[PickStep] = []
+    if not selected:
+        steps.append(PickStep(kind="elements", prompt="Aynalanacak elemanları seçin (Onay: Enter/Sağ Tık)"))
+    steps.extend([
+        PickStep(kind="point", prompt="Ayna ekseni 1. noktasını seçin"),
+        PickStep(kind="point", prompt="Ayna ekseni 2. noktasını seçin"),
+    ])
+
+    def _on_done(ctx: PickContext) -> None:
+        elems = list(ctx.elements)
+        if not elems or len(ctx.points) < 2:
+            return
+        p0 = np.array([ctx.points[0].x, ctx.points[0].y, ctx.points[0].z], dtype=float)
+        p1 = np.array([ctx.points[1].x, ctx.points[1].y, ctx.points[1].z], dtype=float)
+        axis = p1 - p0
+        norm = float(np.linalg.norm(axis))
+        if norm < 1e-6:
+            return
+        u = axis / norm
+        up = np.array([0.0, 0.0, 1.0]) if abs(u[2]) < 0.99 else np.array([1.0, 0.0, 0.0])
+        n = np.cross(u, up)
+        n /= float(np.linalg.norm(n))
+
+        def _mirror_fn(pt):
+            v = np.array([float(pt.x), float(pt.y), float(pt.z)], dtype=float) - p0
+            r = np.array([float(pt.x), float(pt.y), float(pt.z)], dtype=float) - 2.0 * float(np.dot(v, n)) * n
+            return (float(r[0]), float(r[1]), float(r[2]))
+
+        if cmd.copy:
+            res = ctrl.copy(elems, [_mirror_fn], select_created=True, label="Aynala")
+        else:
+            res = ctrl.transform(elems, _mirror_fn, label="Aynala")
+        if res.ok:
+            app.put_command(RefreshGeometry())
+        from app.services.pick_service import notify
+        notify(app, res.message, "success" if res.ok else "warn")
+
+    pick.pick_workflow(
+        steps=steps,
+        on_done=_on_done,
+        title="Aynala",
+        initial_elements=selected,
+        preview_fn=make_mirror_ghost_preview(copy=cmd.copy),
+    )
+    return CommandResult(handled=True)
+
+
+@factory("move")
+def _f_move(args: list[str]):
+    if not args:
+        return MoveElements()
+    if len(args) in (2, 3):
+        from app.commands.registry import _can_parse_scalar
+        if all(_can_parse_scalar(a, float) for a in args):
+            return MoveElements(
+                dx=float(args[0]),
+                dy=float(args[1]),
+                dz=float(args[2]) if len(args) == 3 else 0.0,
+            )
+    return None
+
+
+@factory("mirror")
+def _f_mirror(args: list[str]):
+    keep = True
+    if args and args[0].lower() in ("move", "false", "0"):
+        keep = False
+    return MirrorElements(copy=keep)

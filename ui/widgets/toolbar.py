@@ -11,6 +11,10 @@ from app.settings.categories import category_label
 from core.units import UnitSystem
 from ui.widgets.icon_manager import IconManager
 
+from logging_config import CadLogger
+logger = CadLogger.get(__name__)
+
+
 KEY_MAP = {
     "NewProject": "new_project",
     "OpenProject": "open_project",
@@ -83,7 +87,7 @@ class Toolbar:
 
         self._tex_cache.clear()
         for s in self._specs:
-            # print(s)
+            # logger.debug(s)
             if s.icon and s.icon not in self._tex_cache:
                 tex = self.icon_mgr.get_texture(s.icon)
                 self._tex_cache[s.icon] = tex[0] if tex else None
@@ -93,8 +97,10 @@ class Toolbar:
 
     def _fire(self, key: str) -> None:
         spec = self._by_key.get(key)
+        print("key:", key)
         if spec is None:
             return
+        print("spec:", spec)
         if spec.is_panel and spec.panel_name:
             self._put(cmd.TogglePanel(spec.panel_name))
             return

@@ -21,26 +21,47 @@ DEFAULT_PALETTE = [
     (0.60, 0.35, 0.90), (0.90, 0.35, 0.70), (0.60, 0.40, 0.20),
 ]
 
-RESTRAINT_PRESETS = {
-    "Serbest":  (False, False, False, False, False, False),
-    "Mafsal":   (True,  True,  True,  False, False, False),
-    "Kayıcı":   (False, False, True,  False, False, False),
-    "Ankastre": (True,  True,  True,  True,  True,  True),
+PRESETS = {
+    "restraints": {
+        "Serbest":  {"ux": False, "uy": False, "uz": False,
+                     "rx": False, "ry": False, "rz": False},
+        "Mafsal":   {"ux": True,  "uy": True,  "uz": True,
+                     "rx": False, "ry": False, "rz": False},
+        "Ankastre": {"ux": True,  "uy": True,  "uz": True,
+                     "rx": True,  "ry": True,  "rz": True},
+    },
+
+    "cardinal": {
+        "Center": 10,
+        "Top Left": 1,
+        "Top Center": 2,
+        "Top Right": 3,
+    },
 }
 
-PICKER_SCHEMAS = {
+VECTOR_SCHEMAS = {
     "restraint": {
-        "components": [("ux", "UX"), ("uy", "UY"), ("uz", "UZ"), ("rx", "RX"), ("ry", "RY"), ("rz", "RZ")],
-        "presets": RESTRAINT_PRESETS,
+        "components": [
+            ("ux", "UX"), ("uy", "UY"), ("uz", "UZ"),
+            ("rx", "RX"), ("ry", "RY"), ("rz", "RZ"),
+        ],
+        "presets": "restraints",
     },
+
     "spring": {
-        "components": [("u1", "U1"), ("u2", "U2"), ("u3", "U3"), ("r1", "R1"), ("r2", "R2"), ("r3", "R3")],
+        "components": [
+            ("u1", "U1"), ("u2", "U2"), ("u3", "U3"),
+            ("r1", "R1"), ("r2", "R2"), ("r3", "R3"),
+        ],
     },
+
     "mass": {
-        "components": [("m1", "M1"), ("m2", "M2"), ("m3", "M3"), ("i1", "I1"), ("i2", "I2"), ("i3", "I3")],
+        "components": [
+            ("m1", "M1"), ("m2", "M2"), ("m3", "M3"),
+            ("i1", "I1"), ("i2", "I2"), ("i3", "I3"),
+        ],
     },
 }
-
 
 @dataclass
 class Field:
@@ -72,6 +93,7 @@ class Group:
     fields: list[Field] = field(default_factory=list)
     default_open: bool = False
     actions: list[Action | tuple] = field(default_factory=list)
+    items: list["Field | Table"] = field(default_factory=list)   # ← yeni
 
 @dataclass
 class Table:
@@ -102,23 +124,6 @@ def _put_cmd(app, command) -> None:
     if app is not None and hasattr(app, "put_command") and command is not None:
         app.put_command(command)
 
-
-PANEL_LINKS: dict[str, list[tuple[str, str, str]]] = {
-    # "Node":    [("joint_load", "Yük / Kütle", "⚡")],
-    # "Point":   [("joint_load", "Yük / Kütle", "⚡")],
-    "Frame":   [("frame_load", "Çubuk Yükleri", "⚡"), ("definition", "Kesit Tanımları", "⚙")],
-    "Link":    [("definition", "Link Tanımları", "⚙")],
-    "Area":    [("load_assign", "Alan Yükleri", "⚡")],
-    "Polygon": [
-        ("polygon_properties", "Poligon Paneli", "⬡"),
-        ("polygon_frame_assoc", "Frame Assoc", "⛓"),
-        ("polygon_assign_load", "Yük Ata", "⚡"),
-        ("polygon_frame_transfer", "Yük Aktarımı", "⇄"),
-    ],
-    "Solid":   [("definition", "Malzeme Tanımları", "⚙")],
-}
-
-
 def _common_header() -> Group:
     return Group(
         title="Genel",
@@ -132,6 +137,7 @@ def _common_header() -> Group:
         ],
         default_open=True,
     )
+
 
 def _strip_optional(tp):
     origin = _get_origin(tp)

@@ -13,10 +13,14 @@ from data.enums import PolygonType
 from domain.definition import WindDirectionResult
 from logging_config import CadLogger
 from tools.wind_scene_adapter import WindSceneAdapter
-from ui.base.panel_base import Category, PanelBase
+from app.settings.categories import Category, PanelBase
+from ui.helpers.panel_actions import action_button, draw_apply_bar
 
 logger = CadLogger.get(__name__)
 
+class EngineMock:
+    def __init__(self, **kwargs: Any) -> None:
+        self.__dict__.update(kwargs)
 
 class WindAnalysisPanel(PanelBase):
     panel_name = "wind"
@@ -24,8 +28,6 @@ class WindAnalysisPanel(PanelBase):
     category = Category.LOADS
     quick = True
     context = ()
-    uses_draft = False
-    show_apply_bar = True
 
     width = 800
     height = 600
@@ -97,6 +99,12 @@ class WindAnalysisPanel(PanelBase):
     # Ana Çizim
     # ------------------------------------------------------------------
     def draw_content(self) -> None:
+        draw_apply_bar(
+            self.has_pending_changes(),
+            self.on_apply_action,
+            self.on_reset_action,
+        )
+        imgui.separator()
         proj = self._resolve_project()
         if proj is None:
             imgui.text_colored(
@@ -212,16 +220,16 @@ class WindAnalysisPanel(PanelBase):
             if getattr(p, "_wind_selected", False)
         ]
         can_analyze = bool(directions) and bool(selected_surfaces)
-        if self.action_button("Analiz Et", width=120, enabled=can_analyze):
+        if action_button("Analiz Et", width=120, enabled=can_analyze):
             self._run_analysis_all(proj)
 
         imgui.same_line()
         has_dirs = bool(directions)
-        if self.action_button("Analizi Temizle", width=140, enabled=has_dirs):
+        if action_button("Analizi Temizle", width=140, enabled=has_dirs):
             self._reset_analysis()
 
         imgui.same_line()
-        if self.action_button("Hide##sp_hide", width=80, enabled=has_dirs):
+        if action_button("Hide##sp_hide", width=80, enabled=has_dirs):
             self._emit(cmd.ToggleZones(enabled=None))
 
     def _remove_direction(self, proj, key: str) -> None:
@@ -293,7 +301,7 @@ class WindAnalysisPanel(PanelBase):
             )
             self._assign_zones_to_polygons(proj, zones, surfaces, dir_key)
             WindSceneAdapter.store_zones(proj, dir_key, zones, engine_data, vec)
-            rec.engine = type("EngineMock", (), engine_data)()
+            rec.engine = EngineMock(**engine_data)
 
         if not self.selected_dir_key or self.selected_dir_key not in directions:
             self.selected_dir_key = list(directions.keys())[0]

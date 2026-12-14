@@ -3,96 +3,37 @@ from __future__ import annotations
 from enum import Enum
 import time
 
-from dataclasses import dataclass, field
-from typing import Any, Callable
-from ui.helpers.schemas import DEFAULT_PALETTE, PICKER_SCHEMAS, Field, Group, schema_for_object
+
+
+from domain.plane import Plane
+from ui.base.schema_panel import SchemaPanel
+
 from app.cad_app import CadApp
 import app.commands as cmd
 
 from imgui_bundle import imgui
 
 import app.commands as cmd
-from app.settings.categories import Category
-
-
-from ui.base.panel_base import PanelBase
 from tests.test_commands_audit import HeadlessEngineStub
 
 app = CadApp()
 app.engine = HeadlessEngineStub(app.current_project)
 
-p = r"D:\Program\cad4\examples\model1.cd4"
+p = r"D:\Program\cad4\examples\model6.cd4"
 app.put_command(cmd.OpenProject(path=p))
 app.tick(0.016)
 
 proj = app.current_project
-print("Project:", proj.scene.grid)
 mm= proj.math_model
-from itertools import islice
 
-liste= []
+if not proj.math_model.polygons:
+    raise RuntimeError("Polygon yok — test verisi eksik")
 
-liste.extend(list(islice(mm.nodes.values(), 3)))
-liste.extend(list(islice(mm.frames.values(), 2)))
-liste.extend(list(islice(mm.areas.values(), 2)))
-liste.extend(list(islice(mm.polygons.values(), 2)))
-
-app.engine.sel_mgr.select_multiple(liste)
-secili = list(app.engine.sel_mgr.get_selected())
-# print("secili:", secili)
-
-class TestPanel(PanelBase):
-    def __init__(self, app=None, **overrides):
-        super().__init__(app, **overrides)
-        self.active_type: str | None = None
-        self.visible = True
-
-    def draw_content(self) -> None:
-        self.draw_groups()
-
-    def draw_groups(self) -> None:
-        table_flags = (
-            imgui.TableFlags_.borders_inner_h
-            | imgui.TableFlags_.row_bg
-            | imgui.TableFlags_.sizing_stretch_prop
-            | imgui.TableFlags_.no_saved_settings
-        )
-        groups = [["a","a1"],["b","b1"]]
-        title= "title"
-        for gi, group in enumerate(groups):
-            flags = imgui.TreeNodeFlags_.default_open
-            if not imgui.collapsing_header(f"{title}##grp_{gi}", flags):
-                continue
-            imgui.push_id(f"grp_{gi}")
-            try:
-                if imgui.begin_table(f"##schema_tbl_{gi}", 3, table_flags):
-                    imgui.table_setup_column("Alan", imgui.TableColumnFlags_.width_fixed, 125.0)
-                    imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_stretch)
-                    imgui.table_setup_column("Birim", imgui.TableColumnFlags_.width_fixed, 55.0)
-                    self.draw_field()
-                    imgui.end_table()
-            finally:
-                imgui.pop_id()
-
-    def draw_field(self) -> None:
-        label= "test"
-        key= "t_key"
-        imgui.table_next_row()
-        imgui.push_id(f"multi_{self.active_type}_{key}")
-        try:
-            imgui.table_set_column_index(0)
-            imgui.align_text_to_frame_padding()
-            imgui.text(label)
-
-            imgui.table_set_column_index(1)
-            imgui.text("2")
-            imgui.set_next_item_width(-1)
-
-
-            imgui.table_set_column_index(2)
-            imgui.text("3")
-        finally:
-            imgui.pop_id()
+polygon = next(iter(proj.math_model.polygons.values()))
+plane = Plane()
+panel = SchemaPanel(app,)
+panel.visible = True
+panel.set_target(plane)
     
 
 def frame():
@@ -125,7 +66,7 @@ def frame():
     target_dt = 1.0 / 60.0
     last_time = time.perf_counter()
 
-    panel = TestPanel(app)
+    
 
     
 

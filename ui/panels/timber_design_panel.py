@@ -26,8 +26,6 @@ class TimberDesignPanel(PanelBase):
     category = Category.TOOLS
     menu_label = "Ahşap Tahkik"
     icon = "check"
-    uses_draft = False
-    show_apply_bar = False
     width = 1040
     height = 760
     pos_first_use = (190, 95)

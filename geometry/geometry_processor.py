@@ -23,15 +23,49 @@ class ProcessedGeometry:
 
 
 class GeometryProcessor:
+    @staticmethod
+    def _merge_unique(*buckets) -> list:
+        result = []
+        seen_ids = set()
+        seen_objects = set()
+        for bucket in buckets:
+            if bucket is None:
+                continue
+            elements = bucket.values() if hasattr(bucket, "values") else bucket
+            for element in elements:
+                uid = getattr(element, "unique_id", None)
+                identity = id(element)
+                if uid is not None and uid in seen_ids:
+                    continue
+                if identity in seen_objects:
+                    continue
+                if uid is not None:
+                    seen_ids.add(uid)
+                seen_objects.add(identity)
+                result.append(element)
+        return result
+
     @classmethod
     def process(cls, scene, plane=None, math_model=None) -> ProcessedGeometry:
         grid_axes = cls.process_grid_axes(scene.grid, plane)
 
         # 1) Saf Geometri (Scene)
-        raw_points = list(getattr(scene, "points", {}).values())
-        raw_lines = list(getattr(scene, "lines", {}).values())
-        raw_polygons = list(getattr(scene, "polygons", {}).values())
-        raw_solids = list(getattr(scene, "solids", {}).values())
+        raw_points = cls._merge_unique(
+            getattr(scene, "points", {}),
+            getattr(math_model, "points", {}) if math_model is not None else {},
+        )
+        raw_lines = cls._merge_unique(
+            getattr(scene, "lines", {}),
+            getattr(math_model, "lines", {}) if math_model is not None else {},
+        )
+        raw_polygons = cls._merge_unique(
+            getattr(scene, "polygons", {}),
+            getattr(math_model, "polygons", {}) if math_model is not None else {},
+        )
+        raw_solids = cls._merge_unique(
+            getattr(scene, "solids", {}),
+            getattr(math_model, "solids", {}) if math_model is not None else {},
+        )
 
         points = cls.process_nodes(raw_points, plane)
         lines = cls.process_lines(raw_lines, plane)

@@ -25,8 +25,6 @@ class SteelDesignPanel(PanelBase):
     category = Category.TOOLS
     menu_label = "Çelik Tahkik (ÇYTHYEDY)"
     icon = "check"
-    uses_draft = False
-    show_apply_bar = False
     width = 740
     height = 460
     pos_first_use = (180, 90)

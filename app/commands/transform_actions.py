@@ -142,7 +142,7 @@ class _CloneAction(EditAction):
             node_map: dict[Any, Any] = {}
             for n in nodes:
                 x, y, z = fn((float(n.x), float(n.y), float(n.z)))
-                cloned = Node(x, y, z, restraint=copy.copy(getattr(n, "restraint", None)))
+                cloned = Node(point=Point(x, y, z), restraint=copy.copy(getattr(n, "restraint", None)))
                 if _add_to_scene(self.scene, cloned) is not False:
                     node_map[n.unique_id] = cloned
                     self.created_nodes.append(cloned)

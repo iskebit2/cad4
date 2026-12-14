@@ -6,7 +6,7 @@ from collections import deque
 
 from imgui_bundle import imgui
 
-from ui.base.panel_base import Category, PanelBase
+from app.settings.categories import Category, PanelBase
 
 
 # ANSI benzeri renk paleti
@@ -29,9 +29,6 @@ class CommandPanel(PanelBase):
     menu_label = "Command Panel"
     icon = "⌨"
     context = ()
-    uses_draft = False
-    show_apply_bar = False
-    use_standard_layout = True
 
     width = 760
     height = 420
@@ -144,6 +141,11 @@ class CommandPanel(PanelBase):
             imgui.set_scroll_here_y(1.0)
 
         imgui.end_child()
+
+    def draw_content(self) -> None:
+        self.draw_header()
+        imgui.separator()
+        self.draw_settings()
 
     # ------------------------------------------------------------------
     # Çıktı alanı — Ctrl+Click link desteği

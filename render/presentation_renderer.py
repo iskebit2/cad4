@@ -1,5 +1,6 @@
 # render/presentation_renderer.py
 from __future__ import annotations
+from utils.geometry_utils import get_plane_frame
 
 import ctypes
 import math
@@ -305,8 +306,8 @@ class PresentationRenderer:
         stride = 6 * 4
         glEnableVertexAttribArray(0)
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(12))
+        glEnableVertexAttribArray(2)
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(12))
         glBindVertexArray(0)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         self.zone_vcount = len(verts) // 6
@@ -446,7 +447,7 @@ class PresentationRenderer:
                     continue
                 if len(getattr(a, "nodes", ())) < 3:
                     continue
-                center, u, v, n = a.get_plane_frame()
+                center, u, v, n = get_plane_frame(a)
                 _emit(glm.mat3(u, v, n), center)
 
         # Polygons are owned by MathModel.
@@ -464,7 +465,7 @@ class PresentationRenderer:
                 continue
             if hasattr(p, "is_valid") and not p.is_valid():
                 continue
-            center, u, v, n = p.get_plane_frame()
+            center, u, v, n = get_plane_frame(p)
             _emit(glm.mat3(u, v, n), center)
 
         glBindVertexArray(0)

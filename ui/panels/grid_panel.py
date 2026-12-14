@@ -10,7 +10,7 @@ import app.commands as cmd
 from core.units import Dimension, UnitSystem, convert_value, unit_change_event
 from domain.definition import StoryDefinition
 from domain.grid import Grid, ObliqueAxis
-from ui.base.panel_base import Category, PanelBase
+from app.settings.categories import Category, PanelBase
 from viewport.viewport import ViewUCS, ViewVolume
 
 _FLOAT_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
@@ -32,8 +32,6 @@ class GridPanel(PanelBase):
         self.width = 385
         self.height = 450
         self.pos_first_use = (180, 90)
-        self.uses_draft = False
-        self.show_apply_bar = False
 
         self._draft: dict[str, Any] | None = None
         self._obl: dict[str, Any] = self._blank_oblique()

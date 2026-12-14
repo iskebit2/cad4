@@ -49,12 +49,18 @@ class ViewportPanel:
                           and self.host.app.engine.scene.show_local_axes)),
             ("grid", "grid", "Grid",
              lambda: cmd.ToggleRenderFlag(
-                 "grid", not bool(self.host.app.engine.show.get("grid", True))),
-             lambda: bool(self.host.app.engine.show.get("grid", True))),
+                 "grid",
+                 not bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("grid", True)),
+                 target=name,
+             ),
+             lambda: bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("grid", True))),
             ("plane", "plane", "Plane",
              lambda: cmd.ToggleRenderFlag(
-                 "plane", not bool(self.host.app.engine.show.get("plane", True))),
-             lambda: bool(self.host.app.engine.show.get("plane", True))),
+                 "plane",
+                 not bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("plane", True)),
+                 target=name,
+             ),
+             lambda: bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("plane", True))),
             ("render", "render", "Render modu (Shaded / Simple)",
              lambda: cmd.ToggleRenderMode(target=name),
              lambda: bool((self.manager.get(name) is not None)
@@ -72,6 +78,9 @@ class ViewportPanel:
                      "live": True,
                  },
              ),
+             None),
+             ("reset_view", "refresh", "Varsayılan Görünüm (Sıfırla)",
+             lambda: cmd.ResetViewport(target=name),
              None),
         ]
 
@@ -269,25 +278,36 @@ class ViewportPanel:
             imgui.end_popup()
 
         # --- Plane ---
-        cuts = list(proj.section_cuts.keys()) if hasattr(proj, "section_cuts") else []
+        raw_planes = getattr(proj, "planes", None)
+        if isinstance(raw_planes, dict):
+            plane_items = list(raw_planes.items())                # [(name, Plane), ...]
+        else:
+            plane_items = []
+
         label = "P"
         if vp is not None and vp.source_kind == "plane" and vp.source_plane:
-            label = vp.source_plane[:6]
+            label = str(vp.source_plane)[:6]
+
         if imgui.button(f"{label}##vp_plane_{self.viewport_name}",
                         imgui.ImVec2(-1, self._BTN_H)):
             imgui.open_popup(f"##vp_plane_popup_{self.viewport_name}")
         if imgui.is_item_hovered():
-            imgui.set_tooltip("Kesit düzlemi seç")
+            imgui.set_tooltip("Düzlem seç")
+
         if imgui.begin_popup(f"##vp_plane_popup_{self.viewport_name}"):
-            if not cuts:
-                imgui.text_disabled("Section cut yok")
-            for name in cuts:
-                sel = (vp is not None and vp.source_plane == name)
-                if imgui.menu_item(name, "", sel)[0]:
-                    sc = proj.section_cuts.get(name)
-                    plane = self._section_cut_to_plane(sc, proj)
-                    if plane is not None:
-                        vp.apply_plane(plane)
+            if not plane_items:
+                imgui.text_disabled("Plane yok")
+            for name, plane in plane_items:
+                name_str = str(getattr(plane, "name", name) or name)
+                sel = (vp is not None and vp.source_plane == name_str)
+                if imgui.menu_item(name_str, "", sel)[0]:
+                    if vp is not None:
+                        plane.apply_to_viewport(vp)              # ← doğru çağrı
+                        if hasattr(vp, "source_kind"):
+                            vp.source_kind = "plane"
+                        if hasattr(vp, "source_plane"):
+                            vp.source_plane = name_str
+                    imgui.close_current_popup()
             imgui.end_popup()
         
     # ------------------------------------------------------------------

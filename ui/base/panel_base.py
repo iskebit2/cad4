@@ -1,41 +1,19 @@
 # ui/base/panel_base.py
 from __future__ import annotations
 
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterable
 
 from imgui_bundle import imgui
 
 from app.settings.categories import Category
 
 _STATUS_COLORS = {
-    "info": imgui.ImVec4(0.6, 0.8, 0.6, 1.0),
-    "warn": imgui.ImVec4(1.0, 0.6, 0.3, 1.0),
+    "info":  imgui.ImVec4(0.6, 0.8, 0.6, 1.0),
+    "warn":  imgui.ImVec4(1.0, 0.6, 0.3, 1.0),
     "error": imgui.ImVec4(1.0, 0.4, 0.4, 1.0),
 }
 _DEFAULT_STATUS_COLOR = imgui.ImVec4(0.7, 0.7, 0.7, 1.0)
-
-
-def draw_apply_bar(dirty: bool, on_apply: Callable[[], None], on_reset: Callable[[], None]) -> None:
-    imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(6, 4))
-    col = (1.0, 0.75, 0.3, 1.0) if dirty else (0.6, 0.6, 0.6, 1.0)
-    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(*col))
-    imgui.text("● Değişiklik var" if dirty else "○ Değişiklik yok")
-    imgui.pop_style_color()
-    imgui.same_line()
-    avail = imgui.get_content_region_avail().x
-    btn_w = 90.0
-    if avail > btn_w * 2 + 12:
-        imgui.set_cursor_pos_x(imgui.get_cursor_pos_x() + avail - btn_w * 2 - 12)
-    imgui.begin_disabled(not dirty)
-    if imgui.button("Apply", imgui.ImVec2(btn_w, 0)):
-        on_apply()
-    imgui.end_disabled()
-    imgui.same_line()
-    imgui.begin_disabled(not dirty)
-    if imgui.button("Reset", imgui.ImVec2(btn_w, 0)):
-        on_reset()
-    imgui.end_disabled()
-    imgui.pop_style_var()
 
 
 class PanelBase:
@@ -49,12 +27,18 @@ class PanelBase:
     shortcut: str | None = None
     context: tuple[str, ...] = ()
 
-    app = None
-    visible: bool = False
-    width: int = 480
-    height: int = 600
+    width: int = 400
+    height: int = 800
     pos_first_use: tuple[float, float] | None = (20.0, 20.0)
     default_pos: tuple[float, float] | None = (20.0, 20.0)
+
+    as_toolbar: bool = False
+    toolbar_height: int = 26
+    toolbar_width: int = 560
+    desc: str | None = None
+
+    uses_draft: bool = False
+    show_apply_bar: bool = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -62,12 +46,31 @@ class PanelBase:
             cls.__abstract__ = False
 
     def __init__(self, app=None, **overrides):
+        self._table_seq = 0
         self.app = app
         self.visible = False
-        for k, v in overrides.items():
-            setattr(self, k, v)
+        for key, value in overrides.items():
+            setattr(self, key, value)
 
-    def open(self, **kw) -> None:
+    def _scope_key(self) -> str:
+        return self.panel_name or type(self).__name__
+
+    def _resolve_project(self):
+        project = getattr(self, "project", None)
+        if project is not None:
+            return project
+        if self.app is None:
+            return None
+        project = getattr(self.app, "draft_project", None)
+        if project is not None:
+            return project
+        project = getattr(self.app, "current_project", None)
+        if project is not None:
+            return project
+        service = getattr(self.app, "project_service", None)
+        return getattr(service, "project", None) if service is not None else None
+
+    def open(self, **kwargs) -> None:
         self.visible = True
 
     def close(self) -> None:
@@ -85,28 +88,251 @@ class PanelBase:
     def draw(self) -> None:
         if not self.visible:
             return
-        imgui.set_next_window_size(imgui.ImVec2(self.width, self.height), imgui.Cond_.first_use_ever)
-        if self.pos_first_use:
-            imgui.set_next_window_pos(imgui.ImVec2(*self.pos_first_use), imgui.Cond_.first_use_ever)
-        expanded, opened = imgui.begin(f"{self.title}###{self.panel_name or id(self)}", True)
-        if not opened:
-            imgui.end()
-            self.close()
+        if self.as_toolbar:
+            self._draw_as_toolbar()
             return
-        if expanded:
-            self.draw_content()
-        imgui.end()
+
+        imgui.set_next_window_size(
+            imgui.ImVec2(float(self.width), float(self.height)),
+            imgui.Cond_.first_use_ever,
+        )
+        if self.pos_first_use:
+            imgui.set_next_window_pos(
+                imgui.ImVec2(float(self.pos_first_use[0]), float(self.pos_first_use[1])),
+                imgui.Cond_.first_use_ever,
+            )
+
+        win_id = f"{self.title}###{self._scope_key()}"
+        expanded, opened = imgui.begin(win_id, True)
+        try:
+            if not opened:
+                self.close()
+                return
+            if expanded:
+                self._table_seq = 0
+                self.draw_content()
+        finally:
+            imgui.end()
+
+    def _draw_as_toolbar(self) -> None:
+        imgui.set_next_window_size(
+            imgui.ImVec2(float(self.toolbar_width), float(self.toolbar_height + 22)),
+            imgui.Cond_.first_use_ever,
+        )
+        if self.pos_first_use:
+            imgui.set_next_window_pos(
+                imgui.ImVec2(float(self.pos_first_use[0]), float(self.pos_first_use[1])),
+                imgui.Cond_.first_use_ever,
+            )
+
+        imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(4.0, 2.0))
+        imgui.push_style_var(imgui.StyleVar_.frame_padding, imgui.ImVec2(4.0, 2.0))
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(3.0, 2.0))
+        flags = (
+            imgui.WindowFlags_.no_scrollbar
+            | imgui.WindowFlags_.no_scroll_with_mouse
+            | imgui.WindowFlags_.always_auto_resize
+        )
+        win_id = f"{self.title}###{self._scope_key()}"
+        expanded, opened = imgui.begin(win_id, True, flags)
+        try:
+            if not opened:
+                self.close()
+                return
+            if expanded:
+                self._table_seq = 0
+                self.draw_toolbar_content()
+        finally:
+            imgui.end()
+            imgui.pop_style_var(3)
+
+    def draw_toolbar_content(self) -> None:
+        self.draw_content()
 
     def draw_content(self) -> None:
         pass
-
-    def _resolve_project(self):
-        if self.app is None:
-            return None
-        return getattr(self.app, "draft_project", None) or getattr(self.app, "current_project", None)
 
     def section_label(self, text: str) -> None:
         imgui.text_colored(imgui.ImVec4(0.7, 0.8, 0.9, 1.0), text)
 
     def status_line(self, text: str, kind: str = "info") -> None:
         imgui.text_colored(_STATUS_COLORS.get(kind, _DEFAULT_STATUS_COLOR), text)
+
+    def action_button(self, label: str, width: float = 0.0, enabled: bool = True) -> bool:
+        if not enabled:
+            imgui.begin_disabled()
+        clicked = imgui.button(label, imgui.ImVec2(float(width), 0.0))
+        if not enabled:
+            imgui.end_disabled()
+        return bool(clicked and enabled)
+
+    def _refresh(self) -> None:
+        pass
+
+    def _put(self, command) -> None:
+        if command is not None and self.app is not None and hasattr(self.app, "put_command"):
+            self.app.put_command(command)
+
+    def _text(self, text: str) -> None:
+        imgui.text(str(text))
+
+    def _header(self, text: str) -> None:
+        imgui.spacing()
+        imgui.text_colored(imgui.ImVec4(0.75, 0.85, 1.0, 1.0), text)
+        imgui.separator()
+
+    def _separator(self) -> None:
+        imgui.spacing()
+        imgui.separator()
+
+    def _info(self, label: str, value: str) -> None:
+        imgui.text_disabled(f"{label}:")
+        imgui.same_line()
+        imgui.text(str(value))
+
+    def _float(
+        self,
+        label: str,
+        value,
+        step: float = 0.1,
+        fmt: str = "%.3f",
+        on_change: Callable[[float], None] | None = None,
+    ) -> None:
+        imgui.text(label)
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        changed, v = imgui.input_float(
+            f"##float_{self._scope_key()}_{label}", float(value or 0.0), step, step * 10, fmt
+        )
+        if changed and on_change is not None:
+            on_change(v)
+
+    def _int(
+        self,
+        label: str,
+        value,
+        step: int = 1,
+        on_change: Callable[[int], None] | None = None,
+    ) -> None:
+        imgui.text(label)
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        changed, v = imgui.input_int(
+            f"##int_{self._scope_key()}_{label}", int(value or 0), step
+        )
+        if changed and on_change is not None:
+            on_change(v)
+
+    def _text_input(
+        self,
+        label: str,
+        value: str,
+        on_change: Callable[[str], None] | None = None,
+    ) -> None:
+        imgui.text(label)
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        changed, v = imgui.input_text(
+            f"##str_{self._scope_key()}_{label}", str(value or "")
+        )
+        if changed and on_change is not None:
+            on_change(v)
+
+    def _checkbox(
+        self,
+        label: str,
+        value: bool,
+        on_change: Callable[[bool], None] | None = None,
+    ) -> None:
+        changed, v = imgui.checkbox(f"{label}##chk_{self._scope_key()}_{label}", bool(value))
+        if changed and on_change is not None:
+            on_change(v)
+
+    def _combo(
+        self,
+        label: str,
+        items: list[str],
+        value: str,
+        on_change: Callable[[str], None] | None = None,
+    ) -> None:
+        if not items:
+            imgui.text_disabled(f"{label}: seçenek yok")
+            return
+        idx = items.index(value) if value in items else 0
+        imgui.text(label)
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        changed, sel = imgui.combo(f"##combo_{self._scope_key()}_{label}", idx, items)
+        if changed and on_change is not None:
+            on_change(items[sel])
+
+    @contextmanager
+    def _columns(self, n: int):
+        imgui.columns(n, f"##cols_{self._scope_key()}", border=False)
+        try:
+            yield
+        finally:
+            imgui.columns(1)
+
+    def _button_row(self, buttons: Iterable[tuple[str, Callable[[], None]]]) -> None:
+        first = True
+        for label, cb in buttons:
+            if not first:
+                imgui.same_line()
+            first = False
+            if imgui.button(f"{label}##btn_{self._scope_key()}_{label}"):
+                cb()
+
+    def _table(
+        self,
+        columns: list[str],
+        rows: list[list[Any]],
+        on_cell_click: Callable[[list, int], None] | None = None,
+        *,
+        height: float = 0.0,
+        action_col: int | None = None,
+    ) -> None:
+        if not rows:
+            imgui.text_disabled("(boş)")
+            return
+        n = max(1, len(columns))
+        flags = (
+            imgui.TableFlags_.borders_inner_h
+            | imgui.TableFlags_.row_bg
+            | imgui.TableFlags_.sizing_stretch_prop
+            | imgui.TableFlags_.no_saved_settings
+        )
+        if height > 0.0:
+            flags |= imgui.TableFlags_.scroll_y
+
+        self._table_seq += 1
+        tbl_id = f"##tbl_{self._scope_key()}_{self._table_seq}"
+        outer_size = imgui.ImVec2(0.0, float(height)) if height > 0.0 else imgui.ImVec2(0.0, 0.0)
+
+        if imgui.begin_table(tbl_id, n, flags, outer_size):
+            if height > 0.0:
+                imgui.table_setup_scroll_freeze(0, 1)
+            for ci, col in enumerate(columns):
+                if action_col is not None and ci == action_col:
+                    imgui.table_setup_column(col, imgui.TableColumnFlags_.width_fixed, 44.0)
+                else:
+                    imgui.table_setup_column(col)
+            imgui.table_headers_row()
+
+            for ri, row in enumerate(rows):
+                imgui.table_next_row()
+                for ci in range(n):
+                    imgui.table_set_column_index(ci)
+                    val = row[ci] if ci < len(row) else ""
+                    txt = "-" if val is None else str(val)
+
+                    if on_cell_click is not None and (action_col is None or ci == action_col):
+                        if action_col is not None and ci == action_col:
+                            if imgui.small_button(f"{txt}##act_{ri}_{ci}"):
+                                on_cell_click(row, ci)
+                        else:
+                            if imgui.selectable(f"{txt}##sel_{ri}_{ci}", False):
+                                on_cell_click(row, ci)
+                    else:
+                        imgui.text(txt)
+            imgui.end_table()

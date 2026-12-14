@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 from app.commands.base import BulkPlan, CommandManager, CommandResult, EditAction
 from core.selection_policy import SelectionMode
+from domain.element import Point
 
 
 def _copy_inspector_values(value: Any) -> Any:
@@ -243,7 +244,7 @@ class _ReplicateAction(EditAction):
 
             for el in self.elements:
                 if isinstance(el, Node):
-                    cloned = Node(el.x + ox, el.y + oy, el.z + oz)
+                    cloned = Node(point=Point(el.x + ox, el.y + oy, el.z + oz))
                     if _add_to_scene(self.scene, cloned) is not False:
                         node_map[el.unique_id] = cloned
                         self.created_nodes.append(cloned)

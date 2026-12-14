@@ -1,5 +1,6 @@
 # app/commands/domain.py
 from __future__ import annotations
+from utils.assoc_utils import refresh_polygon_assoc
 
 from dataclasses import dataclass, field
 from typing import Any
@@ -626,7 +627,7 @@ def _create_plane(app, cmd: CreatePlane) -> CommandResult:
 
     proj = getattr(app, "current_project", None)
     if proj is not None and getattr(proj, "math_model", None) is not None:
-        plane.refresh_assoc(proj.math_model)
+        refresh_polygon_assoc(plane, proj.math_model)
 
     _store_and_activate_plane(app, plane, activate=cmd.activate)
     return CommandResult(
@@ -649,17 +650,8 @@ def _create_plane_from_axis(app, cmd: CreatePlaneFromAxis) -> CommandResult:
     except ValueError as exc:
         return CommandResult(handled=False, message=f"Plane hatası: {exc}", level="error")
 
-    proj = getattr(app, "current_project", None)
-    if proj is not None and getattr(proj, "math_model", None) is not None:
-        plane.fit_to_math_model(proj.math_model)
-        plane.refresh_assoc(proj.math_model)
-
     _store_and_activate_plane(app, plane, activate=cmd.activate)
-    return CommandResult(
-        handled=True,
-        geometry_dirty=True,
-        message=f"Eksen düzlemi oluşturuldu: {plane.name}",
-    )
+    return CommandResult(handled=True, geometry_dirty=True, message=f"Eksen düzlemi oluşturuldu: {plane.name}")
 
 
 @command(CreatePlaneFromStory)
@@ -673,24 +665,14 @@ def _create_plane_from_story(app, cmd: CreatePlaneFromStory) -> CommandResult:
 
     d_minus = max(float(story.height), 0.0) + max(float(cmd.bottom_margin), 0.0)
     d_plus = max(float(cmd.top_margin), 0.0)
-    plane = Plane.from_axis_offset(
-        axis="z",
-        offset=float(story.elevation),
-        depth_minus=d_minus,
-        depth_plus=d_plus,
+    plane = Plane(
         name=f"Story_{story.name}",
-        filter_mode=SectionFilterMode.STRICT,
+        ucs=story.to_ucs(),
+        volume=story.to_view_volume(),
     )
-    if getattr(proj, "math_model", None) is not None:
-        plane.fit_to_math_model(proj.math_model)
-        plane.refresh_assoc(proj.math_model)
-
+    plane.volume.set_depth(d_minus, d_plus)
     _store_and_activate_plane(app, plane, activate=cmd.activate)
-    return CommandResult(
-        handled=True,
-        geometry_dirty=True,
-        message=f"Kat düzlemi oluşturuldu: {plane.name}",
-    )
+    return CommandResult(handled=True, geometry_dirty=True, message=f"Kat düzlemi oluşturuldu: {plane.name}")
 
 
 @command(RemovePlane)
@@ -739,7 +721,7 @@ def _set_plane_filter_mode(app, cmd: SetPlaneFilterMode) -> CommandResult:
     plane.set_filter_mode(mode)
     proj = getattr(app, "current_project", None)
     if proj is not None and getattr(proj, "math_model", None) is not None:
-        plane.refresh_assoc(proj.math_model)
+        refresh_polygon_assoc(plane, proj.math_model)
     return CommandResult(
         handled=True,
         geometry_dirty=True,

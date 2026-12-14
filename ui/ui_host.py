@@ -11,7 +11,7 @@ from app.commands.registry import get_registry
 from app.services.toolbar_builder import ToolbarBuilder
 from app.settings.layout_store import LayoutStore
 from app.settings.shortcut_store import ShortcutStore
-from assets.themes import _apply_dark_theme, _load_fonts
+from assets.themes import _apply_dark_theme, _load_fonts, apply_graphite_warm_theme
 from logging_config import CadLogger
 from ui.context_menu import ContextMenuManager
 from ui.context_resolvers import resolve_context
@@ -54,6 +54,7 @@ class UIHost:
         io.config_windows_move_from_title_bar_only = True
         _load_fonts(font_size=16)
         _apply_dark_theme()
+        # apply_graphite_warm_theme()
 
     def on_engine_ready(self) -> None:
         if self._initialized:

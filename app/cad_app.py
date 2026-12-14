@@ -22,12 +22,12 @@ from app.services.visibility_service import VisibilityService
 from app.services.wind_service import WindService
 from core.engine import Engine
 from domain.project import Project
-from logging_config import CadLogger
 from viewport.viewport_manager import ViewportManager
 
 if TYPE_CHECKING:
     from ui.ui_host import UIHost
 
+from logging_config import CadLogger
 logger = CadLogger.get(__name__)
 
 
@@ -40,8 +40,6 @@ class CadApp:
 
         self.command_queue: SimpleQueue[Any] = SimpleQueue()
         bind_app(self)
-
-        self.draft_project: Project | None = None
 
         self.project_service = ProjectService(self)
         self.draw_service = DrawService(self)
@@ -65,7 +63,8 @@ class CadApp:
 
         default_proj = Project.create_default() if hasattr(Project, "create_default") else Project()
         self.project_service.replace(default_proj, path=None, model_text="MODEL: YENİ SAHNE")
-        
+        self.last_result = ""
+
     @property
     def _modal(self):
         for svc in (self.pick_service, self.draw_service):
@@ -106,6 +105,7 @@ class CadApp:
 
         if not no_gl:
             eng.input.register(self.draw_service)
+            eng.input.register(eng.volume_edit_tool)
 
         self.edit_controller = (
             eng.tools.edit if eng.tools is not None
@@ -126,6 +126,13 @@ class CadApp:
     def attach_ui(self, ui_host: "UIHost") -> None:
         self.ui = ui_host
 
+    def tick(self, dt: float = 0.0) -> None:
+        self._drain_commands()
+        if self.engine is not None:
+            self.engine.tick()
+        if self.plane_service is not None and hasattr(self.plane_service, "tick"):
+            self.plane_service.tick()
+            
     def put_command(self, command: Any) -> None:
         if command is not None:
             logger.debug(f"[App] {command}")
@@ -140,10 +147,12 @@ class CadApp:
             return CommandResult(handled=True)
 
         result = dispatch(self, command)
+        
         self._process_command_result(result)
         return result
 
     def _process_command_result(self, result: CommandResult) -> None:
+        self.last_result = result
         if result.geometry_dirty:
             self._sync_geometry()
         if result.project_dirty:
@@ -224,12 +233,6 @@ class CadApp:
             elif hasattr(listener, "on_hover_changed"):
                 listener.on_hover_changed(pick_id)
 
-    def tick(self, dt: float = 0.0) -> None:
-        self._drain_commands()
-        if self.engine is not None:
-            self.engine.tick()
-        if self.plane_service is not None and hasattr(self.plane_service, "tick"):
-            self.plane_service.tick()
 
     def resize(self, width: int, height: int) -> None:
         self.width = max(1, int(width))

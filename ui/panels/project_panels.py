@@ -8,6 +8,7 @@ from imgui_bundle import imgui
 
 from app.settings.categories import Category
 from ui.base.panel_base import PanelBase
+from ui.helpers.panel_actions import draw_apply_bar
 
 
 class ProjectInfoPanel(PanelBase):
@@ -15,8 +16,6 @@ class ProjectInfoPanel(PanelBase):
     title = "Project Info Panel"
     quick = True
     context = ("project",)
-    uses_draft = True
-    show_apply_bar = True
     width = 480
     height = 560
     pos_first_use = (500.0, 150.0)
@@ -27,6 +26,16 @@ class ProjectInfoPanel(PanelBase):
         self._draft_general: Any = None
         self._draft_site: Any = None
         super().__init__(app=app, **overrides)
+
+    def open(self, **kwargs) -> None:
+        super().open(**kwargs)
+        self._refresh_draft()
+
+    def _on_context_ready(self) -> None:
+        self._refresh_draft()
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
 
     def _refresh_draft(self) -> None:
         proj = self._resolve_project()
@@ -70,7 +79,14 @@ class ProjectInfoPanel(PanelBase):
     def on_reset_action(self) -> None:
         self._refresh_draft()
 
+    def _apply_changes(self) -> None:
+        if self.has_pending_changes():
+            self._emit_commands()
+            self._refresh_draft()
+
     def draw_content(self) -> None:
+        draw_apply_bar(self.has_pending_changes(), self._apply_changes, self.on_reset_action)
+        imgui.separator()
         if self._resolve_project() is None:
             imgui.text_colored(imgui.ImVec4(0.9, 0.5, 0.4, 1.0), "Proje bağlı değil.")
             return
@@ -136,8 +152,6 @@ class ProjectConfigPanel(PanelBase):
     quick = True
     menu_label = "Proje Yapılandırması"
     context = ("project",)
-    uses_draft = True
-    show_apply_bar = True
     width = 450
     height = 560
     pos_first_use = (520.0, 180.0)
@@ -146,6 +160,16 @@ class ProjectConfigPanel(PanelBase):
         self.project: Any = None
         self._draft_config: Any = None
         super().__init__(app=app, **overrides)
+
+    def open(self, **kwargs) -> None:
+        super().open(**kwargs)
+        self._refresh_draft()
+
+    def _on_context_ready(self) -> None:
+        self._refresh_draft()
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
 
     def _refresh_draft(self) -> None:
         proj = self._resolve_project()
@@ -174,7 +198,14 @@ class ProjectConfigPanel(PanelBase):
     def on_reset_action(self) -> None:
         self._refresh_draft()
 
+    def _apply_changes(self) -> None:
+        if self.has_pending_changes():
+            self._emit_commands()
+            self._refresh_draft()
+
     def draw_content(self) -> None:
+        draw_apply_bar(self.has_pending_changes(), self._apply_changes, self.on_reset_action)
+        imgui.separator()
         if self._resolve_project() is None:
             imgui.text_colored(imgui.ImVec4(0.9, 0.5, 0.4, 1.0), "Proje bağlı değil.")
             return

@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from domain.element import Polygon
-from ui.helpers.schemas import DEFAULT_PALETTE, PICKER_SCHEMAS, Field, Group, schema_for_object
+
 from app.cad_app import CadApp
 import app.commands as cmd
 

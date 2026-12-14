@@ -13,9 +13,6 @@ class DebugPanel(PanelBase):
     category = Category.DEBUG
     quick = False
     context = ("engine",)
-    uses_draft = False
-    show_apply_bar = False
-    use_standard_layout = True
 
     width = 560
     height = 680
@@ -45,6 +42,11 @@ class DebugPanel(PanelBase):
         self._draw_handlers(eng.input)
         self._draw_tools(eng)
         self._draw_bindings(eng.input)
+
+    def draw_content(self) -> None:
+        self.draw_header()
+        imgui.separator()
+        self.draw_settings()
 
     # ------------------------------------------------------------------
     def _draw_input(self, inp) -> None:

@@ -135,7 +135,7 @@ def _frame_local_equivalent_nodal_loads(
         pat = patterns.get(pat_name)
         sw_mult = float(getattr(pat, "self_wt_mult", 0.0)) if pat is not None else 0.0
 
-        for dload in frame.dist_loads:
+        for dload in (frame.dist_load_sets or {}).values():
             if dload.pattern_name != pat_name or not dload.segments:
                 continue
             dir_vec, proj_factor = frame_load_direction_vector(

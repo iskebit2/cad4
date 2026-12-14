@@ -7,7 +7,8 @@ import app.commands as cmd
 from domain.definition import PointLoad
 from domain.element import Node
 from logging_config import CadLogger
-from ui.base.panel_base import Category, PanelBase
+from app.settings.categories import Category, PanelBase
+from ui.helpers.panel_actions import action_button
 
 logger = CadLogger.get(__name__)
 
@@ -42,9 +43,6 @@ class JointLoadPanel(PanelBase):
     category = Category.LOADS
     quick = False
     context = ("selection_nodes", "patterns", "math_model")
-    uses_draft = False
-    show_apply_bar = False
-    use_standard_layout = True
 
     width = 640
     height = 620
@@ -91,6 +89,15 @@ class JointLoadPanel(PanelBase):
         pats = getattr(self, "patterns", None) or []
         self.patterns = list(pats)
         self._sync_from_app()
+
+    def draw_content(self) -> None:
+        self.draw_header()
+        imgui.separator()
+        self.draw_settings()
+        imgui.separator()
+        self.draw_table()
+        imgui.separator()
+        self.draw_actions()
 
     def _sync_from_app(self) -> None:
         app = getattr(self, "app", None)
@@ -246,19 +253,19 @@ class JointLoadPanel(PanelBase):
         has_target = bool(self.pattern) and bool(self.selection_nodes)
         can_apply = has_target and self._has_nonzero_load()
 
-        if self.action_button(" UYGULA ", 180, can_apply):
+        if action_button(" UYGULA ", 180, can_apply):
             self._apply()
 
         imgui.same_line()
-        if self.action_button("Temizle", 90, has_target):
+        if action_button("Temizle", 90, has_target):
             self._clear()
 
         imgui.same_line()
-        if self.action_button("Değerleri Sıfırla", 130, self._has_nonzero_load()):
+        if action_button("Değerleri Sıfırla", 130, self._has_nonzero_load()):
             self.fx = self.fy = self.fz = self.mx = self.my = self.mz = 0.0
 
         imgui.same_line()
-        if self.action_button("Hedefi Yenile", 120, True):
+        if action_button("Hedefi Yenile", 120, True):
             self._refresh_targets()
 
         imgui.spacing()
@@ -287,7 +294,7 @@ class JointLoadPanel(PanelBase):
     def _apply(self) -> None:
         if not self.pattern or not self.selection_nodes or not self._has_nonzero_load():
             return
-        queue = self.queue()
+        queue = self.app.command_queue
         n_queued = 0
         for n in self.selection_nodes:
             uid = getattr(n, "unique_id", None)
@@ -307,7 +314,7 @@ class JointLoadPanel(PanelBase):
     def _clear(self) -> None:
         if not self.pattern or not self.selection_nodes:
             return
-        queue = self.queue()
+        queue = self.app.command_queue
         n_queued = 0
         for n in self.selection_nodes:
             uid = getattr(n, "unique_id", None)
@@ -331,7 +338,7 @@ class JointLoadPanel(PanelBase):
         cur = list(getattr(n, "loads", []) or [])
         if 0 <= idx < len(cur):
             cur.pop(idx)
-            self.queue().put(cmd.UpdateElementFields(uid, {"loads": cur}))
+            self.app.command_queue.put(cmd.UpdateElementFields(uid, {"loads": cur}))
             self._status = "Seçili yük satırı kaldırıldı."
 
     # ------------------------------------------------------------------

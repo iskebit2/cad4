@@ -1,5 +1,6 @@
 # tools/polygon_load_transfer.py
 from __future__ import annotations
+from utils.geometry_utils import calculate_normal
 
 import math
 from collections import defaultdict
@@ -87,8 +88,8 @@ def build_polygon_frame_loads(
 ) -> FrameLoads:
     if math_model is None or polygon is None:
         raise ValueError("MathModel ve polygon gereklidir.")
-    if len(getattr(polygon, "nodes", ())) < 3:
-        raise ValueError("Yük aktarımı için polygon en az üç node içermelidir.")
+    if len(_polygon_vertices(polygon)) < 3:
+        raise ValueError("Yük aktarımı için polygon en az üç nokta içermelidir.")
     if analysis_data is None:
         raise ValueError("PolygonAnalysisData gerekli.")
 
@@ -335,12 +336,12 @@ def _unit_vector(vector: np.ndarray, message: str) -> np.ndarray:
 
 
 def _build_plane(polygon) -> tuple[_Plane, np.ndarray]:
-    nodes = list(polygon.nodes)
+    nodes = _polygon_vertices(polygon)
     points = np.asarray([(node.x, node.y, node.z) for node in nodes], dtype=float)
     origin = points.mean(axis=0)
 
     normal = _unit_vector(
-        np.asarray(Polygon.calculate_normal(nodes), dtype=float),
+        np.asarray(calculate_normal(nodes), dtype=float),
         "Polygon düzlemi hesaplanamadı.",
     )
     first_edge = points[1] - points[0]
@@ -363,8 +364,7 @@ def _build_plane(polygon) -> tuple[_Plane, np.ndarray]:
 
 
 def _project_frame(frame, plane: _Plane, outline: np.ndarray) -> _FrameProjection | None:
-    node_i = getattr(frame, "node_i", None)
-    node_j = getattr(frame, "node_j", None)
+    node_i, node_j = _frame_endpoints(frame)
     if node_i is None or node_j is None:
         return None
 
@@ -720,3 +720,20 @@ def _effective_to_relative(segments: list[Segment], intervals: list[tuple[float,
             )
         offset = high
     return mapped
+
+def _polygon_vertices(polygon) -> list:
+    pts = getattr(polygon, "points", None)
+    if pts is not None:
+        return list(pts)
+    return list(getattr(polygon, "nodes", None) or ())
+
+
+def _frame_endpoints(frame) -> tuple[Any, Any]:
+    ni = getattr(frame, "node_i", None)
+    nj = getattr(frame, "node_j", None)
+    if ni is not None and nj is not None:
+        return ni, nj
+    line = getattr(frame, "line", None)
+    if line is not None:
+        return getattr(line, "p1", None), getattr(line, "p2", None)
+    return None, None

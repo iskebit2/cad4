@@ -17,6 +17,7 @@ from domain.definition import (
     StaticLoadAssignment,
 )
 from ui.base.panel_base import PanelBase
+from ui.helpers.panel_actions import action_button, draw_apply_bar
 
 
 _PATTERN_TYPES = ("Dead", "Live", "Snow", "Wind", "Quake", "Other")
@@ -33,8 +34,6 @@ class LoadManagerPanel(PanelBase):
     quick = True
     icon = "⇊"
     context = ("project",)
-    uses_draft = True
-    show_apply_bar = True
     width = 820
     height = 680
     pos_first_use = (360.0, 70.0)
@@ -81,6 +80,13 @@ class LoadManagerPanel(PanelBase):
         self._dirty_flag: bool = False
         self._status_text: str = ""
         super().__init__(app=app, **overrides)
+
+    def open(self, **kwargs) -> None:
+        super().open(**kwargs)
+        self._refresh_draft()
+
+    def _on_context_ready(self) -> None:
+        self._refresh_draft()
 
     # ------------------------------------------------------------------
     # Proje & Draft Yönetimi
@@ -167,6 +173,12 @@ class LoadManagerPanel(PanelBase):
     # Ana Çizim
     # ------------------------------------------------------------------
     def draw_content(self) -> None:
+        draw_apply_bar(
+            self.has_pending_changes(),
+            self.on_apply_action,
+            self.on_reset_action,
+        )
+        imgui.separator()
         proj = self._source_project()
         if proj is None:
             imgui.text_colored(imgui.ImVec4(0.95, 0.55, 0.4, 1.0), "Proje bağlı değil.")
@@ -274,7 +286,7 @@ class LoadManagerPanel(PanelBase):
         clean = self._new_pat_name.strip()
         can_add = bool(clean) and clean not in self._draft_patterns
         imgui.same_line()
-        if self.action_button("+ Ekle", width=80, enabled=can_add):
+        if action_button("+ Ekle", width=80, enabled=can_add):
             ptype = _PATTERN_TYPES[self._new_pat_type_idx]
             self._draft_patterns[clean] = LoadPattern(
                 name=clean,
@@ -402,7 +414,7 @@ class LoadManagerPanel(PanelBase):
         clean_case = self._new_case_name.strip()
         can_add_case = bool(clean_case) and clean_case not in self._draft_cases
         imgui.same_line()
-        if self.action_button("+ Ekle", width=80, enabled=can_add_case):
+        if action_button("+ Ekle", width=80, enabled=can_add_case):
             ctype = _CASE_TYPES[self._new_case_type_idx]
             assigns_new: list[StaticLoadAssignment] = []
             if pat_names and ctype == "LinStatic":
@@ -535,7 +547,7 @@ class LoadManagerPanel(PanelBase):
         clean_combo = self._new_combo_name.strip()
         can_add_combo = bool(clean_combo) and clean_combo not in self._draft_combos
         imgui.same_line()
-        if self.action_button("+ Ekle", width=80, enabled=can_add_combo):
+        if action_button("+ Ekle", width=80, enabled=can_add_combo):
             items_new: list[ComboItem] = []
             if source_names:
                 items_new.append(
@@ -664,7 +676,7 @@ class LoadManagerPanel(PanelBase):
         clean_eq = self._new_eq_pat.strip()
         can_add_eq = bool(clean_eq) and clean_eq not in eq_map
         imgui.same_line()
-        if self.action_button("+ Ekle", width=75, enabled=can_add_eq):
+        if action_button("+ Ekle", width=75, enabled=can_add_eq):
             if clean_eq not in self._draft_patterns:
                 self._draft_patterns[clean_eq] = LoadPattern(name=clean_eq, design_type="Quake", self_wt_mult=0.0)
             eq_map[clean_eq] = AutoSeismicTSC2018(

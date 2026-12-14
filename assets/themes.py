@@ -4,26 +4,32 @@ from __future__ import annotations
 import os
 from imgui_bundle import imgui
 
-
 def _load_fonts(font_size: int = 14):
     io = imgui.get_io()
-    win_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    fonts = io.fonts
+
+    win_fonts = os.path.join(
+        os.environ.get("WINDIR", r"C:\Windows"), "Fonts"
+    )
 
     text_font = os.path.join(win_fonts, "segoeui.ttf")
     symbol_font = os.path.join(win_fonts, "seguisym.ttf")
 
-    if not os.path.isfile(text_font):
-        io.fonts.add_font_default()
-        return None, None
-
-    font_obj = io.fonts.add_font_from_file_ttf(text_font, font_size)
+    font_obj = fonts.add_font_from_file_ttf(
+        text_font, font_size
+    )
 
     cfg = imgui.ImFontConfig()
     cfg.merge_mode = True
-    if os.path.isfile(symbol_font):
-        io.fonts.add_font_from_file_ttf(symbol_font, font_size, cfg)
 
-    icon_font = io.fonts.add_font_from_file_ttf(text_font, 22)
+    if os.path.isfile(symbol_font):
+        fonts.add_font_from_file_ttf(
+            symbol_font, font_size, cfg
+        )
+
+    icon_font = fonts.add_font_from_file_ttf(
+        text_font, 22
+    )
 
     return font_obj, icon_font
 
@@ -113,10 +119,25 @@ ICONS = {
 
 }
 
+
+# -------------------------------------------------
+# Renk yardımcıları
+# -------------------------------------------------
+def rgb(hex_color, alpha=1.0):
+    return imgui.ImVec4(
+        ((hex_color >> 16) & 255) / 255.0,
+        ((hex_color >> 8) & 255) / 255.0,
+        (hex_color & 255) / 255.0,
+        alpha
+    )
+
+
 def _apply_dark_theme() -> None:
     imgui.style_colors_dark()
     s = imgui.get_style()
 
+    def set_color(col, hex_color, alpha=1.0):
+        s.set_color_(col, rgb(hex_color, alpha))
     # -------------------------------------------------
     # Ölçüler
     # -------------------------------------------------
@@ -142,19 +163,6 @@ def _apply_dark_theme() -> None:
     s.frame_border_size = 0.0
     s.popup_border_size = 1.0
 
-    # -------------------------------------------------
-    # Renk yardımcıları
-    # -------------------------------------------------
-    def rgb(hex_color, alpha=1.0):
-        return imgui.ImVec4(
-            ((hex_color >> 16) & 255) / 255.0,
-            ((hex_color >> 8) & 255) / 255.0,
-            (hex_color & 255) / 255.0,
-            alpha
-        )
-
-    def set_color(col, hex_color, alpha=1.0):
-        s.set_color_(col, rgb(hex_color, alpha))
 
     # -------------------------------------------------
     # Metin
@@ -237,11 +245,90 @@ def _apply_dark_theme() -> None:
     set_color(imgui.Col_.tab_dimmed, 0x222831)
     set_color(imgui.Col_.tab_dimmed_selected, 0x343E4A)
 
-# temp = []
-# for key,ico in ICONS.items():
-#     if ico in temp:
-#         continue
-#     temp.append(ico)
-#     result = key.replace("_", " ").title()
-#     res= f"('{key}', ICONS['{key}'], '{result}', self._on_button),"
-#     print(res)
+def apply_graphite_warm_theme():
+    # imgui.style_colors_dark()
+    s = imgui.get_style()
+
+    def set_color(col, hex_color, alpha=1.0):
+        s.set_color_(col, rgb(hex_color, alpha))
+
+    # -------------------------------------------------
+    # Metin
+    # -------------------------------------------------
+    set_color(imgui.Col_.text, 0xE1E1DC)
+    set_color(imgui.Col_.text_disabled, 0xA0A09B)
+
+    # -------------------------------------------------
+    # Ana yüzeyler
+    # -------------------------------------------------
+    set_color(imgui.Col_.window_bg, 0x252622)
+    set_color(imgui.Col_.child_bg, 0x2C2D28)
+    set_color(imgui.Col_.popup_bg, 0x30312B, 0.98)
+
+    # -------------------------------------------------
+    # Kenarlıklar
+    # -------------------------------------------------
+    set_color(imgui.Col_.border, 0x5A5A5A, 0.65)
+    set_color(imgui.Col_.border_shadow, 0x000000, 0.0)
+
+    # -------------------------------------------------
+    # Input / Combo
+    # -------------------------------------------------
+    set_color(imgui.Col_.frame_bg, 0x383932)
+    set_color(imgui.Col_.frame_bg_hovered, 0x45463D)
+    set_color(imgui.Col_.frame_bg_active, 0x505146)
+
+    # -------------------------------------------------
+    # Başlıklar
+    # -------------------------------------------------
+    set_color(imgui.Col_.title_bg, 0x20211D)
+    set_color(imgui.Col_.title_bg_active, 0x393A32)
+    set_color(imgui.Col_.title_bg_collapsed, 0x20211D)
+
+    set_color(imgui.Col_.menu_bar_bg, 0x2C2D28)
+
+    # -------------------------------------------------
+    # Butonlar
+    # -------------------------------------------------
+    set_color(imgui.Col_.button, 0x465247)
+    set_color(imgui.Col_.button_hovered, 0x586B58)
+    set_color(imgui.Col_.button_active, 0x354A3D)
+
+    # -------------------------------------------------
+    # Header / Tree / Selectable
+    # -------------------------------------------------
+    set_color(imgui.Col_.header, 0x405A50, 0.55)
+    set_color(imgui.Col_.header_hovered, 0x52766A, 0.65)
+    set_color(imgui.Col_.header_active, 0x52766A, 0.85)
+
+    # -------------------------------------------------
+    # Ayraçlar
+    # -------------------------------------------------
+    set_color(imgui.Col_.separator, 0x55564E)
+    set_color(imgui.Col_.separator_hovered, 0x8A9B80)
+    set_color(imgui.Col_.separator_active, 0xA0B28F)
+
+    # -------------------------------------------------
+    # Checkbox / Slider
+    # -------------------------------------------------
+    set_color(imgui.Col_.check_mark, 0x5DCAA5)
+    set_color(imgui.Col_.slider_grab, 0x5D9D83)
+    set_color(imgui.Col_.slider_grab_active, 0x5DCAA5)
+
+    # -------------------------------------------------
+    # Scrollbar
+    # -------------------------------------------------
+    set_color(imgui.Col_.scrollbar_bg, 0x22231F)
+    set_color(imgui.Col_.scrollbar_grab, 0x55564E)
+    set_color(imgui.Col_.scrollbar_grab_hovered, 0x727368)
+    set_color(imgui.Col_.scrollbar_grab_active, 0x898A7C)
+
+    # -------------------------------------------------
+    # Tab
+    # -------------------------------------------------
+    set_color(imgui.Col_.tab, 0x30312B)
+    set_color(imgui.Col_.tab_hovered, 0x526357)
+    set_color(imgui.Col_.tab_selected, 0x405A50)
+    set_color(imgui.Col_.tab_selected_overline, 0x5DCAA5)
+    set_color(imgui.Col_.tab_dimmed, 0x272822)
+    set_color(imgui.Col_.tab_dimmed_selected, 0x393A32)

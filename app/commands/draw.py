@@ -288,6 +288,30 @@ def _commit_drawn_element(app, cmd: CommitDrawnElement) -> CommandResult:
     return action.execute()
 
 
+def _start_interactive_plane(app, mode: str, prefix: str) -> CommandResult:
+    from domain.plane import Plane
+
+    def _on_plane_picked(ucs, volume, _vp=None):
+        svc = getattr(app, "plane_service", None)
+        count = len(svc.planes) + 1 if (svc and hasattr(svc, "planes")) else 1
+        plane = Plane(name=f"{prefix}_{count}", ucs=ucs, volume=volume)
+        if svc is not None:
+            svc.add(plane)
+            svc.activate(plane)
+
+    ok = app.view_service.start_viewport_creation(
+        mode=mode,
+        is_2d=True,
+        depth_minus=500.0,
+        depth_plus=500.0,
+        name_prefix=prefix,
+        on_created=_on_plane_picked,
+    )
+    if not ok:
+        return CommandResult(handled=False, message="Nokta seçim aracı hazır değil.", level="warn")
+    return CommandResult(handled=True, message=f"Düzlem için sahneden nokta seçin ({mode})...")
+
+
 @command(
     StartPlane3pt,
     CommandMeta(
@@ -298,17 +322,7 @@ def _commit_drawn_element(app, cmd: CommitDrawnElement) -> CommandResult:
     ),
 )
 def _start_plane_3pt(app, cmd: StartPlane3pt) -> CommandResult:
-    plane_svc = getattr(app, "plane_service", None)
-    if plane_svc is not None and hasattr(plane_svc, "start_3pt"):
-        plane_svc.start_3pt()
-        return CommandResult(handled=True)
-    pdm = getattr(app.engine, "plane_draw_mgr", None) if app.engine else None
-    if pdm is None:
-        return CommandResult(handled=False)
-    if pdm.is_active:
-        pdm.cancel()
-    pdm.start_3pt()
-    return CommandResult(handled=True)
+    return _start_interactive_plane(app, mode="3pt", prefix="Plane3Pt")
 
 
 @command(
@@ -321,17 +335,7 @@ def _start_plane_3pt(app, cmd: StartPlane3pt) -> CommandResult:
     ),
 )
 def _start_plane_2pt_z(app, cmd: StartPlane2ptZ) -> CommandResult:
-    plane_svc = getattr(app, "plane_service", None)
-    if plane_svc is not None and hasattr(plane_svc, "start_2pt_z"):
-        plane_svc.start_2pt_z()
-        return CommandResult(handled=True)
-    pdm = getattr(app.engine, "plane_draw_mgr", None) if app.engine else None
-    if pdm is None:
-        return CommandResult(handled=False)
-    if pdm.is_active:
-        pdm.cancel()
-    pdm.start_2pt_z()
-    return CommandResult(handled=True)
+    return _start_interactive_plane(app, mode="2pt_z", prefix="Plane2PtZ")
 
 
 @factory("draw")
@@ -363,3 +367,4 @@ def _f_draw_poly(args: list[str]):
 @factory("draw_area")
 def _f_draw_area(args: list[str]):
     return StartDrawArea()
+

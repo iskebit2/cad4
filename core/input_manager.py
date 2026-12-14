@@ -85,13 +85,22 @@ class InputManager:
         return bool(self.state.modifiers & glfw.MOD_ALT)
 
     def on_mouse_button(self, button: int, action: int, mods: int) -> None:
+
+        # Donanım durumunu her koşulda takip et.
+        if action == glfw.PRESS:
+            self.state.buttons[button] = True
+        elif action == glfw.RELEASE:
+            self.state.buttons[button] = False
+
+        self.state.modifiers = mods
+        
+        # UI fareyi yakalamışsa araçlara dağıtma.
         if self._is_mouse_captured():
             return
-        self.state.modifiers = mods
+
         x, y = self.state.mouse_pos.x, self.state.mouse_pos.y
 
         if action == glfw.PRESS:
-            self.state.buttons[button] = True
             if button in (LEFT, RIGHT, MIDDLE):
                 self.state.drag_start = (x, y)
                 self.state.drag_current = (x, y)
@@ -102,13 +111,6 @@ class InputManager:
                     return
 
             self.dispatch_click(x, y, button)
-        elif action == glfw.RELEASE:
-            self.state.buttons[button] = False
-            if button in (LEFT, RIGHT, MIDDLE):
-                self.state.drag_start = None
-                self.state.drag_current = None
-                self.state.is_dragging = False
-            self.dispatch_release(x, y, button)
 
     def on_mouse_move(self, x: float, y: float) -> None:
         dx = x - self.state.mouse_pos.x

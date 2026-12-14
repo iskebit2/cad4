@@ -1,5 +1,6 @@
 # ui/widgets/plane_2d_view.py
 from __future__ import annotations
+from utils.assoc_utils import refresh_polygon_assoc
 
 import math
 from dataclasses import dataclass
@@ -425,11 +426,11 @@ class Plane2DView:
             imgui.text_disabled("Proje yok")
             return
 
-        self._source_button_grid(proj)
+        self._source_button_grid()
         imgui.same_line()
-        self._source_button_story(proj)
+        self._source_button_story()
         imgui.same_line()
-        self._source_button_plane(proj)
+        self._source_button_plane()
 
     def _pick_btn(self, label: str, tip: str, *, active: bool) -> bool:
         w = BAR * 3
@@ -442,7 +443,8 @@ class Plane2DView:
             imgui.set_tooltip(tip)
         return bool(clicked)
 
-    def _source_button_grid(self, proj) -> None:
+    def _source_button_grid(self) -> None:
+        proj = self.project
         label = "Grid"
         if self.source == "grid" and self.grid_level is not None:
             label = f"{self.grid_axis.upper()} {self.grid_level:g}"
@@ -466,7 +468,8 @@ class Plane2DView:
                     self.set_source("grid")
             imgui.end_popup()
 
-    def _source_button_story(self, proj) -> None:
+    def _source_button_story(self) -> None:
+        proj = self.project
         stories = proj.ordered_stories() if hasattr(proj, "ordered_stories") else []
         active = self.source == "story"
         label = self.source_story if (active and self.source_story) else "Story"
@@ -481,7 +484,8 @@ class Plane2DView:
                     self.set_source("story", story=st.name)
             imgui.end_popup()
 
-    def _source_button_plane(self, proj) -> None:
+    def _source_button_plane(self) -> None:
+        proj = self.project
         cuts = list(proj.section_cuts.keys()) if hasattr(proj, "section_cuts") else []
         active = self.source == "plane"
         label = self.source_plane if (active and self.source_plane) else "Plane"
@@ -502,6 +506,7 @@ class Plane2DView:
 
     def extra_left_items(self) -> list:
         """[(label, tip, active, callback), ...]"""
+        
         return []
 
     def extra_right_items(self) -> list:
@@ -1030,6 +1035,9 @@ class Plane2DView:
 
     def _left_bar(self, x0, y0) -> None:
         imgui.set_cursor_screen_pos(V2(x0 + 1, y0 + BAR + 2))
+        
+               
+        
         base = [
             ("Fit", "Sığdır [F]", False, lambda: setattr(self, "_need_fit", True)),
             ("<", "Görünümü 90° sola döndür", False, lambda: self._rot(90)),
@@ -1178,7 +1186,7 @@ class Plane2DView:
         ids, A, B = [], [], []
         math_model = getattr(proj, "math_model", None)
         if math_model is not None and getattr(plane, "auto_assoc", False):
-            plane.refresh_assoc(math_model)
+            refresh_polygon_assoc(plane, math_model)
         assoc = plane.associated.get("frame", set()) if hasattr(plane, "associated") else set()
         if math_model is not None and assoc:
             for uid in assoc:

@@ -16,10 +16,6 @@ class LoadDisplayPanel(PanelBase):
     category = Category.VIEW
     quick = True
     context = ("math_model", "renderer")
-    uses_draft = False
-    show_apply_bar = False
-    use_standard_layout = True
-    preview_flags = {"loads": True}
 
     width = 460
     height = 640
@@ -51,6 +47,39 @@ class LoadDisplayPanel(PanelBase):
         self._pattern_signature = None
         self.active_load_dir: str | None = None
         self.available_load_dirs: list[tuple[str, str]] = []
+        self._preview_loads_was_visible: bool | None = None
+
+    def open(self, **kwargs) -> None:
+        super().open(**kwargs)
+        engine = getattr(self.app, "engine", None) if self.app else None
+        show = getattr(engine, "show", None) if engine else None
+        if isinstance(show, dict) and self._preview_loads_was_visible is None:
+            self._preview_loads_was_visible = bool(show.get("loads", True))
+            show["loads"] = True
+            self._refresh_render_geometry()
+
+    def close(self) -> None:
+        engine = getattr(self.app, "engine", None) if self.app else None
+        show = getattr(engine, "show", None) if engine else None
+        if self._preview_loads_was_visible is not None and isinstance(show, dict):
+            show["loads"] = self._preview_loads_was_visible
+            self._refresh_render_geometry()
+        self._preview_loads_was_visible = None
+        super().close()
+
+    def _refresh_render_geometry(self) -> None:
+        engine = getattr(self.app, "engine", None) if self.app else None
+        renderer = getattr(engine, "renderer", None) if engine else None
+        math_model = getattr(engine, "math_model", None) if engine else None
+        if renderer is not None and math_model is not None:
+            renderer.update_geo(math_model)
+
+    def draw_content(self) -> None:
+        self.draw_settings()
+        imgui.separator()
+        self.draw_table()
+        imgui.separator()
+        self.draw_actions()
 
     # ------------------------------------------------------------------
     def _on_context_ready(self) -> None:

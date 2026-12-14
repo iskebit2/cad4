@@ -28,6 +28,7 @@ class ViewportCreationTool:
         self.default_depth_minus = 1000.0
         self.default_depth_plus = 1000.0
         self.name_prefix: str | None = None
+        self.on_created = None
         self.preview_vao = None
         self.preview_vbo = None
         self._last_move = 0.0
@@ -39,6 +40,7 @@ class ViewportCreationTool:
         depth_minus: float = 1000.0,
         depth_plus: float = 1000.0,
         name_prefix: str | None = None,
+        on_created=None,
     ) -> None:
         self.is_active = True
         self.mode = mode
@@ -46,6 +48,7 @@ class ViewportCreationTool:
         self.default_depth_minus = max(0.0, float(depth_minus))
         self.default_depth_plus = max(0.0, float(depth_plus))
         self.name_prefix = name_prefix
+        self.on_created = on_created
         self.points.clear()
         self.hover_node = None
         self.hover_is_snap = False
@@ -54,11 +57,40 @@ class ViewportCreationTool:
 
     def cancel(self) -> None:
         self.is_active = False
+        self.on_created = None
         self.points.clear()
         self.hover_node = None
         self.hover_is_snap = False
         self.hover_snap_type = "default"
         self.mouse_world_pos = None
+
+    def _finalize(self) -> None:
+        built = self._build_ucs_and_volume()
+        cb = self.on_created
+        if built is None:
+            self.cancel()
+            return
+        ucs, volume, hint = built
+
+        # Plane oluşturma gibi özel bir hedef callback verilmişse viewport açmadan ona teslim et
+        if callable(cb):
+            self.cancel()
+            cb(ucs, volume, hint)
+            return
+
+        ui = getattr(self.app, "ui", None) if self.app is not None else None
+        if ui is not None and hasattr(ui, "open_viewport_on_plane"):
+            ui.open_viewport_on_plane(hint, ucs, volume, is_2d=self.is_2d)
+            self.cancel()
+            return
+
+        vm = getattr(self.engine, "viewport_manager", None)
+        if vm is not None:
+            name = vm.next_name(hint)
+            vm.create_viewport(name=name, ucs=ucs, volume=volume, is_2d=self.is_2d)
+            if ui is not None and hasattr(ui, "_viewport_panels"):
+                ui._viewport_panels.append(ViewportPanel(ui, name, vm))
+        self.cancel()
 
     def _active_vp(self):
         vm = getattr(self.engine, "viewport_manager", None)
@@ -212,27 +244,6 @@ class ViewportCreationTool:
         )
         hint = self.name_prefix or "UCS View"
         return ucs, volume, hint
-
-    def _finalize(self) -> None:
-        built = self._build_ucs_and_volume()
-        if built is None:
-            self.cancel()
-            return
-        ucs, volume, hint = built
-
-        ui = getattr(self.app, "ui", None) if self.app is not None else None
-        if ui is not None and hasattr(ui, "open_viewport_on_plane"):
-            ui.open_viewport_on_plane(hint, ucs, volume, is_2d=self.is_2d)
-            self.cancel()
-            return
-
-        vm = getattr(self.engine, "viewport_manager", None)
-        if vm is not None:
-            name = vm.next_name(hint)
-            vm.create_viewport(name=name, ucs=ucs, volume=volume, is_2d=self.is_2d)
-            if ui is not None and hasattr(ui, "_viewport_panels"):
-                ui._viewport_panels.append(ViewportPanel(ui, name, vm))
-        self.cancel()
 
     @staticmethod
     def _same(a, b) -> bool:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from utils.geometry_utils import calculate_normal
 
 from collections import defaultdict
 
@@ -103,7 +104,7 @@ def check_wind(
     if not keys:
         raise RuntimeError("Hem basınç sonucu hem zone listesi olan yön yok.")
 
-    normal = np.asarray(Polygon.calculate_normal(list(poly.nodes)), dtype=float)
+    normal = np.asarray(calculate_normal(list(poly.nodes)), dtype=float)
     normal /= np.linalg.norm(normal)
 
     analysis = service.analysis_data(poly)

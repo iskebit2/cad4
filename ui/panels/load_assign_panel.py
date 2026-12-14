@@ -9,6 +9,7 @@ from domain.element import Point, Line, Polygon
 from logging_config import CadLogger
 from structload.data.preset_loader import PresetLibrary
 from ui.base.panel_base import PanelBase, Category
+from ui.helpers.panel_actions import action_button
 
 logger = CadLogger.get(__name__)
 
@@ -24,9 +25,6 @@ class LoadAssignPanel(PanelBase):
     category = Category.LOADS
     quick = False
     context = ("project", "selection_polygons", "patterns")
-    uses_draft = False
-    show_apply_bar = False
-    use_standard_layout = True
 
     width = 620
     height = 700
@@ -57,6 +55,15 @@ class LoadAssignPanel(PanelBase):
         self.selection_polygons = [p for p in selected if isinstance(p, Polygon)]
         self._load_presets()
         self._sync_pattern_choices()
+
+    def draw_content(self) -> None:
+        self.draw_header()
+        imgui.separator()
+        self.draw_settings()
+        imgui.separator()
+        self.draw_table()
+        imgui.separator()
+        self.draw_actions()
 
     # ------------------------------------------------------------------
     # 1. HEADER
@@ -229,7 +236,7 @@ class LoadAssignPanel(PanelBase):
     # ------------------------------------------------------------------
     def draw_actions(self) -> None:
         can_apply = bool(self.selection_polygons) and bool(self._selected_presets)
-        if self.action_button(
+        if action_button(
             f"Seçili Yüklere Ata ({len(self._selected_presets)})",
             260, can_apply,
         ):
@@ -243,7 +250,7 @@ class LoadAssignPanel(PanelBase):
                 logger.exception("[LoadAssign] apply hatası")
 
         imgui.same_line()
-        if self.action_button("Seçimi Temizle", 130, bool(self._selected_presets)):
+        if action_button("Seçimi Temizle", 130, bool(self._selected_presets)):
             self._selected_presets.clear()
             self._status = "Seçim temizlendi."
 

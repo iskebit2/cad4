@@ -16,8 +16,6 @@ class SlabAnalysisPanel(PanelBase):
     category = Category.TOOLS
     menu_label = "Döşeme Analizi"
     icon = "grid"
-    uses_draft = False
-    show_apply_bar = False
     width = 980
     height = 740
     pos_first_use = (200, 100)

@@ -1,8 +1,9 @@
 # geometry/polygon_builder.py
-
 from __future__ import annotations
+
 import mapbox_earcut as earcut
 import numpy as np
+
 from domain.element import Polygon
 from geometry.base_builder import BaseGeometryBuilder, MESH_STRIDE, POINT_STRIDE
 from geometry.math_utils import UNIT_Z, compute_plane_axes, normalize
@@ -10,11 +11,11 @@ from geometry.math_utils import UNIT_Z, compute_plane_axes, normalize
 
 class PolygonBuilder(BaseGeometryBuilder[Polygon]):
     @staticmethod
-    def _poly_points(polygon: Polygon):
+    def _poly_points(polygon: Polygon) -> list:
         pts = getattr(polygon, "points", None)
         if pts is not None:
-            return pts
-        return getattr(polygon, "nodes", None) or []
+            return list(pts)
+        return list(getattr(polygon, "nodes", None) or ())
 
     def build(self, polygon: Polygon) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         poly_pts = self._poly_points(polygon)
@@ -34,7 +35,7 @@ class PolygonBuilder(BaseGeometryBuilder[Polygon]):
         verts[:, :3] = points
         verts[:, 3:] = normal
 
-        if polygon.is_selected:
+        if getattr(polygon, "is_selected", False):
             color = np.array([1.0, 0.5, 0.0], dtype=np.float32)
         else:
             base_color = getattr(polygon, "color", (0.8, 0.3, 0.8)) or (0.8, 0.3, 0.8)

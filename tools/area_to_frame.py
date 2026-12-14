@@ -1,25 +1,29 @@
 # tools/area_to_frame.py
 from __future__ import annotations
+from utils.geometry_utils import calculate_normal
+from utils.assoc_utils import refresh_polygon_assoc
 
 from dataclasses import dataclass, field
+from functools import cached_property
 import numpy as np
 
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import DistType, LoadDirection
 from domain.definition import AreaUniformLoad, FrameDistributedLoad, LoadPattern
+from domain.element import Polygon
 from domain.math_model import PolygonAnalysisData
-from domain.element import Point, Line, Polygon
 from tools.polygon_load_transfer import (
+    FrameLoads,
     build_polygon_frame_loads,
     merge_frame_distributed_loads,
 )
-from functools import cached_property
+
 
 @dataclass
 class TransferBatch:
     polygon_id: int
     source_label: str
-    staged_loads: dict[int, dict[str, FrameDistributedLoad]] = field(default_factory=dict)
+    staged_loads: FrameLoads = field(default_factory=dict)
     mode: str = "replace"
 
     @property
@@ -33,9 +37,13 @@ class TransferBatch:
             for pats in self.staged_loads.values()
             for ls in pats.values()
         )
+
     @property
     def pattern_names(self) -> list[str]:
-        return sorted({ls.pattern_name for pats in self.staged_loads.values() for ls in pats.values()})
+        return sorted(
+            {ls.pattern_name for pats in self.staged_loads.values() for ls in pats.values()}
+        )
+
 
 @dataclass
 class AssocPreview:
@@ -120,7 +128,7 @@ class AreaToFrame:
     def auto_assoc(self, polygon: Polygon, draft: AssocDraft, *, keep_excluded: bool = True) -> None:
         if not keep_excluded:
             draft.excluded.clear()
-        result = polygon.refresh_assoc(
+        result = refresh_polygon_assoc(polygon, 
             self.math_model,
             force=True,
             write=False,
@@ -142,7 +150,8 @@ class AreaToFrame:
         polygon.association_revision += 1
         ad = self.analysis_data(polygon)
         ad.associated_frame_ids = sorted(draft.associated)
-        self.math_model.mark_dirty()
+        if self.math_model is not None:
+            self.math_model.mark_dirty()
         draft.dirty = False
 
     def cancel_assoc(self, polygon: Polygon, draft: AssocDraft) -> None:
@@ -178,7 +187,8 @@ class AreaToFrame:
         if not zones:
             raise ValueError(f"{direction_key} yönü için zone listesi boş.")
 
-        surface_normal = np.asarray(Polygon.calculate_normal(list(surface.nodes)), dtype=float)
+        poly_pts = list(getattr(surface, "points", None) or getattr(surface, "nodes", ()))
+        surface_normal = np.asarray(calculate_normal(poly_pts), dtype=float)
         sign = -1.0 if float(np.dot(surface_normal, wind_direction)) > 0.0 else 1.0
         kind_label = "CPE10" if cpe_kind == "cpe10" else "CPE1"
         override_key = "cpe10_override" if cpe_kind == "cpe10" else "cpe1_override"
@@ -208,8 +218,7 @@ class AreaToFrame:
                             self.project.unit_system,
                         )
                     )
-                    existing = self.project.load_patterns.get(pattern_name)
-                    if existing is None:
+                    if pattern_name not in self.project.load_patterns:
                         self.project.add_load_pattern(
                             LoadPattern(name=pattern_name, design_type="Wind", self_wt_mult=0.0)
                         )
@@ -235,7 +244,7 @@ class AreaToFrame:
         cpe_kind: str = "cpe10",
         cpi_pos: float = 0.2,
         cpi_neg: float = -0.3,
-    ) -> dict[int, dict[str, FrameDistributedLoad]]:
+    ) -> FrameLoads:
         ad = self.analysis_data(polygon)
         loads = list(ad.assigned_loads) if include_area_loads else []
         zone_fields = None
@@ -299,5 +308,6 @@ class AreaToFrame:
             batch.staged_loads,
             batch.mode,
         )
-        self.math_model.mark_dirty()
+        if self.math_model is not None:
+            self.math_model.mark_dirty()
         return touched

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 import app.commands as cmd
-from ui.base.panel_base import Category
+from app.settings.categories import Category
 
 if TYPE_CHECKING:
     from ui.ui_host import UIHost

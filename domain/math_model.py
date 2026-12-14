@@ -1,5 +1,6 @@
 # domain/math_nodel.py
 from __future__ import annotations
+from utils.assoc_utils import refresh_polygon_assoc
 
 from dataclasses import dataclass, field
 
@@ -115,7 +116,7 @@ class MathModel:
             return False
         plane_values = planes.values() if isinstance(planes, dict) else planes
         for plane in plane_values:
-            plane.refresh_assoc(self)
+            refresh_polygon_assoc(plane, self)
         self.mark_plane_associations_current()
         return True
 

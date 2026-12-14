@@ -1,492 +1,425 @@
 # ui/panels/viewport_view_dialog.py
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from imgui_bundle import imgui
 
 import app.commands as cmd
+from app.settings.categories import Category
 from assets.themes import ICONS
-from tools.filter_query import ElementFilterQuery
-from viewport.viewport import ViewUCS, VolumeClipMode
+from ui.base.panel_base import PanelBase
+from ui.base.schema_panel import SchemaPanel
+from ui.helpers.schema_renderer import SchemaRenderer
+from ui.helpers.schemas import Action, Field, Group
+from viewport.viewport import ViewUCS, ViewportRenderKind, VolumeClipMode
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
 
-B_SIZE = imgui.ImVec2(24, 22)
 
-
-class ViewportViewDialog:
+class ViewportViewDialog(PanelBase):
     panel_name = "viewport_view_dialog"
-    title = "Viewport View Dialog"
+    title = "UCS & Görünüm"
+    category = Category.VIEW
+    menu_label = "UCS & Görünüm"
+    icon = "axes"
     context = ("app",)
-    default_width = 300.0
-    default_height = 400.0
-    default_pos = (20.0, 20.0)
-    def __init__(self, app: "CadApp") -> None:
-        self.app = app
-        self.visible = False
+
+    width = 430
+    height = 490
+    pos_first_use = (40.0, 60.0)
+    uses_draft = False
+    show_apply_bar = False
+
+    def __init__(self, app: "CadApp | None" = None, **overrides) -> None:
+        super().__init__(app=app, **overrides)
         self._viewport_name: str | None = None
+        self._renderer = SchemaRenderer(app, panel=self)
+        self._dirty = False                     # SchemaRenderer uyumu için
 
-        # 0. Yeni Görünüm (Aks / Nokta)
-        self._grid_axis_idx = 0
-        self._grid_ordinate_idx = 0
-        self._grid_custom_ordinate = 0.0
-        self._grid_use_custom = False
-        self._grid_depth_minus = 500.0
-        self._grid_depth_plus = 500.0
-        self._grid_is_2d = True
+        self._grid_axis_idx: int = 0
+        self._grid_ord_idx: int = 0
+        self._grid_custom_val: float = 0.0
+        self._grid_use_custom: bool = False
+        self._grid_dm: float = 500.0
+        self._grid_dp: float = 500.0
+        self._grid_is_2d: bool = True
+        self._grid_items_cache: list[tuple[str, float]] | None = None
 
-        self._pick_depth_minus = 1000.0
-        self._pick_depth_plus = 1000.0
-        self._pick_is_2d = True
+        self._pick_dm: float = 1000.0
+        self._pick_dp: float = 1000.0
+        self._pick_is_2d: bool = True
 
-        # 1. UCS & Plan
-        self._ucs_preset = 0
-        self._origin = [0.0, 0.0, 0.0]
-        self._u_axis = [1.0, 0.0, 0.0]
-        self._v_axis = [0.0, 1.0, 0.0]
-        self._is_2d = False
-
-        # 2. Hacim & Filtre
-        self._use_uv_bounds = False
-        self._u_min = -5000.0
-        self._u_max = 5000.0
-        self._v_min = -5000.0
-        self._v_max = 5000.0
-
-        self._use_depth = False
-        self._depth_minus = 1000.0
-        self._depth_plus = 1000.0
-        self._clip_mode = VolumeClipMode.STRICT
-
-        self._only_beams = False
-        self._only_columns = False
-        self._only_braces = False
-        self._show_nodes = True
-        self._show_areas = True
-        self._show_links = True
-        self._name_pattern = ""
-        self._section_filter = ""
-        self._material_filter = ""
-
-        # 3. Katmanlar
-        self._show_flags: dict[str, bool] = {}
-
-    def open(self, viewport_name: str | None = None) -> None:
-        vm = self.app.viewport_manager
+    def _target_viewport(self):
+        vm = getattr(self.app, "viewport_manager", None) if self.app else None
         if vm is None:
-            return
-        vp = vm.get(viewport_name) if viewport_name else vm.active
+            return None
+        return vm.get(self._viewport_name) if self._viewport_name else vm.active
+
+    def open(self, viewport_name: str | None = None, **kwargs) -> None:
+        super().open(**kwargs)
+        vm = getattr(self.app, "viewport_manager", None) if self.app else None
+        vp = vm.get(viewport_name) if (vm and viewport_name) else (vm.active if vm else None)
+        if vp is not None:
+            self._viewport_name = vp.name
+            self.title = f"UCS & Görünüm [{vp.name}]"
+            if vp.grid_level is not None:
+                self._grid_custom_val = float(vp.grid_level)
+            self._grid_use_custom = vp.source_kind == "grid" and vp.grid_level is not None
+            self._grid_items_cache = None
+
+    # ------------------------------------------------------------------
+    # Şema Tanımları (Proxy nesneleri üzerinden doğrudan okuma/yazma)
+    # ------------------------------------------------------------------
+    def _ucs_groups(self, vp) -> list[Group]:
+        return [
+            Group(
+                "UCS / Plan",
+                [
+                    Field("is_2d", "bool", "2D Plan Modu"),
+                    Field("origin", "float3", "Orijin"),
+                    Field("u", "float3", "U Ekseni"),
+                    Field("v", "float3", "V Ekseni"),
+                    Field("normal", "float3", "Normal", editable=False),
+                ],
+                default_open=True,
+            ),
+            Group(
+                "Görünüm Türü",
+                [
+                    Field(
+                        "render_kind",
+                        "enum",
+                        "İçerik Türü",
+                        choices=[k.value for k in ViewportRenderKind],
+                    ),
+                ],
+                default_open=False,
+            ),
+        ]
+
+    def _volume_groups(self) -> list[Group]:
+        return [
+            Group(
+                "U / V Sınırları",
+                [
+                    Field("u_min", "float", "U Min", step=50.0, unit="mm"),
+                    Field("u_max", "float", "U Max", step=50.0, unit="mm"),
+                    Field("v_min", "float", "V Min", step=50.0, unit="mm"),
+                    Field("v_max", "float", "V Max", step=50.0, unit="mm"),
+                ],
+                default_open=True,
+            ),
+            Group(
+                "Derinlik & Kesim",
+                [
+                    Field("depth_minus", "float", "Alt (-N)", step=50.0, unit="mm"),
+                    Field("depth_plus", "float", "Üst (+N)", step=50.0, unit="mm"),
+                    Field(
+                        "mode",
+                        "enum",
+                        "Clip Modu",
+                        choices=[m.value for m in VolumeClipMode],
+                    ),
+                    Field("is_visible", "bool", "Hacim Çerçevesi"),
+                    Field("is_editable", "bool", "Köşeler Düzenlenebilir"),
+                ],
+                default_open=True,
+            ),
+        ]
+
+    def _filter_groups(self) -> list[Group]:
+        return [
+            Group(
+                "Eleman Tipleri",
+                [
+                    Field("show_nodes", "bool", "Node"),
+                    Field("show_areas", "bool", "Area"),
+                    Field("show_links", "bool", "Link"),
+                ],
+                default_open=True,
+            ),
+            Group(
+                "Yapısal Alt Tip",
+                [
+                    Field("only_beams", "bool", "Sadece Kiriş"),
+                    Field("only_columns", "bool", "Sadece Kolon"),
+                    Field("only_braces", "bool", "Sadece Çapraz"),
+                ],
+                default_open=True,
+            ),
+            Group(
+                "Metin Filtreleri",
+                [
+                    Field("name_pattern", "str", "Etiket Deseni"),
+                    Field("sections", "str", "Kesitler (virgülle)"),
+                    Field("materials", "str", "Malzemeler (virgülle)"),
+                ],
+                default_open=True,
+            ),
+        ]
+
+    # ------------------------------------------------------------------
+    # Çizim
+    # ------------------------------------------------------------------
+
+    def draw_content(self) -> None:
+        try:
+            self._draw_content_impl()
+        except Exception:
+            import traceback
+            traceback.print_exc()        # konsola tam traceback
+            raise                        # uygulamayı durdur (debug için)
+
+    def _draw_content_impl(self) -> None:
+        vp = self._target_viewport()
         if vp is None:
+            self.status_line("Aktif viewport bulunamadı.", "warn")
             return
-        self._viewport_name = vp.name
-        self._load_from_viewport(vp)
-        self.visible = True
 
-    def _load_from_viewport(self, vp) -> None:
-        ucs = vp.ucs
-        self._ucs_preset = 0
-        self._origin = [float(ucs.origin[0]), float(ucs.origin[1]), float(ucs.origin[2])]
-        self._u_axis = [float(ucs.u[0]), float(ucs.u[1]), float(ucs.u[2])]
-        self._v_axis = [float(ucs.v[0]), float(ucs.v[1]), float(ucs.v[2])]
-        self._is_2d = bool(vp.is_2d)
+        new_title = f"UCS & Görünüm [{vp.name}]"
+        if self.title != new_title:
+            self.title = new_title
 
-        vol = vp.volume
-        self._use_uv_bounds = None not in (vol.u_min, vol.u_max, vol.v_min, vol.v_max)
-        self._u_min = float(vol.u_min) if vol.u_min is not None else -5000.0
-        self._u_max = float(vol.u_max) if vol.u_max is not None else 5000.0
-        self._v_min = float(vol.v_min) if vol.v_min is not None else -5000.0
-        self._v_max = float(vol.v_max) if vol.v_max is not None else 5000.0
+        if imgui.begin_tab_bar(f"##tabs_{self._viewport_name or id(self)}"):
+            try:
+                self._tab("UCS / Plan", lambda: self._draw_ucs_tab(vp))
+                self._tab("Hacim & Filtre", lambda: self._draw_volume_filter_tab(vp))
+                self._tab("Yeni Görünüm", self._draw_new_vp_tab)
+                self._tab("Katmanlar", lambda: self._draw_layers_tab(vp))
+            finally:
+                imgui.end_tab_bar()
 
-        self._use_depth = (vol.depth_minus is not None) or (vol.depth_plus is not None)
-        self._depth_minus = float(vol.depth_minus) if vol.depth_minus is not None else 1000.0
-        self._depth_plus = float(vol.depth_plus) if vol.depth_plus is not None else 1000.0
-        self._clip_mode = vol.mode if vol.mode is not None else VolumeClipMode.STRICT
+        self._separator()
+        self._button_row([
+            (f'{ICONS.get("fit", "⌖")} Hacme Odakla', lambda: self._focus_volume(vp)),
+            (f'{ICONS.get("refresh", "↺")} Sınırları Temizle', lambda: self._reset_limits(vp)),
+        ])
 
-        eng = self.app.engine
+    def _tab(self, label: str, draw_fn) -> None:
+        if imgui.begin_tab_item(label)[0]:
+            try:
+                draw_fn()
+            except Exception:
+                import traceback
+                traceback.print_exc()
+            finally:
+                imgui.end_tab_item()
+
+    def _draw_schema_on(self, target, groups) -> None:
+        self._renderer.draw(target, groups)
+
+    def _draw_ucs_tab(self, vp) -> None:
+        self._button_row([
+            ("Global XY", lambda: vp.set_ucs(ViewUCS.global_xy(0.0), refocus=True)),
+            ("Global XZ", lambda: vp.set_ucs(ViewUCS.global_xz(0.0), refocus=True)),
+            ("Global YZ", lambda: vp.set_ucs(ViewUCS.global_yz(0.0), refocus=True)),
+        ])
+
+        eng = getattr(self.app, "engine", None)
+        sel_nodes = [
+            e for e in (eng.sel_mgr.get_selected() if (eng and eng.sel_mgr) else ())
+            if hasattr(e, "x") and hasattr(e, "y") and hasattr(e, "z")
+        ]
+        if sel_nodes:
+            btns = [
+                ("Orijin <- Seçili", lambda: vp.set_ucs(
+                    ViewUCS.from_axes((sel_nodes[0].x, sel_nodes[0].y, sel_nodes[0].z), vp.ucs.u, vp.ucs.v),
+                    refocus=False,
+                )),
+            ]
+            if len(sel_nodes) >= 2:
+                btns.append(("2 Nokta + Z", lambda: vp.set_ucs(
+                    ViewUCS.from_2_points_z_up(
+                        (sel_nodes[0].x, sel_nodes[0].y, sel_nodes[0].z),
+                        (sel_nodes[1].x, sel_nodes[1].y, sel_nodes[1].z),
+                    ),
+                    refocus=True,
+                )))
+            if len(sel_nodes) >= 3:
+                btns.append(("3 Nokta", lambda: vp.set_ucs(
+                    ViewUCS.from_3_points(
+                        (sel_nodes[0].x, sel_nodes[0].y, sel_nodes[0].z),
+                        (sel_nodes[1].x, sel_nodes[1].y, sel_nodes[1].z),
+                        (sel_nodes[2].x, sel_nodes[2].y, sel_nodes[2].z),
+                    ),
+                    refocus=True,
+                )))
+            self._button_row(btns)
+
+        imgui.spacing()
+        self._draw_schema_on(vp.ucs_proxy, self._ucs_groups(vp))
+
+    def _draw_volume_filter_tab(self, vp) -> None:
+        self._draw_schema_on(vp.volume_proxy, self._volume_groups())
+        imgui.spacing()
+        self._draw_schema_on(vp.filter_proxy, self._filter_groups())
+
+    def _draw_new_vp_tab(self) -> None:
+        self.section_label("Aks / Kot Görünümü")
+        axes = ["X (YZ)", "Y (XZ)", "Z (XY)"]
+        cur_ax = axes[self._grid_axis_idx]
+        self._combo("Aks Yönü", axes, cur_ax, lambda val: self._set_grid_axis(axes.index(val)))
+
+        if self._grid_items_cache is None:
+            self._grid_items_cache = self._grid_axis_items()
+        items = self._grid_items_cache
+
+        self._checkbox("Özel Koordinat", self._grid_use_custom,
+                       lambda v: setattr(self, "_grid_use_custom", v))
+        if not self._grid_use_custom and items:
+            labels = [it[0] for it in items]
+            idx = min(self._grid_ord_idx, len(labels) - 1)
+            self._combo("Aks / Kot", labels, labels[idx],
+                        lambda val: setattr(self, "_grid_ord_idx", labels.index(val)))
+        else:
+            self._float("Koordinat", self._grid_custom_val, 10.0, "%.2f",
+                        lambda v: setattr(self, "_grid_custom_val", v))
+
+        with self._columns(2):
+            self._float("Alt (-N)", self._grid_dm, 10.0, "%.1f",
+                        lambda v: setattr(self, "_grid_dm", max(0.0, v)))
+            imgui.next_column()
+            self._float("Üst (+N)", self._grid_dp, 10.0, "%.1f",
+                        lambda v: setattr(self, "_grid_dp", max(0.0, v)))
+
+        self._checkbox("2D Plan Olarak Aç", self._grid_is_2d,
+                       lambda v: setattr(self, "_grid_is_2d", v))
+        if imgui.button("Aks Görünümü Aç", imgui.ImVec2(150, 0)):
+            self._open_grid_viewport(items)
+
+        self._separator()
+        self.section_label("Noktadan Görünüm Oluştur")
+        with self._columns(2):
+            self._float("Alt (-N) ", self._pick_dm, 10.0, "%.1f",
+                        lambda v: setattr(self, "_pick_dm", max(0.0, v)))
+            imgui.next_column()
+            self._float("Üst (+N) ", self._pick_dp, 10.0, "%.1f",
+                        lambda v: setattr(self, "_pick_dp", max(0.0, v)))
+
+        self._checkbox("2D Plan Olarak Aç ", self._pick_is_2d,
+                       lambda v: setattr(self, "_pick_is_2d", v))
+        self._button_row([
+            ("3 Pt", lambda: self._start_pick_vp("3pt")),
+            ("2 Pt + Z", lambda: self._start_pick_vp("2pt_z")),
+            ("Box", lambda: self._start_pick_vp("box")),
+        ])
+
+    def _draw_layers_tab(self, vp) -> None:
+        try:
+            self._draw_layers_tab_impl(vp)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+    def _draw_layers_tab_impl(self, vp) -> None:
+        eng = getattr(self.app, "engine", None)
         eng_show = getattr(eng, "show", None) if eng is not None else None
-        self._show_flags = {k: bool(v) for k, v in eng_show.items()} if isinstance(eng_show, dict) else {}
-
-        q: ElementFilterQuery | None = vp.element_filter
-        if q is None or q.is_empty():
-            self._only_beams = self._only_columns = self._only_braces = False
-            self._show_nodes = self._show_areas = self._show_links = True
-            self._name_pattern = self._section_filter = self._material_filter = ""
+        if not isinstance(eng_show, dict) or not eng_show:
+            self.status_line("Katman bilgisi yok.", "warn")
             return
 
-        subs = q.structural_subtypes or set()
-        self._only_beams = "beam" in subs
-        self._only_columns = "column" in subs
-        self._only_braces = "brace" in subs
+        str_keys = [k for k in eng_show if isinstance(k, str)]
+        if not str_keys:
+            self.status_line("Katman bilgisi yok.", "warn")
+            return
 
-        etypes = q.element_types or set()
-        self._show_nodes = (not etypes) or ("Node" in etypes)
-        self._show_areas = (not etypes) or ("Area" in etypes)
-        self._show_links = (not etypes) or ("Link" in etypes)
-        self._name_pattern = q.name_pattern or ""
-        self._section_filter = ", ".join(sorted(q.sections)) if q.sections else ""
-        self._material_filter = ", ".join(sorted(q.materials)) if q.materials else ""
+        self._button_row([
+            (f'{ICONS.get("visibility", "👁")} Tümünü Aç',
+             lambda: self._set_all_layers(eng_show, vp, True)),
+            (f'{ICONS.get("hidden", "🚫")} Tümünü Kapat',
+             lambda: self._set_all_layers(eng_show, vp, False)),
+        ])
+        imgui.spacing()
+
+        def _make_field(layer_key: str) -> Field:
+            return Field(
+                key=layer_key,
+                kind="bool",
+                label=layer_key.replace("_", " ").title(),
+                getter=lambda _t: bool(eng_show.get(layer_key, False)),
+                setter=lambda _t, val: self._toggle_layer(eng_show, vp, layer_key, val),
+            )
+
+        layer_fields = [_make_field(k) for k in str_keys]
+        self._draw_schema_on(vp, [Group("Görünürlük Katmanları", layer_fields, default_open=True)])
+
+    @staticmethod
+    def _toggle_layer(eng_show: dict[str, bool], vp, key: str, val: Any) -> None:
+        eng_show[key] = bool(val)
+        vp.invalidate()
+
+    # ------------------------------------------------------------------
+    # Yardımcılar
+    # ------------------------------------------------------------------
+    def _set_grid_axis(self, idx: int) -> None:
+        self._grid_axis_idx = idx
+        self._grid_ord_idx = 0
+        self._grid_items_cache = None       # ← cache geçersiz
 
     def _grid_axis_items(self) -> list[tuple[str, float]]:
-        project = self.app.project_service.project
+        project = self._resolve_project()
         grid = getattr(project, "grid", None) if project is not None else None
         if grid is None:
             return []
         axis = ("x", "y", "z")[self._grid_axis_idx]
         coords = list(getattr(grid, f"{axis}_coords", []) or [])
         labels = list(getattr(grid, f"{axis}_labels", []) or [])
-        items: list[tuple[str, float]] = []
-        for idx, val in enumerate(coords):
-            lbl = str(labels[idx]) if idx < len(labels) and labels[idx] else f"{axis.upper()}={float(val):g}"
-            items.append((f"{lbl} ({float(val):g})", float(val)))
-        return items
+        out = []
+        for i, raw in enumerate(coords):
+            v = float(raw)
+            lbl = labels[i] if i < len(labels) and labels[i] else f"{axis.upper()}={v:g}"
+            out.append((f"{lbl} ({v:g})", v))
+        return out
 
-    def draw(self) -> None:
-        if not self.visible:
-            return
-
-        vm = self.app.viewport_manager
-        vp = vm.get(self._viewport_name) if (vm and self._viewport_name) else (vm.active if vm else None)
-        if vp is None:
-            self.visible = False
-            return
-
-        imgui.set_next_window_size(imgui.ImVec2(440, 460), imgui.Cond_.first_use_ever)
-        expanded, p_open = imgui.begin(f"UCS & Görünüm [{vp.name}]###vp_view_cfg", True)
-        if not p_open:
-            self.visible = False
-            imgui.end()
-            return
-        if not expanded:
-            imgui.end()
-            return
-
-        if imgui.begin_tab_bar("##vp_view_tabs"):
-            if imgui.begin_tab_item("UCS / Plan")[0]:
-                self._draw_ucs_tab(vp)
-                imgui.end_tab_item()
-            if imgui.begin_tab_item("Yeni Görünüm")[0]:
-                self._draw_new_vp_tab()
-                imgui.end_tab_item()
-            if imgui.begin_tab_item("Hacim & Filtre")[0]:
-                self._draw_volume_filter_tab()
-                imgui.end_tab_item()
-            if imgui.begin_tab_item("Katmanlar")[0]:
-                self._draw_layers_tab()
-                imgui.end_tab_item()
-            imgui.end_tab_bar()
-
-        imgui.separator()
-        if imgui.button(f'{ICONS["apply"]}##apply', B_SIZE):
-            self._apply(vp)
-            # self.visible = False
-        imgui.same_line()
-        if imgui.button(f'{ICONS["refresh"]}##refresh', B_SIZE):
-            self._reset_limits(vp)
-
-        imgui.end()
-
-    def _draw_ucs_tab(self, vp) -> None:
-        
-        _, self._is_2d = imgui.checkbox("2D Plan Modu (Kapalıysa 3B / Iso)", self._is_2d)
-
-        presets = ["Mevcut", "Global XY", "Global XZ", "Global YZ"]
-        changed_preset, idx = imgui.combo("Düzlem", self._ucs_preset, presets)
-        if changed_preset:
-            self._ucs_preset = idx
-            if idx == 1:
-                self._origin = [0.0, 0.0, 0.0]
-                self._u_axis = [1.0, 0.0, 0.0]
-                self._v_axis = [0.0, 1.0, 0.0]
-            elif idx == 2:
-                self._origin = [0.0, 0.0, 0.0]
-                self._u_axis = [1.0, 0.0, 0.0]
-                self._v_axis = [0.0, 0.0, 1.0]
-            elif idx == 3:
-                self._origin = [0.0, 0.0, 0.0]
-                self._u_axis = [0.0, 1.0, 0.0]
-                self._v_axis = [0.0, 0.0, 1.0]
-
-        if imgui.begin_table("##ucs_axes_tbl", 2, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_setup_column("Eksen", imgui.TableColumnFlags_.width_fixed, 85.0)
-            imgui.table_setup_column("Koordinat", imgui.TableColumnFlags_.width_stretch)
-
-            for lbl, attr in (("Orijin", "_origin"), ("U Ekseni", "_u_axis"), ("V Ekseni", "_v_axis")):
-                imgui.table_next_row()
-                imgui.table_next_column()
-                imgui.align_text_to_frame_padding()
-                imgui.text(lbl)
-                imgui.table_next_column()
-                imgui.set_next_item_width(-1.0)
-                _, val = imgui.input_float3(f"##{attr}", getattr(self, attr))
-                setattr(self, attr, val)
-
-            imgui.end_table()
-
-        eng = self.app.engine
-        sel_nodes = [
-            e for e in (eng.sel_mgr.get_selected() if (eng and eng.sel_mgr) else ())
-            if hasattr(e, "x") and hasattr(e, "y") and hasattr(e, "z")
-        ]
-        if sel_nodes:
-            imgui.spacing()
-            if imgui.small_button("Orijin <- Seçili Düğüm"):
-                n0 = sel_nodes[0]
-                self._origin = [float(n0.x), float(n0.y), float(n0.z)]
-            if len(sel_nodes) >= 2:
-                imgui.same_line()
-                if imgui.small_button("2 Nokta + Z"):
-                    n0, n1 = sel_nodes[0], sel_nodes[1]
-                    ucs = ViewUCS.from_2_points_z_up((n0.x, n0.y, n0.z), (n1.x, n1.y, n1.z))
-                    self._origin = list(map(float, ucs.origin))
-                    self._u_axis = list(map(float, ucs.u))
-                    self._v_axis = list(map(float, ucs.v))
-            if len(sel_nodes) >= 3:
-                imgui.same_line()
-                if imgui.small_button("3 Nokta"):
-                    n0, n1, n2 = sel_nodes[0], sel_nodes[1], sel_nodes[2]
-                    ucs = ViewUCS.from_3_points((n0.x, n0.y, n0.z), (n1.x, n1.y, n1.z), (n2.x, n2.y, n2.z))
-                    self._origin = list(map(float, ucs.origin))
-                    self._u_axis = list(map(float, ucs.u))
-                    self._v_axis = list(map(float, ucs.v))
-
-    def _draw_new_vp_tab(self) -> None:
-        axes = ["X (YZ)", "Y (XZ)", "Z (XY)"]
-        changed_ax, ax_idx = imgui.combo("Aks Yönü##grid_vp_ax", self._grid_axis_idx, axes)
-        if changed_ax:
-            self._grid_axis_idx = ax_idx
-            self._grid_ordinate_idx = 0
-
-        items = self._grid_axis_items()
-        _, self._grid_use_custom = imgui.checkbox("Özel Koordinat##grid_vp_cust", self._grid_use_custom)
+    def _open_grid_viewport(self, items: list[tuple[str, float]]) -> None:
+        axis = ("x", "y", "z")[self._grid_axis_idx]
         if not self._grid_use_custom and items:
-            if self._grid_ordinate_idx >= len(items):
-                self._grid_ordinate_idx = 0
-            _, self._grid_ordinate_idx = imgui.combo("Aks / Kot##grid_vp_ord", self._grid_ordinate_idx, [it[0] for it in items])
+            idx = min(self._grid_ord_idx, len(items) - 1)
+            label_full, ordinate = items[idx]
+            label = label_full.split(" (")[0]
         else:
-            _, self._grid_custom_ordinate = imgui.drag_float("Koordinat##grid_vp_val", self._grid_custom_ordinate, 10.0)
-
-        if imgui.begin_table("##grid_vp_tbl", 2, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_next_row()
-            imgui.table_next_column()
-            _, self._grid_depth_minus = imgui.drag_float("Alt (-N)##grid_vp_dm", self._grid_depth_minus, 10.0, 0.0, 1e8)
-            imgui.table_next_column()
-            _, self._grid_depth_plus = imgui.drag_float("Üst (+N)##grid_vp_dp", self._grid_depth_plus, 10.0, 0.0, 1e8)
-            imgui.end_table()
-
-        _, self._grid_is_2d = imgui.checkbox("2D Plan Olarak Aç##grid_vp_2d", self._grid_is_2d)
-        if imgui.button("Aks Görünümü Aç", imgui.ImVec2(150, 0)):
-            axis = ("x", "y", "z")[self._grid_axis_idx]
-            if not self._grid_use_custom and items:
-                label_full, ordinate = items[self._grid_ordinate_idx]
-                label = label_full.split(" (")[0]
-            else:
-                ordinate = float(self._grid_custom_ordinate)
-                label = f"{axis.upper()}={ordinate:g}"
-            self.app.put_command(
-                cmd.OpenGridViewport(
-                    axis=axis,
-                    ordinate=ordinate,
-                    label=label,
-                    depth_minus=max(0.0, float(self._grid_depth_minus)),
-                    depth_plus=max(0.0, float(self._grid_depth_plus)),
-                    is_2d=bool(self._grid_is_2d),
-                )
+            ordinate = float(self._grid_custom_val)
+            label = f"{axis.upper()}={ordinate:g}"
+        self._put(
+            cmd.OpenGridViewport(
+                axis=axis,
+                ordinate=ordinate,
+                label=label,
+                depth_minus=max(0.0, float(self._grid_dm)),
+                depth_plus=max(0.0, float(self._grid_dp)),
+                is_2d=bool(self._grid_is_2d),
             )
+        )
 
-        imgui.separator()
-        if imgui.begin_table("##pick_vp_tbl", 2, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_next_row()
-            imgui.table_next_column()
-            _, self._pick_depth_minus = imgui.drag_float("Alt (-N)##pick_vp_dm", self._pick_depth_minus, 10.0, 0.0, 1e8)
-            imgui.table_next_column()
-            _, self._pick_depth_plus = imgui.drag_float("Üst (+N)##pick_vp_dp", self._pick_depth_plus, 10.0, 0.0, 1e8)
-            imgui.end_table()
+    def _start_pick_vp(self, mode_name: str) -> None:
+        self._put(
+            cmd.StartViewportCreation(
+                mode=mode_name,
+                is_2d=bool(self._pick_is_2d),
+                depth_minus=max(0.0, float(self._pick_dm)),
+                depth_plus=max(0.0, float(self._pick_dp)),
+            )
+        )
 
-        _, self._pick_is_2d = imgui.checkbox("2D Plan Olarak Aç##pick_vp_2d", self._pick_is_2d)
-        for btn_lbl, mode_name in (("3 Pt", "3pt"), ("2 Pt + Z", "2pt_z"), ("Box", "box")):
-            if imgui.button(btn_lbl, imgui.ImVec2(72, 0)):
-                self.app.put_command(
-                    cmd.StartViewportCreation(
-                        mode=mode_name,
-                        is_2d=bool(self._pick_is_2d),
-                        depth_minus=max(0.0, float(self._pick_depth_minus)),
-                        depth_plus=max(0.0, float(self._pick_depth_plus)),
-                    )
-                )
-                # self.visible = False
-            imgui.same_line()
-        imgui.new_line()
-
-    def _draw_volume_filter_tab(self) -> None:
-        _, self._use_uv_bounds = imgui.checkbox("U / V Sınırları", self._use_uv_bounds)
-        if self._use_uv_bounds and imgui.begin_table("##uv_tbl", 2, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_next_row()
-            imgui.table_next_column()
-            _, self._u_min = imgui.drag_float("U Min", self._u_min, 10.0)
-            imgui.table_next_column()
-            _, self._u_max = imgui.drag_float("U Max", self._u_max, 10.0)
-            imgui.table_next_row()
-            imgui.table_next_column()
-            _, self._v_min = imgui.drag_float("V Min", self._v_min, 10.0)
-            imgui.table_next_column()
-            _, self._v_max = imgui.drag_float("V Max", self._v_max, 10.0)
-            imgui.end_table()
-
-        _, self._use_depth = imgui.checkbox("Derinlik (-N / +N)", self._use_depth)
-        if self._use_depth and imgui.begin_table("##depth_tbl", 2, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_next_row()
-            imgui.table_next_column()
-            _, self._depth_minus = imgui.drag_float("Alt (-N)", self._depth_minus, 10.0, 0.0, 1e8)
-            imgui.table_next_column()
-            _, self._depth_plus = imgui.drag_float("Üst (+N)", self._depth_plus, 10.0, 0.0, 1e8)
-            imgui.end_table()
-
-        for mode, lbl in (
-            (VolumeClipMode.STRICT, "Strict"),
-            (VolumeClipMode.INTERSECT, "Intersect"),
-            (VolumeClipMode.CLIP, "Clip"),
-        ):
-            if imgui.radio_button(lbl, self._clip_mode == mode):
-                self._clip_mode = mode
-            imgui.same_line()
-        imgui.new_line()
-
-        imgui.separator()
-        if imgui.begin_table("##elem_type_tbl", 3, imgui.TableFlags_.sizing_stretch_same):
-            imgui.table_next_row()
-            for attr, lbl in (
-                ("_only_beams", "Kiriş"),
-                ("_only_columns", "Kolon"),
-                ("_only_braces", "Çapraz"),
-                ("_show_nodes", "Node"),
-                ("_show_areas", "Area"),
-                ("_show_links", "Link"),
-            ):
-                imgui.table_next_column()
-                _, val = imgui.checkbox(lbl, getattr(self, attr))
-                setattr(self, attr, val)
-            imgui.end_table()
-
-        _, self._name_pattern = imgui.input_text("Etiket", self._name_pattern)
-        _, self._section_filter = imgui.input_text("Kesitler", self._section_filter)
-        _, self._material_filter = imgui.input_text("Malzemeler", self._material_filter)
-
-    def _draw_layers_tab(self) -> None:
-        eng = self.app.engine
-        eng_show = getattr(eng, "show", None) if eng is not None else None
-        if not isinstance(eng_show, dict):
-            imgui.text("Katman bilgisi yok.")
-            return
-
+    @staticmethod
+    def _set_all_layers(eng_show: dict[str, bool], vp, state: bool) -> None:
         for k in eng_show:
-            self._show_flags.setdefault(k, bool(eng_show[k]))
-        for k in list(self._show_flags):
-            if k not in eng_show:
-                del self._show_flags[k]
+            eng_show[k] = state
+        vp.invalidate()
 
-        if imgui.button(f'{ICONS["visibility"]}##show_all', B_SIZE):
-            for k in self._show_flags:
-                self._show_flags[k] = True
-        imgui.same_line()
-        if imgui.button(f'{ICONS["hidden"]}##show_none', B_SIZE):
-            for k in self._show_flags:
-                self._show_flags[k] = False
-
-        if imgui.begin_table("##engine_show_grid", 3, imgui.TableFlags_.sizing_stretch_same):
-            for key in self._show_flags:
-                imgui.table_next_column()
-                label = key.replace("_", " ").title()
-                _, self._show_flags[key] = imgui.checkbox(f"{label}##show_{key}", self._show_flags[key])
-            imgui.end_table()
-
-    def _build_ucs(self, fallback: ViewUCS) -> ViewUCS:
-        u = np.asarray(self._u_axis, dtype=float)
-        v = np.asarray(self._v_axis, dtype=float)
-        if np.linalg.norm(u) < 1e-9 or np.linalg.norm(np.cross(u, v)) < 1e-9:
-            return fallback
-        return ViewUCS.from_axes(self._origin, u, v)
-
-    def _build_filter(self) -> ElementFilterQuery | None:
-        subtypes = set()
-        if self._only_beams:
-            subtypes.add("beam")
-        if self._only_columns:
-            subtypes.add("column")
-        if self._only_braces:
-            subtypes.add("brace")
-
-        etypes = set()
-        if subtypes or not (self._show_nodes and self._show_areas and self._show_links):
-            etypes.add("Frame")
-            if self._show_nodes:
-                etypes.add("Node")
-            if self._show_areas:
-                etypes.add("Area")
-            if self._show_links:
-                etypes.add("Link")
-            etypes.update({"Polygon", "Line"})
-
-        sections = {s.strip() for s in self._section_filter.split(",") if s.strip()}
-        materials = {m.strip() for m in self._material_filter.split(",") if m.strip()}
-        pattern = self._name_pattern.strip() or None
-
-        q = ElementFilterQuery(
-            name_pattern=pattern,
-            element_types=etypes,
-            sections=sections,
-            materials=materials,
-            structural_subtypes=subtypes,
-        )
-        return None if q.is_empty() else q
-
-    def _apply(self, vp) -> None:
-        eng = self.app.engine
-        if eng is not None and isinstance(getattr(eng, "show", None), dict):
-            for k, v in self._show_flags.items():
-                eng.show[k] = bool(v)
-
-        ucs = self._build_ucs(vp.ucs)
-        vp.ucs = ucs
-        vp.is_2d = bool(self._is_2d)
-
-        u_min = self._u_min if self._use_uv_bounds else None
-        u_max = self._u_max if self._use_uv_bounds else None
-        v_min = self._v_min if self._use_uv_bounds else None
-        v_max = self._v_max if self._use_uv_bounds else None
-        d_minus = max(0.0, self._depth_minus) if self._use_depth else None
-        d_plus = max(0.0, self._depth_plus) if self._use_depth else None
-
-        vp.set_volume(
-            u_min=u_min,
-            u_max=u_max,
-            v_min=v_min,
-            v_max=v_max,
-            depth_minus=d_minus,
-            depth_plus=d_plus,
-            mode=self._clip_mode,
-            refocus=False,
-        )
-        vp.set_element_filter(self._build_filter())
-
+    def _focus_volume(self, vp) -> None:
+        eng = getattr(self.app, "engine", None)
         bounds = eng._combined_bounds() if eng else None
         vp.focus_on_volume(
             fallback_center=bounds.center if bounds is not None else None,
             fallback_radius=float(bounds.size) if bounds is not None else 2000.0,
         )
 
-    def _reset_limits(self, vp) -> None:
-        self._use_uv_bounds = False
-        self._use_depth = False
-        self._clip_mode = VolumeClipMode.STRICT
-        self._only_beams = self._only_columns = self._only_braces = False
-        self._show_nodes = self._show_areas = self._show_links = True
-        self._name_pattern = self._section_filter = self._material_filter = ""
+    @staticmethod
+    def _reset_limits(vp) -> None:
         vp.clear_volume()
         vp.volume.mode = VolumeClipMode.STRICT
         vp.set_element_filter(None)
-
-    def close(self):
-        super().close()

@@ -285,3 +285,80 @@ class Camera:
         self._saved_3d_view = None
         self._invalidate()
         return True
+
+_INV_CACHE: dict[tuple, glm.mat4] = {}
+_MAX_INV_CACHE = 32
+
+def _inv_pv(camera: Camera, width: int, height: int) -> glm.mat4:
+    v = camera.get_view_matrix()
+    p = camera.get_projection_matrix()
+    key = (
+        id(camera),
+        width,
+        height,
+        float(v[0][0]), float(v[1][1]), float(v[2][2]),
+        float(v[3][0]), float(v[3][1]), float(v[3][2]),
+        float(p[0][0]), float(p[1][1]), float(p[2][2]), float(p[3][2]),
+    )
+    cached = _INV_CACHE.get(key)
+    if cached is not None:
+        return cached
+    inv = glm.inverse(p * v)
+    if len(_INV_CACHE) >= _MAX_INV_CACHE:
+        _INV_CACHE.clear()
+    _INV_CACHE[key] = inv
+    return inv
+
+
+def screen_ray(
+    camera: Camera, x: float, y: float, width: int, height: int
+) -> tuple[np.ndarray, np.ndarray] | None:
+    if camera is None or width <= 0 or height <= 0:
+        return None
+    nx = 2.0 * x / width - 1.0
+    ny = 1.0 - 2.0 * y / height
+    inv = _inv_pv(camera, width, height)
+    near = inv * glm.vec4(nx, ny, -1.0, 1.0)
+    far = inv * glm.vec4(nx, ny, 1.0, 1.0)
+    if abs(near.w) < 1e-12 or abs(far.w) < 1e-12:
+        return None
+    n3 = glm.vec3(near) / near.w
+    f3 = glm.vec3(far) / far.w
+    direction = f3 - n3
+    length = float(glm.length(direction))
+    if length < 1e-12:
+        return None
+    d = direction / length
+    return (
+        np.array([float(n3.x), float(n3.y), float(n3.z)], dtype=float),
+        np.array([float(d.x), float(d.y), float(d.z)], dtype=float),
+    )
+
+
+def screen_to_world(
+    camera: Camera, x: float, y: float, width: int, height: int, working_plane=None
+):
+    ray = screen_ray(camera, x, y, width, height)
+    if ray is None:
+        return None
+    origin, direction = ray
+
+    if working_plane is not None:
+        n = np.asarray(working_plane.normal, dtype=float)
+        o = np.asarray(working_plane.origin, dtype=float)
+        denom = float(np.dot(n, direction))
+        if abs(denom) < 1e-12:
+            return None
+        t = float(np.dot(n, o - origin)) / denom
+        if t < 0.0:
+            return None
+        pt = origin + t * direction
+        return glm.vec3(float(pt[0]), float(pt[1]), float(pt[2]))
+
+    if abs(direction[2]) <= 1e-12:
+        return None
+    t = -origin[2] / direction[2]
+    if t < 0.0:
+        return None
+    pt = origin + t * direction
+    return glm.vec3(float(pt[0]), float(pt[1]), float(pt[2]))

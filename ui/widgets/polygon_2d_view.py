@@ -1,18 +1,22 @@
 # ui/widgets/polygon_2d_view.py
 from __future__ import annotations
+from utils.geometry_utils import calculate_normal
+from utils.assoc_utils import refresh_polygon_assoc
 import math
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 import numpy as np
 from imgui_bundle import imgui
 import app.commands as cmd
+from app.settings.categories import Category
 from data.enums import DistType
 from domain.element import Polygon
 from tools.area_to_frame import AreaToFrame
-from ui.inspector.polygon.assign_load_tab import AssignLoadTab
-from ui.inspector.polygon.frame_transfer_tab import FrameTransferTab
-from ui.inspector.polygon.load_manager_tab import LoadManagerTab
-from ui.inspector.polygon.wind_zones_tab import WindZonesTab
+from ui.base.panel_base import PanelBase
+from ui.panels.polygon_assign_load import PolygonAssignLoadPanel as AssignLoadTab
+from ui.panels.polygon_frame_transfer import PolygonFrameTransferPanel as FrameTransferTab
+from ui.panels.polygon_load_manager import PolygonLoadManagerPanel as LoadManagerTab
+from ui.panels.polygon_wind_zones import PolygonWindZonesPanel as WindZonesTab
 try:  # ikon fontu varsa kullan, yoksa kısa metin
     from assets.themes import ICONS
 except Exception:  # pragma: no cover
@@ -52,6 +56,7 @@ def _ic(key: str, fallback: str) -> str:
         return ICONS.get(key, fallback)
     except Exception:
         return fallback
+    
 @dataclass
 class _Draft:
     associated: set
@@ -60,9 +65,11 @@ class _Draft:
     angle: float
     ignore_bounds: bool
     dir_filter: bool
+    strict: bool
     dist_type: object
+
     @classmethod
-    def from_polygon(cls, p: Polygon) -> "_Draft":
+    def from_polygon(cls, p: Polygon | None = None) -> "_Draft":
         return cls(
             associated=set(p.associated),
             excluded=set(p.excluded),
@@ -70,20 +77,32 @@ class _Draft:
             angle=float(p.assoc_angle_tol_deg),
             ignore_bounds=bool(p.assoc_ignore_bounds),
             dir_filter=bool(p.assoc_direction_filter),
+            strict=bool(getattr(p, "assoc_strict", True)),
             dist_type=p.dist_type,
         )
     def copy(self) -> "_Draft":
         return replace(self, associated=set(self.associated), excluded=set(self.excluded))
     
-class Polygon2DView:
+class Polygon2DView(PanelBase):
     title = "Polygon 2D"
-    def __init__(self, polygon: Polygon, app=None, project=None, title: str | None = None):
+    panel_name = "polygon_2d_view"
+    category = Category.TOOLS
+    context = ("polygon", "app")
+
+    width = 760
+    height = 740
+    pos_first_use = (20.0, 20.0)
+    drawer_width = 760
+    bounds_drawer_width = 300
+
+    def __init__(self, app=None, polygon: Polygon | None = None, project=None, title: str | None = None, **overrides):
+        super().__init__(app=app, **overrides)
         self.polygon = polygon
         self.app = app
         self._project = project
         if title:
             self.title = title
-        self.visible = True
+        # self.visible = True
         self.zoom = 1.0
         self.pan = np.zeros(2)
         self.rot_steps = 0          # 90° adımlar, sadece görüntü
@@ -94,19 +113,12 @@ class Polygon2DView:
         self.live = False           # parametre değişince otomatik assoc
         self._need_fit = True
         self._center = np.zeros(2)
-        self.base = _Draft.from_polygon(polygon)
-        self.draft = self.base.copy()
         self.sel: set[int] = set()
         self.hover: int | None = None
         self._press: np.ndarray | None = None
         self._press_space = False
         self._rubber_end: np.ndarray | None = None
         self.drawer: str | None = None
-        self._assign_tab = AssignLoadTab()
-        self._load_tab = LoadManagerTab()
-        self._wind_tab = WindZonesTab()
-        self._transfer_tab = FrameTransferTab()
-        self._service: AreaToFrame | None = None
         self._service_proj = None
         self._cache_key = None
         self._ids = np.zeros(0, int)
@@ -132,18 +144,64 @@ class Polygon2DView:
         self.cam_dist = 1.0     # sadece perspektifte anlamlı; ortho'da ölçek olarak
         self.perspective = False
         self.fov_deg = 45.0
+        self.show_loads = True
+        self.load_pattern_filter: str = "ALL"   # "ALL" veya seçili pattern adı ("DEAD", "WIND", vb.)
+        self.load_scale_px: float = 42.0        # Maksimum yükün piksel yüksekliği
+
+    def initialize(self):
+        if self.polygon is None:
+            return
+        self.base = _Draft.from_polygon(self.polygon)
+        self.draft = self.base.copy()
+        self._assign_tab = AssignLoadTab()
+        self._load_tab = LoadManagerTab()
+        self._wind_tab = WindZonesTab()
+        self._transfer_tab = FrameTransferTab()
+        self._service: AreaToFrame | None = None
 
         pts = self.polygon.points
-        P = np.array([[p.x, p.y, p.z] for p in pts], float)
-        self._poly_world = P
-
+        self._poly_world = np.array([[p.x, p.y, p.z] for p in pts], float) if pts else np.zeros((0, 3))
         self._A_world = np.zeros((0, 3))
         self._B_world = np.zeros((0, 3))
+        self._cache_key = None
+        self._mask_key = None
+        self._need_fit = True
+        self.sel.clear()
+        self.hover = None
 
     @property
     def project(self):
         return self._project or getattr(self.app, "current_project", None)
-    
+
+    def open(self, polygon: Polygon | None = None, polygon_id: int = 0, project=None, title: str | None = None, **kw) -> None:
+        if project is not None:
+            self._project = project
+        elif self._project is None and self.app is not None:
+            self._project = getattr(self.app, "current_project", None)
+
+        pr = self.project
+        if polygon is not None:
+            self.polygon = polygon
+        elif polygon_id and pr is not None:
+            mm = getattr(pr, "math_model", None)
+            scn = getattr(pr, "scene", None)
+            self.polygon = (
+                (getattr(mm, "polygons", {}) or {}).get(int(polygon_id))
+                or (getattr(scn, "polygons", {}) or {}).get(int(polygon_id))
+            )
+        elif self.polygon is None and pr is not None:
+            mm = getattr(pr, "math_model", None)
+            polys = getattr(mm, "polygons", None) or {}
+            self.polygon = next(iter(polys.values()), None)
+
+        if title:
+            self.title = title
+        elif self.polygon is not None:
+            self.title = f"Polygon 2D — {getattr(self.polygon, 'label', '') or self.polygon.unique_id}"
+
+        self.initialize()
+        super().open(**kw)
+            
     def _mm(self):
         pr = self.project
         return getattr(pr, "math_model", None) if pr else None
@@ -163,47 +221,58 @@ class Polygon2DView:
 
     def _cam_basis(self):
         """Dünya uzayında kamera eksenleri (right, up, forward)."""
-        # Başlangıç: polygon normali = forward (kameradan sahneye)
-        # Yaw/pitch uygula
-        n = self._N.copy()
-        u0 = self._U.copy()
-        v0 = self._Vv.copy()
-        cy, sy = math.cos(self.cam_yaw), math.sin(self.cam_yaw)
-        cp, sp = math.cos(self.cam_pitch), math.sin(self.cam_pitch)
-        # Yaw: N etrafında dön (u0, v0 döner)
-        u1 = cy * u0 + sy * v0
-        v1 = -sy * u0 + cy * v0
-        # Pitch: U etrafında dön (v1, n döner)
-        v2 = cp * v1 + sp * n
-        n2 = -sp * v1 + cp * n
-        return u1, v2, -n2   # right, up, forward (kameradan dışarı = -N yönü... işareti ayarla)
+        # 90° adımlarını yaw'a ekle
+        yaw = self.cam_yaw + math.radians(90.0 * self.rot_steps)
+        pitch = self.cam_pitch
+
+        u0, v0, n0 = self._U, self._Vv, self._N
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        cp, sp = math.cos(pitch), math.sin(pitch)
+
+        # 1) Düzlem normali (n0) etrafında yaw dönüşü
+        right = cy * u0 + sy * v0
+        up_plane = -sy * u0 + cy * v0
+
+        # 2) Ekran yatay ekseni (right) etrafında pitch (tilt) dönüşü
+        up = cp * up_plane + sp * n0
+        normal_cam = -sp * up_plane + cp * n0
+        # Kameradan sahneye bakış yönü: -normal_cam
+        return right, up, -normal_cam
 
     def _world_to_scr(self, P: np.ndarray) -> np.ndarray:
-        """Dünya (N,3) → ekran (N,2). Ortho veya persp."""
+        """Dünya (N,3) -> ekran (N,2)."""
         P = np.atleast_2d(P)
-        R, up, fwd = self._cam_basis()          # dünya vektörleri
-        # Kamera eksenleri: X=right, Y=up, Z=-forward (OpenGL gibi, -Z ileri)
-        X = R
-        Y = up
-        Z = -fwd
+        if self._cam_target is None:
+            self._cam_target = self._origin.copy()
+        R, up, fwd = self._cam_basis()
         d = P - self._cam_target
-        cam = np.column_stack([d @ X, d @ Y, d @ Z])   # (N, 3) kamera uzayı
+        # Kamera uzayı: X=sağ, Y=yukarı, Z=kameraya doğru (-fwd)
+        cx = d @ R
+        cy = d @ up
+        cz = d @ (-fwd)
 
         if self.perspective:
-            # kamera, +Z yönünde cam_dist uzakta; cam uzayında z negatifse önde
-            z = cam[:, 2] + self.cam_dist
-            z = np.where(np.abs(z) < 1e-9, 1e-9, z)
+            z = np.maximum(self.cam_dist + cz, 1e-3)
             f = self.zoom * self.cam_dist
-            s = np.column_stack([cam[:, 0] / z * f, -cam[:, 1] / z * f])
+            s = np.column_stack([cx / z * f, -cy / z * f])
         else:
-            s = np.column_stack([cam[:, 0] * self.zoom, -cam[:, 1] * self.zoom])
-        return s + self._center
+            s = np.column_stack([cx * self.zoom, -cy * self.zoom])
+        return s + self._center + self.pan
+
+    def _zoom_at(self, wheel: float, m: np.ndarray) -> None:
+        f = 1.15 if wheel > 0 else 1.0 / 1.15
+        new_zoom = float(np.clip(self.zoom * f, 1e-6, 1e6))
+        ratio = new_zoom / max(self.zoom, 1e-12)
+        # Fare imleci (m) altındaki noktayı sabit tut
+        rel = m - self._center
+        self.pan = rel + (self.pan - rel) * ratio
+        self.zoom = new_zoom
 
     def _build_basis(self) -> None:
         pts = self.polygon.points
         P = np.array([[p.x, p.y, p.z] for p in pts], float)
         self._poly_world = P   # (N,3) dünya
-        nv = Polygon.calculate_normal(pts)
+        nv = calculate_normal(pts)
         n = np.array([nv.x, nv.y, nv.z], float)
         if self.flip:
             n = -n
@@ -334,29 +403,31 @@ class Polygon2DView:
         if self.perspective:
             self.cam_dist = float(np.linalg.norm(self._poly_world.max(0) - self._poly_world.min(0))) * 2.0
     
-    def _zoom_at(self, wheel, m):
-        f = 1.15 if wheel > 0 else 1/1.15
-        # pan'ı m etrafında ölçekle (ekran uzayında)
-        self.pan = m + (self.pan - m) * f   # basit; ya da
-        self.zoom = float(np.clip(self.zoom * f, 1e-6, 1e6))
     
     def auto_assoc(self) -> None:
         mm, p, d = self._mm(), self.polygon, self.draft
         if mm is None:
             return
-        saved = (p.assoc_depth, p.assoc_angle_tol_deg, p.assoc_ignore_bounds,
-                 p.assoc_direction_filter, p.dist_type)
+        saved = (
+            p.assoc_depth, p.assoc_angle_tol_deg, p.assoc_ignore_bounds,
+            p.assoc_direction_filter, getattr(p, "assoc_strict", True), p.dist_type,
+        )
         try:
             p.assoc_depth = d.depth
             p.assoc_angle_tol_deg = d.angle
             p.assoc_ignore_bounds = d.ignore_bounds
             p.assoc_direction_filter = d.dir_filter
+            p.assoc_strict = d.strict
             p.dist_type = d.dist_type
-            res = p.refresh_assoc(mm, force=True, write=False,
-                                  excluded_override=set(d.excluded))
+            res = refresh_polygon_assoc(p, 
+                mm, force=True, write=False,
+                excluded_override=set(d.excluded), strict=d.strict,
+            )
         finally:
-            (p.assoc_depth, p.assoc_angle_tol_deg, p.assoc_ignore_bounds,
-             p.assoc_direction_filter, p.dist_type) = saved
+            (
+                p.assoc_depth, p.assoc_angle_tol_deg, p.assoc_ignore_bounds,
+                p.assoc_direction_filter, p.assoc_strict, p.dist_type,
+            ) = saved
         d.associated = set(int(i) for i in res)
     
     def remove_selected(self) -> None:
@@ -405,12 +476,17 @@ class Polygon2DView:
     def draw(self) -> None:
         if not self.visible:
             return
+        if self.polygon is None:
+            self.visible = False
+            return
+        if not hasattr(self, "draft"):
+            self.initialize()
         imgui.set_next_window_size(V2(1000, 700), imgui.Cond_.first_use_ever)
         imgui.push_style_var(imgui.StyleVar_.window_padding, V2(0, 0))
         flags = (imgui.WindowFlags_.no_scrollbar
                  | imgui.WindowFlags_.no_scroll_with_mouse
                  | imgui.WindowFlags_.no_collapse)
-        expanded, opened = imgui.begin(f"{self.title}##p2dview_{id(self)}", True, flags)
+        expanded, opened = imgui.begin(f"{self.title}###p2dview_{id(self)}", True, flags)
         imgui.pop_style_var()
         if expanded:
             self._draw_body()
@@ -448,6 +524,8 @@ class Polygon2DView:
         if self.show_zones or self.drawer == "wind":
             self._draw_zones(dl)
         self._draw_frames(dl)
+        if self.show_loads or self.drawer == "transfer":
+            self._draw_transferred_loads(dl)
         self.hover = self._hit_frame(m) if free else None
         self._handle_input(dl, m, free, io)
         if self.hover is not None:
@@ -694,7 +772,9 @@ class Polygon2DView:
         return (near & inb) | mark
     
     def _draw_frames(self, dl) -> None:
-        self._sa = self._world_to_scr(self._A_world)   # (N,2) ekran
+        if len(self._ids) == 0 or len(self._A_world) != len(self._ids):
+            return
+        self._sa = self._world_to_scr(self._A_world)
         self._sb = self._world_to_scr(self._B_world)
 
         d = self.draft
@@ -748,20 +828,26 @@ class Polygon2DView:
         space = imgui.is_key_down(imgui.Key.space)
         if free and io.mouse_wheel != 0:
             self._zoom_at(io.mouse_wheel, m)
-        if free and (imgui.is_mouse_dragging(imgui.MouseButton_.middle, 0)
-                     or imgui.is_mouse_dragging(imgui.MouseButton_.right, 0)
-                     or (space and imgui.is_mouse_dragging(imgui.MouseButton_.left, 0))):
-            dx, dy = io.mouse_delta.x, io.mouse_delta.y
-            self.pan = self.pan + np.array([dx, -dy]) / self.zoom
 
-        if free and (io.key_shift and imgui.is_mouse_dragging(imgui.MouseButton_.middle, 0)):
-            self.cam_yaw += io.mouse_delta.x * 0.01
-            self.cam_pitch = float(np.clip(self.cam_pitch + io.mouse_delta.y * 0.01,
-                                        math.radians(-89), math.radians(89)))
+        is_orbit = free and io.key_shift and imgui.is_mouse_dragging(imgui.MouseButton_.middle, 0)
+        is_pan = free and not is_orbit and (
+            imgui.is_mouse_dragging(imgui.MouseButton_.middle, 0)
+            or imgui.is_mouse_dragging(imgui.MouseButton_.right, 0)
+            or (space and imgui.is_mouse_dragging(imgui.MouseButton_.left, 0))
+        )
+
+        if is_orbit:
+            self.cam_yaw -= io.mouse_delta.x * 0.01
+            self.cam_pitch = float(
+                np.clip(self.cam_pitch + io.mouse_delta.y * 0.01, math.radians(-89), math.radians(89))
+            )
+        elif is_pan:
+            self.pan = self.pan + np.array([io.mouse_delta.x, io.mouse_delta.y], float)
             
         if free and imgui.is_mouse_clicked(imgui.MouseButton_.left) and not space:
             self._press = m.copy()
             self._rubber_end = m.copy()
+
         if self._press is not None:
             self._rubber_end = m.copy()
             if imgui.is_mouse_down(imgui.MouseButton_.left):
@@ -818,7 +904,18 @@ class Polygon2DView:
         if k.size:
             da, db = self._da[k[0]], self._db[k[0]]
             dep = f"\nderinlik: {min(da, db):.1f} .. {max(da, db):.1f}"
-        imgui.set_tooltip(f"{getattr(fr, 'label', '') or 'Frame'} (id={uid})\ndurum: {state}{dep}")
+        
+
+        load_lines = []
+        if fr is not None:
+            for key, dload in (getattr(fr, "dist_load_sets", None) or {}).items():
+                pat = getattr(dload, "pattern_name", None) or (key[0] if isinstance(key, tuple) else key)
+                segs = getattr(dload, "segments", None) or []
+                if segs:
+                    s_txt = ", ".join(f"[{s.x1:.2f}-{s.x2:.2f}]: {s.q1:g}->{s.q2:g}" for s in segs)
+                    load_lines.append(f"  {pat}: {s_txt}")
+        loads_str = ("\nYükler:\n" + "\n".join(load_lines)) if load_lines else ""
+        imgui.set_tooltip(f"{getattr(fr, 'label', '') or 'Frame'} (id={uid})\ndurum: {state}{dep} Loads: {loads_str}")
     
     def _btn(self, label: str, tip: str, *, enabled: bool = True, active: bool = False,
              w: float = BAR - 2, h: float = BAR - 4) -> bool:
@@ -847,10 +944,61 @@ class Polygon2DView:
         imgui.pop_style_var(2)
         if self.drawer:
             self._draw_drawer(x0, y0, w, h)
-    
+
+    def _collect_project_polygons(self) -> list[Polygon]:
+        pr = self.project
+        if pr is None:
+            return []
+        mm = getattr(pr, "math_model", None)
+        scn = getattr(pr, "scene", None)
+        pool: dict[int, Polygon] = {}
+        for src in (getattr(mm, "polygons", None), getattr(scn, "polygons", None)):
+            if isinstance(src, dict):
+                for uid, poly in src.items():
+                    if poly is not None:
+                        pool[int(uid)] = poly
+        return sorted(pool.values(), key=lambda p: int(getattr(p, "unique_id", 0)))
+
+    def _switch_polygon(self, poly: Polygon) -> None:
+        if poly is None or poly is self.polygon:
+            return
+        self.polygon = poly
+        p_id = int(getattr(poly, "unique_id", 0))
+        lbl = getattr(poly, "label", "") or f"Polygon_{p_id}"
+        self.title = f"Polygon 2D — {lbl}"
+        self.initialize()
+        self._need_fit = True
+        if self.app is not None and p_id:
+            self.app.put_command(cmd.SelectElements(uids=[p_id]))
+        
+
     def _top_bar(self, x0, y0, w) -> None:
         d = self.draft
         imgui.set_cursor_screen_pos(V2(x0 + 3, y0 + 2))
+
+        # --- Proje Poligon Seçici ---
+        polys = self._collect_project_polygons()
+        if polys:
+            labels = [
+                f"{getattr(p, 'label', '') or 'Polygon'} (#{getattr(p, 'unique_id', 0)})"
+                for p in polys
+            ]
+            cur_uid = int(getattr(self.polygon, "unique_id", -1))
+            cur_idx = next(
+                (idx for idx, p in enumerate(polys) if int(getattr(p, "unique_id", -2)) == cur_uid),
+                0,
+            )
+            imgui.set_next_item_width(135)
+            ch_poly, new_idx = imgui.combo("##p2d_poly_pick", cur_idx, labels)
+            if ch_poly and 0 <= new_idx < len(polys):
+                self._switch_polygon(polys[new_idx])
+                d = self.draft
+            if imgui.is_item_hovered():
+                imgui.set_tooltip("Projedeki aktif poligonu değiştir")
+            imgui.same_line(0, 8)
+            imgui.text_disabled("|")
+            imgui.same_line(0, 8)
+
         if self._btn(_ic("auto", "Auto"), "Otomatik assoc (derinlik/açı/dağıtım ile)", w=40):
             self.auto_assoc()
         imgui.same_line()
@@ -873,6 +1021,12 @@ class Polygon2DView:
         ch, v = imgui.input_float("##p2d_depth", d.depth, 0.0, 0.0, "%.1f")
         if ch:
             d.depth, changed = max(0.0, float(v)), True
+        imgui.same_line()
+        ch, v = imgui.checkbox("Strict##p2d_strict", d.strict)
+        if ch:
+            d.strict, changed = bool(v), True
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Açık: çubuğun iki ucu da poligon içinde olmalı | Kapalı: kesişenler dahil")
         imgui.same_line()
         imgui.text_disabled("Açı°")
         imgui.same_line()
@@ -904,6 +1058,16 @@ class Polygon2DView:
             imgui.set_tooltip("Parametre değişince otomatik assoc çalıştır")
         if changed and self.live:
             self.auto_assoc()
+        if self.show_loads:
+            imgui.same_line(0, 10)
+            pats = ["ALL"] + sorted(self._collect_frame_load_patterns())
+            if self.load_pattern_filter not in pats:
+                self.load_pattern_filter = "ALL"
+            imgui.set_next_item_width(88)
+            p_idx = pats.index(self.load_pattern_filter)
+            ch_p, new_p = imgui.combo("##p2d_lpat", p_idx, pats)
+            if ch_p:
+                self.load_pattern_filter = pats[new_p]
     
     def _left_bar(self, x0, y0, h) -> None:
         imgui.set_cursor_screen_pos(V2(x0 + 1, y0 + BAR + 2))
@@ -919,6 +1083,7 @@ class Polygon2DView:
                     ("Z",   "Rüzgar zone'ları", self.show_zones, "zones"),
                     ("R3",  "3B kamerayı sıfırla", False, "cam_reset"),
                     ("Rf",  "Geometriyi yenile", False, "refresh"),
+                    ("Ld",  "Aktarılan frame yükleri", self.show_loads, "loads"),
                 ]
         for lab, tip, act, key in items:
             if self._btn(lab, tip, active=act):
@@ -954,6 +1119,8 @@ class Polygon2DView:
                 elif key == "cam_reset":
                     self.cam_yaw = self.cam_pitch = 0.0
                     self._need_fit = True
+                elif key == "loads":
+                    self.show_loads = not self.show_loads
             imgui.set_cursor_screen_pos(V2(x0 + 1, imgui.get_cursor_screen_pos().y))
     
     def _right_bar(self, x0, y0, w, h) -> None:
@@ -1025,3 +1192,132 @@ class Polygon2DView:
                 imgui.text_wrapped("Aktarım hesabı projedeki assoc'u kullanır. Önce Apply edin.")
                 return
             self._transfer_tab.draw(ctx, poly, svc)
+
+    def _collect_frame_load_patterns(self) -> set[str]:
+        mm = self._mm()
+        if mm is None:
+            return set()
+        pats: set[str] = set()
+        for uid in self.draft.associated:
+            fr = mm.frames.get(uid)
+            if fr is None:
+                continue
+            for key, dload in (getattr(fr, "dist_load_sets", None) or {}).items():
+                pat = getattr(dload, "pattern_name", None) or (key[0] if isinstance(key, tuple) else str(key))
+                if pat:
+                    pats.add(str(pat))
+        return pats
+
+    def _iter_assoc_frame_loads(self):
+        """(uid, index_in_cache, pattern_name, FrameDistributedLoad) üretir."""
+        mm = self._mm()
+        if mm is None or len(self._ids) == 0:
+            return
+        id_to_idx = {int(uid): i for i, uid in enumerate(self._ids)}
+        for uid in self.draft.associated:
+            i = id_to_idx.get(int(uid))
+            if i is None or not self._vis[i]:
+                continue
+            fr = mm.frames.get(int(uid))
+            if fr is None:
+                continue
+            for key, dload in (getattr(fr, "dist_load_sets", None) or {}).items():
+                pat = str(getattr(dload, "pattern_name", None) or (key[0] if isinstance(key, tuple) else key))
+                if self.load_pattern_filter != "ALL" and pat != self.load_pattern_filter:
+                    continue
+                if getattr(dload, "segments", None):
+                    yield int(uid), i, pat, dload
+
+    def _draw_transferred_loads(self, dl) -> None:
+        if len(self._sa) != len(self._ids) or len(self._ids) == 0:
+            return
+
+        entries = list(self._iter_assoc_frame_loads())
+        if not entries:
+            return
+
+        # Ekranda orantılı ölçeklemek için maksimum |q| değerini bul
+        max_q = 0.0
+        for _, _, _, dload in entries:
+            for seg in dload.segments:
+                max_q = max(max_q, abs(float(seg.q1)), abs(float(seg.q2)))
+        if max_q < 1e-12:
+            return
+
+        scale = self.load_scale_px / max_q
+        col_fill = _c(255, 165, 60, 48)
+        col_edge = _c(255, 185, 75, 225)
+        col_txt = _c(255, 220, 140, 245)
+
+        for uid, i, pat, dload in entries:
+            a = self._sa[i]
+            b = self._sb[i]
+            if not (np.isfinite(a).all() and np.isfinite(b).all()):
+                continue
+            ab = b - a
+            L_px = float(np.hypot(ab[0], ab[1]))
+            if L_px < 8.0:
+                continue
+
+            # Ekran düzleminde çubuğa dik birim vektör (yukarı doğru)
+            t_hat = ab / L_px
+            n_hat = np.array([t_hat[1], -t_hat[0]], float)
+            if n_hat[1] > 0:
+                n_hat = -n_hat
+
+            # Gerçek çubuk uzunluğu (is_relative=False ise normalize etmek için)
+            fr = self._mm().frames.get(uid)
+            phys_len = float(fr.get_length()) if (fr and hasattr(fr, "get_length")) else 1.0
+            phys_len = max(phys_len, 1e-9)
+            is_rel = bool(getattr(dload, "is_relative", True))
+
+            for seg in dload.segments:
+                if getattr(seg, "is_zero", False):
+                    continue
+                u1 = float(seg.x1) if is_rel else float(seg.x1) / phys_len
+                u2 = float(seg.x2) if is_rel else float(seg.x2) / phys_len
+                u1, u2 = np.clip(u1, 0.0, 1.0), np.clip(u2, 0.0, 1.0)
+                if abs(u2 - u1) < 1e-6:
+                    continue
+
+                q1, q2 = float(seg.q1), float(seg.q2)
+                p1 = a + ab * u1
+                p2 = a + ab * u2
+                h1 = p1 + n_hat * (abs(q1) * scale)
+                h2 = p2 + n_hat * (abs(q2) * scale)
+
+                v_p1, v_p2 = V2(float(p1[0]), float(p1[1])), V2(float(p2[0]), float(p2[1]))
+                v_h1, v_h2 = V2(float(h1[0]), float(h1[1])), V2(float(h2[0]), float(h2[1]))
+
+                # Yamuk / üçgen yük alanı dolgusu
+                dl.add_quad_filled(v_p1, v_p2, v_h2, v_h1, col_fill)
+                # Üst zarf ve yan dikmeler
+                dl.add_line(v_h1, v_h2, col_edge, 1.6)
+                dl.add_line(v_p1, v_h1, col_edge, 1.1)
+                dl.add_line(v_p2, v_h2, col_edge, 1.1)
+
+                # Orta dikme + ok ucu
+                mid_p = 0.5 * (p1 + p2)
+                mid_h = 0.5 * (h1 + h2)
+                if np.hypot(*(mid_h - mid_p)) > 10.0:
+                    tip = mid_p if q1 + q2 <= 0 else mid_h
+                    tail = mid_h if q1 + q2 <= 0 else mid_p
+                    d_vec = tip - tail
+                    d_len = max(float(np.hypot(*d_vec)), 1e-9)
+                    u_dir = d_vec / d_len
+                    perp = np.array([-u_dir[1], u_dir[0]])
+                    dl.add_line(V2(*tail), V2(*tip), col_edge, 1.1)
+                    dl.add_triangle_filled(
+                        V2(*tip),
+                        V2(*(tip - u_dir * 5.5 + perp * 2.8)),
+                        V2(*(tip - u_dir * 5.5 - perp * 2.8)),
+                        col_edge,
+                    )
+
+                # Yük şiddeti etiketi (hover'da veya seçili/yeterince uzun çubukta)
+                if uid == self.hover or uid in self.sel or L_px > 55.0:
+                    q_txt = (
+                        f"{q1:g}" if abs(q1 - q2) < 1e-4 else f"{q1:g}..{q2:g}"
+                    )
+                    lbl = f"{pat}: {q_txt}" if self.load_pattern_filter == "ALL" else q_txt
+                    dl.add_text(V2(float(mid_h[0]) - 18.0, float(mid_h[1]) - 14.0), col_txt, lbl)

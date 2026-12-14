@@ -293,8 +293,6 @@ class TreePanel(PanelBase):
     title = "Project Explorer"
     category = Category.TOOLS
     context = ("project",)
-    uses_draft = False
-    show_apply_bar = False
 
     default_width = 760.0
     default_height = 740.0

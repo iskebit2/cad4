@@ -94,10 +94,6 @@ class StatusBar:
         imgui.push_style_color(imgui.Col_.window_bg, _v4(0.10, 0.12, 0.16, 0.96))
 
         if imgui.begin("##StatusBar", None, flags):
-            if imgui.button("⚙", imgui.ImVec2(16, 16)):
-                reg = app.panel_registry
-                for pnl in reg.all():
-                    print(pnl)
             imgui.same_line()
             self._draw_left(app)
             imgui.same_line()

@@ -30,6 +30,16 @@ class InteractionRenderer:
     _SEL_GRIP_START = (0.20, 0.95, 0.65, 1.00)
     _SEL_GRIP_END   = (1.00, 0.48, 0.15, 1.00)
     _SEL_GRIP_NODE  = (0.25, 0.85, 1.00, 1.00)
+    _VOL_BOX_COLOR   = (0.25, 0.85, 1.00, 0.85)
+    _VOL_PLANE_COLOR = (0.25, 0.85, 1.00, 0.35)
+    _VOL_GRIP_COLOR  = (0.20, 0.95, 0.85, 1.00)
+    _VOL_GRIP_ACTIVE = (1.00, 0.45, 0.15, 1.00)
+
+    _BOX_EDGES = (
+        (0, 1), (1, 2), (2, 3), (3, 0),  # alt taban (-depth)
+        (4, 5), (5, 6), (6, 7), (7, 4),  # üst tavan (+depth)
+        (0, 4), (1, 5), (2, 6), (3, 7),  # dikey kenarlar
+    )
 
     def __init__(self, overlay_shader):
         self.overlay_shader = overlay_shader
@@ -78,18 +88,23 @@ class InteractionRenderer:
 
         # 1) Seçili elemanların kesikli çizgileri + uç tutamaçları
         self._draw_selection(engine, w, h, camera, visible_ids=visible_ids)
-
+        # 1.5) Görünür ViewVolume çerçevesi ve düzenlenebilir köşe tutamaçları
+        self._draw_viewport_volume(engine, viewport_name, w, h, camera)
+        
         draw_svc = self._get_draw_service(engine)
+        pick_svc = self._get_pick_service(engine)
 
         # 2) Hover / Snap imleci
         if show.get("snap", False) and engine.snap and getattr(engine, "hover_visual_enabled", True):
-            self._draw_snap(engine, draw_svc, w, h, camera, mouse_pos, visible_ids=visible_ids)
+            self._draw_snap(engine, draw_svc, pick_svc, w, h, camera, mouse_pos, visible_ids=visible_ids)
 
-        # 3) Aktif çizim aracı önizlemesi
+        # 3) Aktif çizim / seçim aracı önizlemesi
         if show.get("tool_preview", False):
             mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
             if draw_svc is not None and draw_svc.is_active:
                 self._draw_draw_service_preview(draw_svc, mvp, engine.preview_s)
+            if pick_svc is not None and pick_svc.is_active:
+                self._draw_pick_service_preview(pick_svc, mvp, camera)
             vp_tool = getattr(engine, "viewport_create_tool", None)
             if vp_tool is not None and vp_tool.is_active:
                 vp_tool.render_preview(mvp, engine.preview_s)
@@ -369,15 +384,15 @@ class InteractionRenderer:
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         glEnable(GL_DEPTH_TEST)
 
-    def _draw_snap(self, engine, draw_svc, w, h, camera, mouse_pos, visible_ids=None):
+    def _draw_snap(self, engine, draw_svc, pick_svc, w, h, camera, mouse_pos, visible_ids=None):
         if not getattr(engine, "hover_visual_enabled", True):
             return
-        if self._draw_tool_snap(engine, draw_svc, w, h, camera):
+        if self._draw_tool_snap(engine, draw_svc, pick_svc, w, h, camera):
             return
         self._draw_hover_snap(engine, w, h, camera, mouse_pos, visible_ids=visible_ids)
 
-    def _draw_tool_snap(self, engine, draw_svc, w, h, camera) -> bool:
-        for tool in (getattr(engine, "viewport_create_tool", None), draw_svc):
+    def _draw_tool_snap(self, engine, draw_svc, pick_svc, w, h, camera) -> bool:
+        for tool in (getattr(engine, "viewport_create_tool", None), pick_svc, draw_svc):
             if tool is None or not tool.is_active or tool.hover_node is None:
                 continue
             node = tool.hover_node
@@ -388,6 +403,67 @@ class InteractionRenderer:
             self._draw_snap_marker(screen[0], screen[1], w, h, snap_type)
             return True
         return False
+
+    def _draw_pick_service_preview(self, pick_svc, mvp, camera) -> None:
+        if self.overlay_shader is None or self._overlay_color_loc == -1:
+            return
+        ref_segs = pick_svc.preview_segments()
+        ghost_segs = pick_svc.preview_ghosts()
+        hov_el = getattr(pick_svc, "hover_element", None)
+
+        if hov_el is not None:
+            self._draw_element_outline(hov_el, camera, color=(0.25, 0.95, 1.0, 0.95))
+
+        if not ref_segs and not ghost_segs:
+            return
+
+        self._ensure_dynamic_buffers()
+        self.overlay_shader.use()
+        if self._overlay_mvp_loc != -1:
+            glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(mvp))
+
+        glDisable(GL_DEPTH_TEST)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+
+        # 1) Hayalet kopya / dönüşüm geometrisi (kesikli turkuaz)
+        if ghost_segs:
+            g_verts = np.array(
+                [coord for a, b in ghost_segs for coord in (*a, *b)],
+                dtype=np.float32,
+            )
+            self._set_dashed(True)
+            self._upload_and_draw(
+                self._dyn_vao,
+                self._dyn_vbo,
+                g_verts,
+                GL_LINES,
+                len(g_verts) // 3,
+                (0.20, 0.92, 0.85, 0.78),
+                self._overlay_color_loc,
+            )
+
+        # 2) Baz -> Hedef referans çizgisi (kesikli parlak sarı)
+        if ref_segs:
+            r_verts = np.array(
+                [coord for a, b in ref_segs for coord in (*a, *b)],
+                dtype=np.float32,
+            )
+            self._set_dashed(True)
+            self._upload_and_draw(
+                self._dyn_vao,
+                self._dyn_vbo,
+                r_verts,
+                GL_LINES,
+                len(r_verts) // 3,
+                (1.00, 0.92, 0.25, 0.95),
+                self._overlay_color_loc,
+            )
+
+        self._set_dashed(False)
+        glBindVertexArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glEnable(GL_DEPTH_TEST)
 
     def _draw_hover_snap(self, engine, w, h, camera, mouse_pos, visible_ids=None) -> bool:
         if engine.hover_id <= 0 or mouse_pos is None:
@@ -565,6 +641,11 @@ class InteractionRenderer:
         ndc = glm.vec3(clip) / clip.w
         return (ndc.x + 1.0) * w / 2.0, (1.0 - ndc.y) * h / 2.0
 
+    @staticmethod
+    def _get_pick_service(engine):
+        app = getattr(engine, "app", None)
+        return getattr(app, "pick_service", None) if app is not None else None
+    
     def _ensure_dynamic_buffers(self):
         if self._dyn_vao is None:
             self._dyn_vao = glGenVertexArrays(1)
@@ -578,6 +659,102 @@ class InteractionRenderer:
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, None)
         glUniform4f(loc_color, *color)
         glDrawArrays(mode, 0, count)
+
+    def _draw_viewport_volume(self, engine, viewport_name: str | None, w: int, h: int, camera) -> None:
+        if self.overlay_shader is None or camera is None or w <= 0 or h <= 0:
+            return
+        vm = getattr(engine, "viewport_manager", None)
+        if vm is None:
+            return
+
+        # Hangi viewport'un hacmi çizilecek? (Örn. ana 3D viewport'ta diğer açık kesit hacimlerini
+        # veya aktif viewport'un kendi hacmini gösterebilirsin)
+        targets = []
+        for vp in vm.viewports.values():
+            vol = getattr(vp, "volume", None)
+            if vol is not None and getattr(vol, "is_visible", False):
+                targets.append(vp)
+        if not targets:
+            return
+
+        self._ensure_dynamic_buffers()
+        self.overlay_shader.use()
+        if self._overlay_color_loc == -1:
+            return
+
+        glDisable(GL_DEPTH_TEST)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+
+        mvp = camera.get_projection_matrix() @ camera.get_view_matrix()
+        ortho = glm.ortho(0.0, float(w), float(h), 0.0, -1.0, 1.0)
+
+        vol_tool = getattr(engine, "volume_edit_tool", None)
+        active_corner = getattr(vol_tool, "active_corner", None)
+        active_vp_name = getattr(vol_tool, "target_vp_name", None)
+
+        for vp in targets:
+            vol = vp.volume
+            ucs = vp.ucs
+            corners = vol.corners_world(ucs)
+
+            # 1) 12 kenarlı kesikli hacim çerçevesi
+            box_verts: list[float] = []
+            for ia, ib in self._BOX_EDGES:
+                pa, pb = corners[ia], corners[ib]
+                box_verts.extend([pa[0], pa[1], pa[2], pb[0], pb[1], pb[2]])
+
+            if self._overlay_mvp_loc != -1:
+                glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(mvp))
+            self._set_dashed(True)
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo,
+                np.array(box_verts, dtype=np.float32),
+                GL_LINES, len(box_verts) // 3,
+                self._VOL_BOX_COLOR, self._overlay_color_loc,
+            )
+
+            # 2) w=0 UCS kesit düzlemi çerçevesi (düz çizgi)
+            u0, u1, v0, v1, _, _ = vol.resolved_bounds_local()
+            plane_pts = [
+                ucs.local_to_world((u0, v0, 0.0)),
+                ucs.local_to_world((u1, v0, 0.0)),
+                ucs.local_to_world((u1, v1, 0.0)),
+                ucs.local_to_world((u0, v1, 0.0)),
+            ]
+            plane_verts: list[float] = []
+            for i in range(4):
+                pa, pb = plane_pts[i], plane_pts[(i + 1) % 4]
+                plane_verts.extend([
+                    float(pa[0]), float(pa[1]), float(pa[2]),
+                    float(pb[0]), float(pb[1]), float(pb[2]),
+                ])
+            self._set_dashed(False)
+            self._upload_and_draw(
+                self._dyn_vao, self._dyn_vbo,
+                np.array(plane_verts, dtype=np.float32),
+                GL_LINES, len(plane_verts) // 3,
+                self._VOL_PLANE_COLOR, self._overlay_color_loc,
+            )
+
+            # 3) is_editable ise 8 köşe grip'i
+            if getattr(vol, "is_editable", False):
+                if self._overlay_mvp_loc != -1:
+                    glUniformMatrix4fv(self._overlay_mvp_loc, 1, GL_FALSE, glm.value_ptr(ortho))
+
+                normal_pts = []
+                hot_pts = []
+                for idx, c in enumerate(corners):
+                    if active_vp_name == vp.name and active_corner == idx:
+                        hot_pts.append(c)
+                    else:
+                        normal_pts.append(c)
+
+                self._draw_grip_squares(camera, normal_pts, w, h, radius=4.5, fill_color=self._VOL_GRIP_COLOR)
+                self._draw_grip_squares(camera, hot_pts, w, h, radius=5.5, fill_color=self._VOL_GRIP_ACTIVE)
+
+        glBindVertexArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
 
     def cleanup(self):
         if self._dyn_vao:

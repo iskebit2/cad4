@@ -135,7 +135,7 @@ class SceneBuilder:
         pts = [getattr(nd, "point", None) for nd in area_nodes]
         poly = self.create_polygon(pts, label=label) if all(p is not None for p in pts) else None
 
-        area = Area(polygon=poly, nodes=area_nodes, thickness=thickness, label=label)
+        area = Area(polygon=poly, nodes=area_nodes, thick_over=thickness, label=label)
         self.math_model.add_area(area)
         return area
 

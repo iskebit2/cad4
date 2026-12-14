@@ -4,7 +4,7 @@ from __future__ import annotations
 from imgui_bundle import imgui
 
 from core.selection_policy import SelectionMode
-from ui.base.panel_base import Category, PanelBase
+from app.settings.categories import Category, PanelBase
 
 
 def _unique_id(el):

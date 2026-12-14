@@ -25,6 +25,7 @@ from domain.definition import (
 from domain.element import Polygon
 from domain.grid import Grid
 from domain.math_model import MathModel, PolygonAnalysisData
+from domain.plane import Plane
 from domain.scene import Scene
 
 
@@ -48,7 +49,8 @@ class Project:
     constraint_definitions: dict[str, ConstraintDefinition] = field(default_factory=dict)
     section_cuts: dict[str, SectionCut] = field(default_factory=dict)
     stories: dict[str, StoryDefinition] = field(default_factory=dict)
-
+    planes: dict[str, Plane] = field(default_factory=dict)
+    
     load_patterns: dict[str, LoadPattern] = field(default_factory=dict)
     load_cases: dict[str, LoadCase] = field(default_factory=dict)
     combinations: dict[str, LoadCombination] = field(default_factory=dict)

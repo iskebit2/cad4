@@ -26,8 +26,6 @@ class AnalysisManagerPanel(PanelBase):
     category = Category.TOOLS
     menu_label = "Analysis Manager"
     icon = "play"
-    uses_draft = False
-    show_apply_bar = False
     context = ("app",)
 
     def __init__(self, app=None, **overrides):

@@ -31,7 +31,7 @@ from imgui_bundle import imgui
 from app.cad_app import CadApp
 import app.commands as cmd
 app = CadApp()
-p = r"D:\Program\cad4\examples\model.cd4"
+p = r"D:\Program\cad4\examples\model6.cd4"
 app.put_command(cmd.OpenProject(path=p))
 app.tick(0.016)
 

@@ -23,8 +23,6 @@ class Sap2000ComparePanel(PanelBase):
     category = Category.TOOLS
     menu_label = "SAP2000 Karşılaştırma"
     icon = "compare"
-    uses_draft = False
-    show_apply_bar = False
     width = 980
     height = 680
     pos_first_use = (240, 120)

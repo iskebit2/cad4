@@ -1,6 +1,7 @@
 # ui/panels/definition_panel.py
 from __future__ import annotations
 
+import copy
 import dataclasses
 import types
 from dataclasses import fields, is_dataclass
@@ -21,6 +22,7 @@ from logging_config import CadLogger
 from tools.section_checks import analytical_pipe_section, analytical_properties
 from tools.section_preview import draw_section_preview
 from ui.base.panel_base import PanelBase, Category
+from ui.helpers.panel_actions import action_button, draw_apply_bar
 from ui.widgets.color_picker import color_edit3
 
 logger = CadLogger.get(__name__)
@@ -213,6 +215,42 @@ class DefinitionPanel(PanelBase):
         self._multi_selected: set[str] = set()
         self._renames: dict[str, str] = {}
 
+    def open(self, **kwargs) -> None:
+        super().open(**kwargs)
+        self._refresh_draft()
+
+    def _on_context_ready(self) -> None:
+        self._refresh_draft()
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
+
+    def queue(self):
+        return getattr(self.app, "command_queue", None)
+
+    def _apply_changes(self) -> None:
+        if not self._dirty:
+            return
+        self._emit_commands()
+        self._dirty = False
+
+    def _reset_changes(self) -> None:
+        self._refresh_draft()
+
+    def _refresh_draft(self) -> None:
+        project = self._resolve_project()
+        self._original = project
+        if project is None:
+            self.draft = None
+        else:
+            self.draft = copy.copy(project)
+            for _, container_attr, *_ in DEFINITIONS:
+                container = getattr(project, container_attr, None)
+                if container is not None:
+                    setattr(self.draft, container_attr, dict(container))
+        self._dirty = False
+        self._on_draft_refreshed()
+
     def _on_draft_refreshed(self) -> None:
         self._draft_obj = None
         self._selected_name = None
@@ -235,6 +273,8 @@ class DefinitionPanel(PanelBase):
 
     # ------------------------------------------------------------------
     def draw_content(self) -> None:
+        draw_apply_bar(self._dirty, self._apply_changes, self._reset_changes)
+        imgui.separator()
         self._render_errors.clear()
         self._unsupported_fields.clear()
 
@@ -299,7 +339,7 @@ class DefinitionPanel(PanelBase):
             imgui.pop_style_color()
         imgui.same_line()
 
-        if self.action_button(f"Delete All ({len(self._multi_selected)})", 140, bool(self._multi_selected)):
+        if action_button(f"Delete All ({len(self._multi_selected)})", 140, bool(self._multi_selected)):
             for name in list(self._multi_selected):
                 container.pop(name, None)
             if self._selected_name in self._multi_selected:
@@ -1021,7 +1061,10 @@ class DefinitionPanel(PanelBase):
                     uids.append(l.unique_id)
         elif cls is LoadPattern:
             for f in scn.frames.values():
-                if any(getattr(load, "pattern_name", "") == name for load in f.dist_loads):
+                if any(
+                    getattr(load, "pattern_name", "") == name
+                    for load in (getattr(f, "dist_load_sets", None) or {}).values()
+                ):
                     uids.append(f.unique_id)
             for n in scn.nodes.values():
                 if any(getattr(load, "pattern_name", "") == name for load in n.loads):

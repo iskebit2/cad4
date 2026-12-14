@@ -24,8 +24,6 @@ class ReportPanel(PanelBase):
     icon = "file-text"
     context = ("scene", "project")
 
-    uses_draft = False
-    show_apply_bar = False
     PREVIEW_ROWS = 15
 
     def __init__(self, app=None):

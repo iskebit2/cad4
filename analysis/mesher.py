@@ -11,7 +11,8 @@ from domain.definition import (
     NodalMass,
     Spring,
 )
-from domain.element import Area, Frame, Link, Node, SolidElement
+from copy import deepcopy
+from domain.element import Area, Frame, Link, Node, Point, SolidElement
 
 _DEFAULT_MESH_MAX_LENGTH = 1000.0
 
@@ -32,24 +33,23 @@ def _node_key(uid: int) -> str:
     return f"N_{uid}"
 
 
-def _clone_node(node: Node) -> Node:
+def _clone_node(nd: Node) -> Node:
+    pt = Point(nd.x, nd.y, nd.z, label=nd.label, story=nd.story)
     return Node(
-        x=node.x,
-        y=node.y,
-        z=node.z,
-        label=node.label,
-        restraint=node.restraint,
-        loads=list(node.loads),
-        coord_sys=node.coord_sys,
-        coord_type=node.coord_type,
-        special_jt=node.special_jt,
-        constraint_name=node.constraint_name,
-        mass_coord_sys=node.mass_coord_sys,
-        load_pattern=node.load_pattern,
-        mass=NodalMass(*node.mass.as_list()),
-        added_mass=NodalMass(*node.added_mass.as_list()),
-        spring=Spring(*node.spring.as_list()),
-        unique_id=node.unique_id,
+        point=pt,
+        label=nd.label,
+        story=nd.story,
+        restraint=deepcopy(nd.restraint),
+        spring=deepcopy(nd.spring),
+        mass=deepcopy(nd.mass),
+        added_mass=deepcopy(nd.added_mass),
+        coord_sys=nd.coord_sys,
+        coord_type=nd.coord_type,
+        special_jt=nd.special_jt,
+        constraint_name=nd.constraint_name,
+        mass_coord_sys=nd.mass_coord_sys,
+        load_pattern=nd.load_pattern,
+        unique_id=nd.unique_id,
     )
 
 
@@ -275,7 +275,9 @@ def build_solver_mesh(math_model, coord_tol: float = 1e-4) -> SolverMesh:
         if existing is not None and math.dist(existing.coords, (x, y, z)) <= coord_tol:
             return existing
 
-        new_node = Node(x=x, y=y, z=z, label=f"~M{abs(next_internal_id)}", unique_id=next_internal_id)
+        pt = Point(x, y, z, label=f"~M{abs(next_internal_id)}")
+        new_node = Node(point=pt, label=f"~M{abs(next_internal_id)}", unique_id=next_internal_id)
+
         n_key = _node_key(next_internal_id)
         mesh.nodes[n_key] = new_node
         mesh.internal_node_keys.add(n_key)
@@ -350,11 +352,9 @@ def build_solver_mesh(math_model, coord_tol: float = 1e-4) -> SolverMesh:
         a_key = f"A_{area.unique_id}"
         mesh.areas[a_key] = Area(
             nodes=mapped_nodes,
-            thickness=area.thickness,
             material=mat,
             section_name=area.section_name,
             area_section=area.area_section,
-            mat_prop=area.mat_prop,
             thick_over=area.thick_over,
             offset_over=area.offset_over,
             gravity_loads=list(area.gravity_loads),

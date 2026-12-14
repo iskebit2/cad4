@@ -10,7 +10,8 @@ from imgui_bundle import imgui
 import app.commands as cmd
 from app.commands.base import BulkPlan
 from app.settings.categories import Category
-from ui.base.panel_base import PanelBase, draw_apply_bar
+from ui.base.panel_base import PanelBase
+from ui.helpers.panel_actions import draw_apply_bar
 from ui.helpers.schema_renderer import SchemaRenderer
 from ui.helpers.schemas import _SCHEMAS
 
@@ -106,13 +107,13 @@ class SchemaPanel(PanelBase):
         self._draft = [self._to_draft(o) for o in self._orig]
         self._dirty = False
 
-    def _to_draft(self, obj: Any) -> Any:
+    def _to_draft(self, obj):
         dp = getattr(self.app, "draft_project", None) if self.app else None
         if dp is None or obj is None:
-            return obj
+            return copy.deepcopy(obj)    # ← fallback
         uid = getattr(obj, "unique_id", None)
         if uid is None:
-            return obj
+            return copy.deepcopy(obj)
         for holder in (getattr(dp, "math_model", None), getattr(dp, "scene", None)):
             if holder is None:
                 continue
@@ -120,7 +121,7 @@ class SchemaPanel(PanelBase):
                 pool = getattr(holder, pool_name, None)
                 if isinstance(pool, dict) and uid in pool:
                     return pool[uid]
-        return obj
+        return copy.deepcopy(obj)        # ← fallback
 
     def _build_plan(self, orig: Any, draft: Any) -> BulkPlan | None:
         if orig is draft:
@@ -187,7 +188,7 @@ class SchemaPanel(PanelBase):
             return [v for v in target.values() if v is not None]
         return [target] if target is not None else []
 
-    def _pick_type(self, objs: list[Any]) -> str:
+    def _pick_type(self, objs):
         names = [type(o).__name__ for o in objs]
         if self._type_override in names:
             return self._type_override

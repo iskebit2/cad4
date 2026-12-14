@@ -1,0 +1,19 @@
+2026-12-12 19:19:11 [DEBUG   ] cad.ui.panels.joint_load_panel: init joint load panel
+2026-12-12 19:19:11 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: YENİ SAHNE
+2026-12-12 19:19:11 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-12 19:19:11 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-12 19:19:11 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-12 19:19:11 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-12 19:19:11 [INFO    ] cad.app.cad_app: [CadApp] Motor hazır (Headless)
+2026-12-12 19:19:12 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (29 panel)
+2026-12-12 19:19:21 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-12 19:19:26 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='D:\\Program\\cad4\\examples\\model6.cd4')
+2026-12-12 19:19:26 [DEBUG   ] cad.app.services.project_service: [Project Service] replace CAD4 | model6.cd4
+2026-12-12 19:19:26 [DEBUG   ] cad.app.services.project_service: [Project Service] ui reset_all:
+2026-12-12 19:19:26 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-12 19:19:26 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-12 19:19:26 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-12 19:19:26 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-12 19:19:26 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-12 19:19:29 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='plane_2d_view')
+2026-12-12 19:19:48 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='schema_panel')

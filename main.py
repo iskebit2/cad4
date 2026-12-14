@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-
+from core.live_console import LiveConsole
 from imgui_bundle import imgui
 from imgui_bundle.python_backends.glfw_backend import GlfwRenderer
 from OpenGL.GL import GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, glClear, glClearColor, glViewport
@@ -32,7 +32,7 @@ def parse_args():
 def main():
     args = parse_args()
 
-    CadLogger._configure_root_once()
+    # CadLogger._configure_root_once()
 
     window = CadWindow(width=1280, height=800, title="CAD4")
     window.create()
@@ -45,6 +45,9 @@ def main():
     ui_host.init_context()
     imgui_backend = GlfwRenderer(window.window, attach_callbacks=False)
     app.attach_ui(ui_host)
+
+    live_console = LiveConsole(app, cmd)
+    live_console.start()
 
     window.on_key = lambda k, s, a, m: (
         imgui_backend.keyboard_callback(window.window, k, s, a, m),

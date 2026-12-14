@@ -1,13 +1,17 @@
 # ui/panels/frame_load_panel.py
 
+from copy import deepcopy
+import json
 import math
 from collections.abc import Callable
+from pathlib import Path
 
 from imgui_bundle import imgui
 
 from data.enums import SAP_DIR_LABELS
 from domain.definition import FrameDistributedLoad, LoadSegment
 from domain.element import Frame
+from loads.wall_load_engine import WallLoadEngine
 from ui.base.panel_base import PanelBase, Category
 import app.commands as cmd
 
@@ -24,7 +28,7 @@ class _DrawListAdapter:
     def add_rect(self, x1, y1, x2, y2, color, rounding=0.0, flags=0, thickness=1.0):
         self._draw_list.add_rect(
             imgui.ImVec2(x1, y1), imgui.ImVec2(x2, y2), color,
-            rounding, flags, thickness,
+            rounding, thickness, flags,
         )
 
     def add_line(self, x1, y1, x2, y2, color, thickness=1.0):
@@ -61,8 +65,6 @@ class FrameLoadPanel(PanelBase):
     category = Category.LOADS
     quick = False
     context = ("selection_frames", "patterns", "math_model")
-    uses_draft = False
-    show_apply_bar = False
 
     width = 900
     height = 780
@@ -100,6 +102,30 @@ class FrameLoadPanel(PanelBase):
         self._canvas_origin = (0.0, 0.0)
         self._canvas_size = (0.0, 0.0)
 
+        # Hazır Kiriş / Duvar Senaryoları durumu
+        self._beam_presets: list[dict] = self._load_beam_presets()
+        self._selected_preset_idx: int = 0
+        self._preset_wall_h: float = 2.80
+        self._preset_beam_d: float = 0.40
+        self._preset_layers: list[dict] = []
+        self._preset_apply_mode: str = "REPLACE"  # "REPLACE" | "ADD_TO_CURRENT"
+        self._preset_error: str = ""
+        if self._beam_presets:
+            self._select_preset(0)
+
+    def open(self, target=None, **kw) -> None:
+        super().open(**kw)
+        if target is not None:
+            raw = target if isinstance(target, (list, tuple, set)) else [target]
+            frames: list[Frame] = []
+            for item in raw:
+                if isinstance(item, Frame):
+                    frames.append(item)
+                elif isinstance(getattr(item, "structural_elem", None), Frame):
+                    frames.append(item.structural_elem)
+            if frames:
+                self.set_target_frames(frames)
+
     # ------------------------------------------------------------------
     # PUBLIC
     # ------------------------------------------------------------------
@@ -112,9 +138,6 @@ class FrameLoadPanel(PanelBase):
                 self.pattern_name = patterns[0]
         self.set_target_frames(list(frames))
             
-    def open(self, **kw) -> None:
-        super().open(**kw)
-
     def close(self) -> None:
         self.dragging = None
         super().close()
@@ -322,6 +345,18 @@ class FrameLoadPanel(PanelBase):
         ch, nidx = imgui.combo("##disttype", ridx, rel_opts)
         if ch:
             self.is_relative = (nidx == 0)
+
+        imgui.same_line(585)
+        imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.20, 0.48, 0.34, 1.0))
+        if imgui.button("Hazır Kiriş Yükleri...##btn_beam_presets", imgui.ImVec2(175, 0)):
+            if not self._beam_presets:
+                self._beam_presets = self._load_beam_presets()
+                if self._beam_presets:
+                    self._select_preset(0)
+            imgui.open_popup("modal_beam_presets")
+        imgui.pop_style_color()
+
+        self._draw_beam_preset_popup()
         imgui.pop_item_width()
 
     # ------------------------------------------------------------------
@@ -732,22 +767,44 @@ class FrameLoadPanel(PanelBase):
         self.active_set.load_dir = self.load_dir
         self.active_set.mode = self.mode
 
-        from copy import deepcopy
-        queue = self.queue()
-        key = (self.pattern_name, self.load_dir, self.coord_sys, "Force")
-        for frame in self.target_frames:
-            uid = getattr(frame, "unique_id", None)
-            if uid is None:
-                continue
-            cur = dict(getattr(frame, "dist_load_sets", {}) or {})
-            new_set = deepcopy(self.active_set)
-            new_set.pattern_name = self.pattern_name
-            new_set.load_dir = self.load_dir
-            new_set.coord_sys = self.coord_sys
-            new_set.mode = self.mode
-            cur[new_set.key] = new_set
-            queue.put(cmd.UpdateElementFields(uid, {"dist_load_sets": cur}))
+        from app.commands.base import BulkPlan
+        plans: list[BulkPlan] = []
 
+        for frame in self.target_frames:
+            before_sets = dict(getattr(frame, "dist_load_sets", {}) or {})
+
+            new_set = FrameDistributedLoad(
+                pattern_name=self.pattern_name,
+                coord_sys=self.coord_sys,
+                load_dir=self.load_dir,
+                mode=self.mode,
+                force_or_moment="Force",
+                is_relative=self.is_relative,
+                segments=[
+                    LoadSegment(s.x1, s.x2, s.q1, s.q2)
+                    for s in self.active_set.segments
+                ],
+            )
+
+            # 1. Doğrudan canlı Frame nesnesine yaz (kesin güncellenir)
+            if getattr(frame, "dist_load_sets", None) is None:
+                frame.dist_load_sets = {}
+            frame.dist_load_sets[new_set.key] = new_set
+            if hasattr(frame, "mark_dirty"):
+                frame.mark_dirty()
+
+            plans.append(
+                BulkPlan(
+                    element=frame,
+                    before={"dist_load_sets": before_sets},
+                    after={"dist_load_sets": dict(frame.dist_load_sets)},
+                )
+            )
+
+        # 2. Undo/Redo geçmişi için komutu da kuyruğa ekle
+        if plans and self.app is not None and hasattr(self.app, "put_command"):
+            self.app.put_command(cmd.BulkUpdate(plans=plans))
+    
     def refresh_targets(self):
         """Aktif seçimi sahne üzerinden yeniden oku."""
         app = getattr(self, "app", None)
@@ -767,3 +824,166 @@ class FrameLoadPanel(PanelBase):
         # Hedef listesini güncelle, ama mevcut düzenlemeyi KORU
         self.target_frames = frames
         # _load_from_target ÇAĞIRMA — kullanıcı çalışması kaybolmasın
+    
+    @staticmethod
+    def _load_beam_presets() -> list[dict]:
+        candidates = [
+            Path(__file__).resolve().parents[2] / "loads" / "load_maps.json",
+            Path(__file__).resolve().parents[2] / "data" / "load_maps.json",
+            Path("load_maps.json"),
+        ]
+        for p in candidates:
+            if p.is_file():
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    cats = data.get("categories", {})
+                    return list(cats.get("hazir_kiris_senaryolari", {}).get("items", []))
+                except Exception:
+                    return []
+        return []
+
+    def _select_preset(self, idx: int) -> None:
+        if not (0 <= idx < len(self._beam_presets)):
+            return
+        self._selected_preset_idx = idx
+        item = self._beam_presets[idx]
+        self._preset_wall_h = float(item.get("wall_height_m", 2.80))
+        self._preset_beam_d = float(item.get("beam_depth_m", 0.40))
+        self._preset_layers = deepcopy(item.get("layers", []))
+        self._preset_error = ""
+
+    def _compute_preset_line_load(self) -> tuple[float, float, float]:
+        """(yüzey_yükü_kN_m2, net_yükseklik_m, çizgisel_yük_kN_m) döner."""
+        if not self._beam_presets:
+            return 0.0, 0.0, 0.0
+        item = self._beam_presets[self._selected_preset_idx]
+        try:
+            eng = WallLoadEngine(
+                wall_name=item.get("name", "Duvar"),
+                wall_height_m=self._preset_wall_h,
+                beam_depth_m=self._preset_beam_d,
+            )
+            for lyr in self._preset_layers:
+                eng.add_layer(
+                    mat_key=lyr["mat"],
+                    thickness_m=float(lyr.get("thickness_m", 0.0) or 0.0),
+                    custom_label=lyr.get("label"),
+                )
+            self._preset_error = ""
+            return eng.total_area_load(), eng.net_height, eng.line_load_kn_m()
+        except Exception as exc:
+            self._preset_error = str(exc)
+            return 0.0, max(0.0, self._preset_wall_h - self._preset_beam_d), 0.0
+
+    def _draw_beam_preset_popup(self) -> None:
+        imgui.set_next_window_size(imgui.ImVec2(640, 440), imgui.Cond_.appearing)
+        if not imgui.begin_popup_modal("modal_beam_presets", None, 0)[0]:
+            return
+
+        if not self._beam_presets:
+            imgui.text_colored(imgui.ImVec4(1.0, 0.5, 0.3, 1.0), "load_maps.json içinde hazır kiriş senaryosu bulunamadı.")
+            if imgui.button("Kapat", imgui.ImVec2(100, 0)):
+                imgui.close_current_popup()
+            imgui.end_popup()
+            return
+
+        names = [it.get("name", f"Senaryo {i+1}") for i, it in enumerate(self._beam_presets)]
+        imgui.text("Senaryo:")
+        imgui.same_line(90)
+        imgui.push_item_width(-1)
+        ch, nidx = imgui.combo("##preset_combo", self._selected_preset_idx, names)
+        imgui.pop_item_width()
+        if ch:
+            self._select_preset(nidx)
+
+        imgui.spacing()
+        imgui.text("Kat Yük. H (m):")
+        imgui.same_line(120)
+        imgui.push_item_width(90)
+        _, self._preset_wall_h = imgui.input_float("##p_wh", self._preset_wall_h, 0.1, 0.5, "%.2f")
+        self._preset_wall_h = max(0.0, self._preset_wall_h)
+        imgui.pop_item_width()
+
+        imgui.same_line(230)
+        imgui.text("Kiriş Derinliği h (m):")
+        imgui.same_line(375)
+        imgui.push_item_width(90)
+        _, self._preset_beam_d = imgui.input_float("##p_bd", self._preset_beam_d, 0.05, 0.1, "%.2f")
+        self._preset_beam_d = max(0.0, self._preset_beam_d)
+        imgui.pop_item_width()
+
+        area_q, net_h, q_beam = self._compute_preset_line_load()
+        imgui.same_line(485)
+        imgui.text_disabled(f"Net H = {net_h:.2f} m")
+
+        imgui.separator()
+        imgui.text_colored(imgui.ImVec4(0.8, 0.85, 0.95, 1.0), "Duvar Katmanları (Düzenlenebilir):")
+
+        tflags = imgui.TableFlags_.borders | imgui.TableFlags_.row_bg | imgui.TableFlags_.sizing_stretch_prop
+        if imgui.begin_table("##preset_layers_tbl", 4, tflags, imgui.ImVec2(0, 195)):
+            imgui.table_setup_column("Katman", imgui.TableColumnFlags_.width_stretch)
+            imgui.table_setup_column("Malzeme Key", imgui.TableColumnFlags_.width_fixed, 150)
+            imgui.table_setup_column("Kalınlık (cm)", imgui.TableColumnFlags_.width_fixed, 105)
+            imgui.table_setup_column("Sil", imgui.TableColumnFlags_.width_fixed, 38)
+            imgui.table_headers_row()
+
+            for li, lyr in enumerate(self._preset_layers):
+                imgui.push_id(f"plyr_{li}")
+                imgui.table_next_row()
+                imgui.table_set_column_index(0)
+                imgui.text(lyr.get("label") or lyr.get("mat", "-"))
+
+                imgui.table_set_column_index(1)
+                imgui.text_disabled(lyr.get("mat", "-"))
+
+                imgui.table_set_column_index(2)
+                if "thickness_m" in lyr and lyr["thickness_m"] is not None:
+                    cm_val = float(lyr["thickness_m"]) * 100.0
+                    imgui.push_item_width(-1)
+                    ch_t, new_cm = imgui.input_float("##th_cm", cm_val, 0.5, 2.0, "%.1f")
+                    imgui.pop_item_width()
+                    if ch_t:
+                        lyr["thickness_m"] = max(0.001, new_cm / 100.0)
+                else:
+                    imgui.text_disabled("Alan yükü")
+
+                imgui.table_set_column_index(3)
+                if imgui.small_button("X##del_lyr"):
+                    self._preset_layers.pop(li)
+                    imgui.pop_id()
+                    break
+                imgui.pop_id()
+            imgui.end_table()
+
+        imgui.spacing()
+        if self._preset_error:
+            imgui.text_colored(imgui.ImVec4(1.0, 0.4, 0.4, 1.0), self._preset_error)
+        else:
+            imgui.text_colored(
+                imgui.ImVec4(0.45, 0.92, 0.55, 1.0),
+                f"Hesaplanan Yüzey Yükü: {area_q:.3f} kN/m²  |  Kiriş Çizgisel Yükü: {q_beam:.3f} kN/m",
+            )
+
+        imgui.separator()
+        if imgui.button("Diyagrama Aktar (Üzerine Yaz)##apply_rep", imgui.ImVec2(230, 32)):
+            self.active_set.segments = [LoadSegment(0.0, 1.0, round(q_beam, 4), round(q_beam, 4))]
+            self.selected_segment_idx = 0
+            self._update_q_range()
+            imgui.close_current_popup()
+
+        imgui.same_line()
+        if imgui.button("Mevcut Yüke Ekle (+q)##apply_add", imgui.ImVec2(190, 32)):
+            if not self.active_set.segments:
+                self.active_set.segments = [LoadSegment(0.0, 1.0, round(q_beam, 4), round(q_beam, 4))]
+            else:
+                for seg in self.active_set.segments:
+                    seg.q1 = round(seg.q1 + q_beam, 4)
+                    seg.q2 = round(seg.q2 + q_beam, 4)
+            self._update_q_range()
+            imgui.close_current_popup()
+
+        imgui.same_line()
+        if imgui.button("İptal", imgui.ImVec2(100, 32)):
+            imgui.close_current_popup()
+
+        imgui.end_popup()
