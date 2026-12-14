@@ -7,7 +7,8 @@ import app.commands as cmd
 from domain.definition import PointLoad
 from domain.element import Node
 from logging_config import CadLogger
-from app.settings.categories import Category, PanelBase
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from ui.helpers.panel_actions import action_button
 
 logger = CadLogger.get(__name__)
