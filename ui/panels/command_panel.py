@@ -5,8 +5,8 @@ import shlex
 from collections import deque
 
 from imgui_bundle import imgui
-
-from app.settings.categories import Category, PanelBase
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 
 
 # ANSI benzeri renk paleti
