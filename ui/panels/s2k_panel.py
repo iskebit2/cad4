@@ -13,7 +13,8 @@ from logging_config import CadLogger
 from tools.s2k import LoadContext, S2KLoader, S2KParser
 from tools.s2k.handlers import build_router, build_sorted_router
 from tools.s2k_exporter import S2KExporter
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from ui.widgets.file_dialog import ImGuiFileDialog
 
 logger = CadLogger.get(__name__)
