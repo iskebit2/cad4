@@ -43,8 +43,8 @@ def _load_fonts(font_size: int = 14):
     return font_obj, icon_font
 
 # Test etmek için:
-#font_obj, icon_font = _load_fonts(14)
-#print("Fontlar başarıyla yüklendi:", font_obj, icon_font)
+font_obj, icon_font = _load_fonts(14)
+print("Fontlar başarıyla yüklendi:", font_obj, icon_font)
 
 
 ICONS = {
