@@ -4,8 +4,6 @@ from __future__ import annotations
 from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Any
 
-import glfw
-
 import app.commands as cmd
 from app.commands.base import CommandResult, bind_app
 from app.commands.edit_controller import EditController
@@ -92,6 +90,7 @@ class CadApp:
         if no_gl:
             eng.init_headless()
         else:
+            import glfw
             eng.init_gl()
 
         self.engine = eng
