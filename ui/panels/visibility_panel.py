@@ -1,7 +1,8 @@
 # ui/panels/visibility_panel.py
 from imgui_bundle import imgui
 
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 
 class VisibilityPanel(PanelBase):
 
