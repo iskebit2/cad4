@@ -1,37 +1,51 @@
 # assets/themes.py
 from __future__ import annotations
-
 import os
+import platform
 from imgui_bundle import imgui
+
+# ImGui context oluşturulmamışsa mutlaka oluşturulmalıdır
+if imgui.get_current_context() is None:
+    imgui.create_context()
 
 def _load_fonts(font_size: int = 14):
     io = imgui.get_io()
     fonts = io.fonts
 
-    win_fonts = os.path.join(
-        os.environ.get("WINDIR", r"C:\Windows"), "Fonts"
-    )
+    # İşletim sistemine göre font yollarını belirle
+    if platform.system() == "Windows":
+        win_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        text_font = os.path.join(win_fonts, "segoeui.ttf")
+        symbol_font = os.path.join(win_fonts, "seguisym.ttf")
+    else:
+        # Google Colab (Ubuntu/Linux) varsayılan font yolları
+        text_font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        symbol_font = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
-    text_font = os.path.join(win_fonts, "segoeui.ttf")
-    symbol_font = os.path.join(win_fonts, "seguisym.ttf")
-
-    font_obj = fonts.add_font_from_file_ttf(
-        text_font, font_size
-    )
+    # Dosya varlığını kontrol ederek yükle (çökmeyi önler)
+    if os.path.isfile(text_font):
+        font_obj = fonts.add_font_from_file_ttf(text_font, font_size)
+    else:
+        # Hiçbiri bulunamazsa ImGui'nin dahili varsayılan fontuna düş
+        font_obj = fonts.add_font_default()
 
     cfg = imgui.ImFontConfig()
     cfg.merge_mode = True
 
     if os.path.isfile(symbol_font):
-        fonts.add_font_from_file_ttf(
-            symbol_font, font_size, cfg
-        )
+        fonts.add_font_from_file_ttf(symbol_font, font_size, cfg)
 
-    icon_font = fonts.add_font_from_file_ttf(
-        text_font, 22
-    )
+    if os.path.isfile(text_font):
+        icon_font = fonts.add_font_from_file_ttf(text_font, 22)
+    else:
+        icon_font = fonts.add_font_default()
 
     return font_obj, icon_font
+
+# Test etmek için:
+#font_obj, icon_font = _load_fonts(14)
+#print("Fontlar başarıyla yüklendi:", font_obj, icon_font)
+
 
 ICONS = {
     #dosya_ve_uygulama
