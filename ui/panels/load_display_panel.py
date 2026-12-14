@@ -4,7 +4,8 @@ from __future__ import annotations
 from imgui_bundle import imgui
 
 from logging_config import CadLogger
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 
 logger = CadLogger.get(__name__)
 
