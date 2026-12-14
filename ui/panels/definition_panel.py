@@ -21,7 +21,8 @@ from domain.definition import (
 from logging_config import CadLogger
 from tools.section_checks import analytical_pipe_section, analytical_properties
 from tools.section_preview import draw_section_preview
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from ui.helpers.panel_actions import action_button, draw_apply_bar
 from ui.widgets.color_picker import color_edit3
 
