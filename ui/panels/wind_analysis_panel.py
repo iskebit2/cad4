@@ -13,7 +13,8 @@ from data.enums import PolygonType
 from domain.definition import WindDirectionResult
 from logging_config import CadLogger
 from tools.wind_scene_adapter import WindSceneAdapter
-from app.settings.categories import Category, PanelBase
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from ui.helpers.panel_actions import action_button, draw_apply_bar
 
 logger = CadLogger.get(__name__)
