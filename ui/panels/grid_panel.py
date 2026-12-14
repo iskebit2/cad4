@@ -10,7 +10,8 @@ import app.commands as cmd
 from core.units import Dimension, UnitSystem, convert_value, unit_change_event
 from domain.definition import StoryDefinition
 from domain.grid import Grid, ObliqueAxis
-from app.settings.categories import Category, PanelBase
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from viewport.viewport import ViewUCS, ViewVolume
 
 _FLOAT_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
