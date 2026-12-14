@@ -8,7 +8,8 @@ from domain.definition import AreaUniformLoad, DistType, LoadDirection, LoadPatt
 from domain.element import Point, Line, Polygon
 from logging_config import CadLogger
 from structload.data.preset_loader import PresetLibrary
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 from ui.helpers.panel_actions import action_button
 
 logger = CadLogger.get(__name__)
