@@ -12,7 +12,8 @@ from data.enums import SAP_DIR_LABELS
 from domain.definition import FrameDistributedLoad, LoadSegment
 from domain.element import Frame
 from loads.wall_load_engine import WallLoadEngine
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 import app.commands as cmd
 
 
