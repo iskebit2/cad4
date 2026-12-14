@@ -4,7 +4,8 @@ from __future__ import annotations
 import glfw
 from imgui_bundle import imgui
 
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 
 
 class DebugPanel(PanelBase):
