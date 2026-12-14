@@ -5,7 +5,8 @@ from imgui_bundle import imgui
 
 from core.selection_policy import SelectionMode
 from logging_config import CadLogger
-from ui.base.panel_base import PanelBase, Category
+from ui.base.panel_base import PanelBase
+from app.settings.categories import Category
 
 logger = CadLogger.get(__name__)
 
