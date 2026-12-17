@@ -1,4 +1,10 @@
 # data/mechanical.py
+"""
+Beton/çelik/OSB elastisite modülleri N/mm²,
+ahşap (ahsap_data) ise kN/mm²
+ve tüm yoğunluklar kg/m³ cinsindedir
+ (materials_catalog.py ahşapta ×1000 yaparak N/mm²ye çeviriyor).   
+"""
 # Ahşap kereste verileri
 ahsap_data = {
     "C14": [14, 7.2, 0.4, 16, 2, 3, 7, 4.7, 0.23, 0.44, 290, 350],

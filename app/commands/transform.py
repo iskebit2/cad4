@@ -12,11 +12,11 @@ from typing import Any, Callable
 from app.services.pick_service import notify
 from app.settings.categories import Category
 
-from .base import CommandMeta, CommandResult
-from .edit_controller import EditResult
-from .elements import ReplicateSelected
-from .registry import command, factory
-from .transform_math import rotation, signed_angle_deg, translation, ucs_normal
+from app.commands.base import CommandMeta, CommandResult
+from app.commands.edit_controller import EditResult
+from app.commands.elements import ReplicateSelected
+from app.commands.registry import command, factory
+from app.commands.transform_math import rotation, signed_angle_deg, translation, ucs_normal
 
 
 @dataclass

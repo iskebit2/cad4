@@ -6,7 +6,11 @@ from typing import Any, Callable, Iterable
 
 from imgui_bundle import imgui
 
+import app.commands as cmd
 from app.settings.categories import Category
+from ui.helpers.buffer import BufferedWritePolicy, FieldChange
+from ui.helpers.schema_renderer import SchemaRenderer
+from ui.helpers.schemas.base_schema import Field, Group, Table, default_write_mode
 
 _STATUS_COLORS = {
     "info":  imgui.ImVec4(0.6, 0.8, 0.6, 1.0),
@@ -39,44 +43,99 @@ class PanelBase:
 
     uses_draft: bool = False
     show_apply_bar: bool = False
+    write_mode: str | None = None  # "buffered" | "immediate" | None (hedeften otomatik)
+    refresh_geometry_on_apply: bool = True
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if cls.__dict__.get("panel_name"):
             cls.__abstract__ = False
 
-    def __init__(self, app=None, **overrides):
+    def __init__(self, app: Any = None, **overrides: Any) -> None:
         self._table_seq = 0
         self.app = app
         self.visible = False
+        self._dirty = False
+        self._target: Any = None
+
+        self.policy = BufferedWritePolicy(on_change=self._on_buffer_changed)
+        self.schema_renderer = SchemaRenderer(
+            app,
+            policy=self.policy,
+            panel=self,
+            read_hook=lambda t, f: self.policy.read_override([t], f.key, f),
+        )
+
         for key, value in overrides.items():
             setattr(self, key, value)
 
+    # ------------------------------------------------------------------
+    # Kapsam & Proje Çözümleme
+    # ------------------------------------------------------------------
     def _scope_key(self) -> str:
         return self.panel_name or type(self).__name__
 
-    def _resolve_project(self):
+    def _resolve_project(self) -> Any:
         project = getattr(self, "project", None)
         if project is not None:
             return project
         if self.app is None:
             return None
-        project = getattr(self.app, "draft_project", None)
-        if project is not None:
-            return project
-        project = getattr(self.app, "current_project", None)
-        if project is not None:
-            return project
+        for attr in ("draft_project", "current_project"):
+            proj = getattr(self.app, attr, None)
+            if proj is not None:
+                return proj
         service = getattr(self.app, "project_service", None)
         return getattr(service, "project", None) if service is not None else None
 
-    def open(self, **kwargs) -> None:
+    def _active_targets(self) -> Any:
+        return self._target
+
+    def _effective_write_mode(self) -> str:
+        if self.write_mode in ("buffered", "immediate"):
+            return self.write_mode
+        targets = self._active_targets()
+        if targets is not None:
+            return default_write_mode(targets)
+        return "buffered" if self.uses_draft else "immediate"
+
+    def _should_show_apply_bar(self) -> bool:
+        return bool(self.show_apply_bar and self._effective_write_mode() == "buffered")
+
+    def _render_schema(self, targets: Any, groups: list[Group | Table]) -> None:
+        """Şemayı panelin ortak buffer politikasıyla çizer ve aktif hedefi kaydeder."""
+        self._target = targets
+        self.schema_renderer.draw(targets, groups)
+    # ------------------------------------------------------------------
+    # Yaşam Döngüsü
+    # ------------------------------------------------------------------
+    @property
+    def is_open(self) -> bool:
+        return self.visible
+
+    def show(self) -> None:
+        self.open()
+
+    def hide(self) -> None:
+        self.close()
+
+    def toggle(self) -> None:
+        if self.visible:
+            self.close()
+        else:
+            self.open()
+
+    def open(self, **kwargs: Any) -> None:
         self.visible = True
+        if self.uses_draft:
+            self.policy.clear()
 
     def close(self) -> None:
+        if self.uses_draft:
+            self.policy.clear()
         self.visible = False
 
-    def set_context(self, ctx: dict) -> None:
+    def set_context(self, ctx: dict[str, Any]) -> None:
         for key in self.context:
             if key in ctx:
                 setattr(self, key, ctx[key])
@@ -84,6 +143,74 @@ class PanelBase:
 
     def _on_context_ready(self) -> None:
         pass
+
+    # ------------------------------------------------------------------
+    # Buffer & Apply / Revert API (Tüm alt paneller için standart)
+    # ------------------------------------------------------------------
+    def _on_buffer_changed(self) -> None:
+        self._dirty = not self.policy.is_empty()
+
+    def has_pending_changes(self) -> bool:
+        return not self.policy.is_empty()
+
+    def _render_schema(self, targets: Any, groups: list[Group | Table]) -> None:
+        """Şemayı panelin ortak buffer politikasıyla çizer."""
+        self.schema_renderer.draw(targets, groups)
+
+    def _buffer_write(
+        self,
+        targets: Any,
+        key: str,
+        value: Any,
+        *,
+        setter: Callable[..., Any] | None = None,
+        getter: Callable[[Any], Any] | None = None,
+        immediate: bool = False,
+    ) -> None:
+        """Şema dışı özel widget değişikliklerini de aynı buffer'a yazar."""
+        items = targets if isinstance(targets, list) else [targets]
+        f = Field(key=key, setter=setter, getter=getter, mode="immediate" if immediate else "buffered")
+        change = FieldChange(targets=items, key=key, value=value, field=f, immediate=immediate)
+        if immediate or not self.uses_draft:
+            self.schema_renderer.immediate_policy.write(change)
+        else:
+            self.policy.write(change)
+
+    def _buffer_read(self, target: Any, key: str, default: Any = None) -> Any:
+        hit, val = self.policy.read_override([target], key)
+        if hit:
+            return val
+        return getattr(target, key, default)
+
+    def apply(self) -> bool:
+        if self.policy.is_empty():
+            return False
+        applied = self.policy.apply(self.app)
+        if applied:
+            self._dirty = False
+            if self.refresh_geometry_on_apply and self.app is not None and hasattr(self.app, "put_command"):
+                self.app.put_command(cmd.RefreshGeometry())
+            self._on_applied()
+        return applied
+
+    def revert(self) -> None:
+        self.policy.clear()
+        self._dirty = False
+        self._on_reverted()
+
+    def _on_applied(self) -> None:
+        """Alt sınıflar Apply sonrası özel işlem için ezebilir."""
+        pass
+
+    def _on_reverted(self) -> None:
+        """Alt sınıflar Revert sonrası özel işlem için ezebilir."""
+        pass
+
+    # ------------------------------------------------------------------
+    # Pencere & Çizim İskeleti
+    # ------------------------------------------------------------------
+    def _win_id(self) -> str:
+        return f"{self.title}###{self._scope_key()}"
 
     def draw(self) -> None:
         if not self.visible:
@@ -102,17 +229,51 @@ class PanelBase:
                 imgui.Cond_.first_use_ever,
             )
 
-        win_id = f"{self.title}###{self._scope_key()}"
-        expanded, opened = imgui.begin(win_id, True)
+        expanded, opened = imgui.begin(self._win_id(), True)
         try:
             if not opened:
                 self.close()
                 return
             if expanded:
                 self._table_seq = 0
+                if self._should_show_apply_bar():
+                    self._draw_apply_bar()
+                    imgui.separator()
                 self.draw_content()
         finally:
             imgui.end()
+
+    def _draw_apply_bar(self) -> None:
+        io = imgui.get_io()
+        pending = self.has_pending_changes()
+
+        # Ctrl+Enter kısayolu
+        if pending and io.key_ctrl and imgui.is_key_pressed(imgui.Key.enter):
+            self.apply()
+            pending = False
+
+        if not pending:
+            imgui.begin_disabled()
+        if imgui.button(f"✔ Apply##apply_{self._scope_key()}"):
+            self.apply()
+        if not pending:
+            imgui.end_disabled()
+
+        imgui.same_line()
+
+        if not pending:
+            imgui.begin_disabled()
+        if imgui.button(f"✖ Revert##revert_{self._scope_key()}"):
+            self.revert()
+        if not pending:
+            imgui.end_disabled()
+
+        imgui.same_line()
+        count = self.policy.count()
+        if count > 0:
+            imgui.text_colored(imgui.ImVec4(1.0, 0.78, 0.30, 1.0), f"● Bekleyen: {count}")
+        else:
+            imgui.text_disabled("Bekleyen: 0")
 
     def _draw_as_toolbar(self) -> None:
         imgui.set_next_window_size(
@@ -133,8 +294,7 @@ class PanelBase:
             | imgui.WindowFlags_.no_scroll_with_mouse
             | imgui.WindowFlags_.always_auto_resize
         )
-        win_id = f"{self.title}###{self._scope_key()}"
-        expanded, opened = imgui.begin(win_id, True, flags)
+        expanded, opened = imgui.begin(self._win_id(), True, flags)
         try:
             if not opened:
                 self.close()
@@ -152,6 +312,9 @@ class PanelBase:
     def draw_content(self) -> None:
         pass
 
+    # ------------------------------------------------------------------
+    # Ortak UI Yardımcıları
+    # ------------------------------------------------------------------
     def section_label(self, text: str) -> None:
         imgui.text_colored(imgui.ImVec4(0.7, 0.8, 0.9, 1.0), text)
 
@@ -169,7 +332,7 @@ class PanelBase:
     def _refresh(self) -> None:
         pass
 
-    def _put(self, command) -> None:
+    def _put(self, command: Any) -> None:
         if command is not None and self.app is not None and hasattr(self.app, "put_command"):
             self.app.put_command(command)
 
@@ -193,7 +356,7 @@ class PanelBase:
     def _float(
         self,
         label: str,
-        value,
+        value: Any,
         step: float = 0.1,
         fmt: str = "%.3f",
         on_change: Callable[[float], None] | None = None,
@@ -210,7 +373,7 @@ class PanelBase:
     def _int(
         self,
         label: str,
-        value,
+        value: Any,
         step: int = 1,
         on_change: Callable[[int], None] | None = None,
     ) -> None:

@@ -47,7 +47,7 @@ SHADER_NAMES = ("standard", "simple", "2d_overlay", "preview", "grid", "axes", "
 
 _DEFAULT_SHOW: dict[str, bool] = {
     "scene": True,
-    "grid": True,
+    "grid": False,
     "points": True,
     "lines": True,
     "polygon": True,

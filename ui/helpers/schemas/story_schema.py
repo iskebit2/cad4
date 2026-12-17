@@ -1,4 +1,4 @@
-# ui/helpers/schemas/base_schema.py
+# ui/helpers/schemas/story_schema.py
 from __future__ import annotations
 import app.commands as cmd
 from ui.helpers.schemas.base_schema import Action, Field, Group, _common_header, _put_cmd, _resolve_app_project

@@ -185,8 +185,12 @@ def build_tree(label, obj, uid="root", depth=0, seen=None,
                 # Grid içindeki devasa axes listesini ağaçta boğmamak için atla
                 if tname == "Grid" and f.name == "axes":
                     continue
+                try:
+                    value = getattr(obj, f.name)
+                except AttributeError:
+                    continue
                 item.children.append(build_tree(
-                    f.name, getattr(obj, f.name), f"{uid}/{f.name}",
+                    f.name, value, f"{uid}/{f.name}",
                     depth + 1, seen, parent_is_collection=False,
                     filter_text=filter_text))
         if hasattr(obj, "__dict__"):

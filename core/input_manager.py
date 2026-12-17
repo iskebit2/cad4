@@ -5,12 +5,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-import glfw
 from pyglm import glm
 
-LEFT = 0
-RIGHT = 1
-MIDDLE = 2
+from core.input_codes import Key, KeyAction, KeyMod, MouseButton
+
+LEFT = int(MouseButton.LEFT)
+RIGHT = int(MouseButton.RIGHT)
+MIDDLE = int(MouseButton.MIDDLE)
+
+_CLEAN_MOD_MASK = int(KeyMod.SHIFT | KeyMod.CONTROL | KeyMod.ALT | KeyMod.SUPER)
 
 
 @dataclass
@@ -72,35 +75,32 @@ class InputManager:
         self._bindings.clear()
 
     def has_binding(self, key: int, mods: int) -> bool:
-        clean_mods = mods & (glfw.MOD_SHIFT | glfw.MOD_CONTROL | glfw.MOD_ALT | glfw.MOD_SUPER)
+        clean_mods = mods & _CLEAN_MOD_MASK
         return (key, clean_mods) in self._bindings
 
     def is_shift(self) -> bool:
-        return bool(self.state.modifiers & glfw.MOD_SHIFT)
+        return bool(self.state.modifiers & KeyMod.SHIFT)
 
     def is_ctrl(self) -> bool:
-        return bool(self.state.modifiers & glfw.MOD_CONTROL)
+        return bool(self.state.modifiers & KeyMod.CONTROL)
 
     def is_alt(self) -> bool:
-        return bool(self.state.modifiers & glfw.MOD_ALT)
+        return bool(self.state.modifiers & KeyMod.ALT)
 
     def on_mouse_button(self, button: int, action: int, mods: int) -> None:
-
-        # Donanım durumunu her koşulda takip et.
-        if action == glfw.PRESS:
+        if action == KeyAction.PRESS:
             self.state.buttons[button] = True
-        elif action == glfw.RELEASE:
+        elif action == KeyAction.RELEASE:
             self.state.buttons[button] = False
 
         self.state.modifiers = mods
-        
-        # UI fareyi yakalamışsa araçlara dağıtma.
+
         if self._is_mouse_captured():
             return
 
         x, y = self.state.mouse_pos.x, self.state.mouse_pos.y
 
-        if action == glfw.PRESS:
+        if action == KeyAction.PRESS:
             if button in (LEFT, RIGHT, MIDDLE):
                 self.state.drag_start = (x, y)
                 self.state.drag_current = (x, y)
@@ -132,32 +132,32 @@ class InputManager:
         self.dispatch_move(x, y, dx, dy)
 
     def on_key(self, key: int, action: int, mods: int) -> None:
-        clean_mods = mods & (glfw.MOD_SHIFT | glfw.MOD_CONTROL | glfw.MOD_ALT | glfw.MOD_SUPER)
+        clean_mods = mods & _CLEAN_MOD_MASK
         self.state.modifiers = clean_mods
 
-        if action == glfw.RELEASE:
+        if action == KeyAction.RELEASE:
             self.state.keys[key] = False
             return
 
-        if action not in (glfw.PRESS, glfw.REPEAT):
+        if action not in (KeyAction.PRESS, KeyAction.REPEAT):
             return
 
         self.state.keys[key] = True
 
-        if key == glfw.KEY_ESCAPE and self._global_escape is not None:
+        if key == Key.ESCAPE and self._global_escape is not None:
             if self._global_escape():
                 return
 
         if self._is_keyboard_captured():
-            is_function_key = glfw.KEY_F1 <= key <= glfw.KEY_F25
-            has_command_mod = bool(clean_mods & (glfw.MOD_CONTROL | glfw.MOD_ALT | glfw.MOD_SUPER))
+            is_function_key = Key.F1 <= key <= Key.F25
+            has_command_mod = bool(clean_mods & (KeyMod.CONTROL | KeyMod.ALT | KeyMod.SUPER))
             if not (is_function_key or has_command_mod) or not self.has_binding(key, clean_mods):
                 return
 
         if self.dispatch_key(key, clean_mods):
             return
 
-        if action == glfw.PRESS:
+        if action == KeyAction.PRESS:
             bound = self._bindings.get((key, clean_mods))
             if bound is not None:
                 bound()

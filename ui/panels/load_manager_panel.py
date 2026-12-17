@@ -5,7 +5,8 @@ from copy import deepcopy
 from typing import Any
 
 from imgui_bundle import imgui
-
+from tools.wind_scene_adapter import WindSceneAdapter
+from core.units import UnitSystem
 from app.settings.categories import Category
 from domain.definition import (
     AutoSeismicTSC2018,
@@ -567,15 +568,19 @@ class LoadManagerPanel(PanelBase):
     # ------------------------------------------------------------------
     # 4. SEKME: Eşdeğer Deprem Yükleri (AutoSeismicTSC2018)
     # ------------------------------------------------------------------
+    
     def _draw_seismic_tab(self) -> None:
         eq_map = self._draft_loads.auto_seismic
+
+        # ------------------------------------------------------------------
+        # 1. Mevcut deprem yükü tablosu — 5 satır yeter
+        # ------------------------------------------------------------------
         flags = (
             imgui.TableFlags_.borders
             | imgui.TableFlags_.row_bg
             | imgui.TableFlags_.sizing_stretch_prop
-            | imgui.TableFlags_.scroll_y
         )
-        if imgui.begin_table("##lm_eq_tbl", 9, flags, imgui.ImVec2(0, -42)):
+        if imgui.begin_table("##lm_eq_tbl", 9, flags, imgui.ImVec2(0, 0)):
             imgui.table_setup_column("Patern", imgui.TableColumnFlags_.width_fixed, 75)
             imgui.table_setup_column("Yön", imgui.TableColumnFlags_.width_fixed, 65)
             imgui.table_setup_column("Zemin", imgui.TableColumnFlags_.width_fixed, 65)
@@ -615,9 +620,7 @@ class LoadManagerPanel(PanelBase):
                     eq.site_class = _SOIL_CLASSES[nsc_idx]
                     self._mark_changed()
 
-                for col_i, attr in ((3, "ss"), (4, "s1"), (5, "r_coeff"), (6, "d_factor"), (7, "i_coeff")):
-                    if not hasattr(eq, attr) and attr == "d_factor":
-                        attr = "d_coeff"
+                for col_i, attr in ((3, "ss"), (4, "s1"), (5, "r_coeff"), (6, "d_coeff"), (7, "i_coeff")):
                     imgui.table_set_column_index(col_i)
                     val = float(getattr(eq, attr, 0.0) or 0.0)
                     imgui.push_item_width(-1)
@@ -635,8 +638,11 @@ class LoadManagerPanel(PanelBase):
 
             imgui.end_table()
 
+        # ------------------------------------------------------------------
+        # 2. Yeni ekleme satırı (mevcut)
+        # ------------------------------------------------------------------
         imgui.separator()
-        imgui.text("Patern:")
+        imgui.text("Yeni:")
         imgui.same_line()
         imgui.push_item_width(80)
         _, self._new_eq_pat = imgui.input_text("##new_eq_pat", self._new_eq_pat, 32)
@@ -691,10 +697,155 @@ class LoadManagerPanel(PanelBase):
             )
             self._mark_changed(f"'{clean_eq}' deprem yükü eklendi.")
 
+        # ------------------------------------------------------------------
+        # 3. HESAPLA butonu + kısa sonuç tablosu
+        # ------------------------------------------------------------------
+        if not eq_map:
+            return
+
+        imgui.separator()
+        imgui.text_colored(
+            imgui.ImVec4(0.75, 0.88, 1.0, 1.0),
+            "Eşdeğer Deprem Yükü (TSC 2018)",
+        )
+
+        # Hesapla butonu
+        if imgui.button("Hesapla", (120, 30)):
+            proj = self._source_project()
+            if proj is None:
+                self._seismic_results = {}
+            else:
+                try:
+                    from tools.seismic_equivalent import compute_all_seismic
+                    self._seismic_results = compute_all_seismic(proj, n_live=0.3)
+                except Exception as e:
+                    self._seismic_results = {}
+                    self._status_text = f"Deprem hesabı hatası: {e}"
+
+        if not hasattr(self, "_seismic_results") or not self._seismic_results:
+            imgui.text_disabled("Kütle için Hesapla'ya basın.")
+            return
+
+        flags = imgui.TableFlags_.borders | imgui.TableFlags_.sizing_stretch_prop
+
+        for pat_name, result in sorted(self._seismic_results.items()):
+            imgui.spacing()
+            imgui.text_colored(
+                imgui.ImVec4(0.9, 0.8, 0.5, 1.0),
+                f"▸ {pat_name} ({result.direction})",
+            )
+
+            # Kısa tablo — 4 satır
+            if imgui.begin_table(f"##seismic_short_{pat_name}", 4, flags):
+                imgui.table_setup_column("Parametre", imgui.TableColumnFlags_.width_stretch)
+                imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_fixed, 140)
+                imgui.table_setup_column("Parametre", imgui.TableColumnFlags_.width_stretch)
+                imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_fixed, 140)
+                imgui.table_headers_row()
+
+                rows = [
+                    ("T1 (s)", f"{result.T1:.3f}"),
+                    ("S_a(T1) (g)", f"{result.S_a_T1:.4f}"),
+                    ("V_t (kN)", f"{result.V_t_kN:.2f}"),
+                    ("V_t / W", f"{result.V_t_over_W:.4f}"),
+                ]
+                for i in range(0, len(rows), 2):
+                    imgui.table_next_row()
+                    for j in range(2):
+                        if i + j < len(rows):
+                            lbl, val = rows[i + j]
+                            imgui.table_set_column_index(j * 2)
+                            imgui.align_text_to_frame_padding()
+                            imgui.text(lbl)
+                            imgui.table_set_column_index(j * 2 + 1)
+                            imgui.text(val)
+                        else:
+                            imgui.table_set_column_index(j * 2)
+                            imgui.text("")
+                            imgui.table_set_column_index(j * 2 + 1)
+                            imgui.text("")
+                imgui.end_table()
+
+            # Kat kesme kuvvetleri
+            if result.story_forces:
+                if imgui.collapsing_header(f"Kat Kesme Kuvvetleri — {pat_name}"):
+                    self._draw_story_forces_from_result(result)
+
+            # Uyarılar
+            if result.warnings:
+                for w in result.warnings:
+                    self.status_line(w, "warn")
+
+
+    def _draw_story_forces_from_result(self, result) -> None:
+        """SeismicResult.story_forces'ı tabloya yazar."""
+        flags = (
+            imgui.TableFlags_.borders
+            | imgui.TableFlags_.row_bg
+            | imgui.TableFlags_.sizing_stretch_prop
+            | imgui.TableFlags_.scroll_y
+        )
+        if imgui.begin_table(f"##story_forces_{result.load_pattern}", 5, flags, imgui.ImVec2(0, 160)):
+            imgui.table_setup_column("Kat", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("H (m)", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("m_i (ton)", imgui.TableColumnFlags_.width_fixed, 90)
+            imgui.table_setup_column("F_i (kN)", imgui.TableColumnFlags_.width_fixed, 100)
+            imgui.table_setup_column("ΣV (kN)", imgui.TableColumnFlags_.width_fixed, 100)
+            imgui.table_headers_row()
+
+            for sf in result.story_forces:
+                imgui.table_next_row()
+                imgui.table_set_column_index(0)
+                imgui.text(sf.name)
+                imgui.table_set_column_index(1)
+                imgui.text(f"{sf.elevation_m:.2f}")
+                imgui.table_set_column_index(2)
+                imgui.text(f"{sf.mass_ton:.2f}")
+                imgui.table_set_column_index(3)
+                imgui.text(f"{sf.force_kN:.2f}")
+                imgui.table_set_column_index(4)
+                imgui.text(f"{sf.cumulative_kN:.2f}")
+
+            imgui.end_table()
+        
+    # ============================================================================
+    # Yardımcılar
+    # ============================================================================
+
+    def _site_class_params(self, site_class: str) -> tuple[float, float, float, float]:
+        """TSC 2018 zemin sınıfı parametreleri. Returns (T_A, T_B, F_S, F_1)."""
+        params = {
+            "ZA": (0.03, 0.08, 0.8, 0.8),
+            "ZB": (0.08, 0.20, 0.9, 0.9),
+            "ZC": (0.15, 0.60, 1.0, 1.0),
+            "ZD": (0.20, 1.20, 1.2, 1.2),
+            "ZE": (0.30, 2.00, 1.4, 1.4),
+        }
+        return params.get(site_class, (0.15, 0.60, 1.0, 1.0))
+
+
+    def _design_spectrum(self, T: float, T_A: float, T_B: float,
+                        S_DS: float, S_D1: float, T_L: float = 6.0) -> float:
+        """TSC 2018 tasarım spektrumu S_a(T) (g cinsinden)."""
+        if T <= 0:
+            return 0.4 * S_DS
+        if T <= T_A:
+            return (0.4 + 0.6 * T / T_A) * S_DS
+        if T <= T_B:
+            return S_DS
+        if T <= T_L:
+            return S_D1 / T
+        return S_D1 * T_L / (T ** 2)
+
     # ------------------------------------------------------------------
     # 5. SEKME: Rüzgar, Kar & Alan Yükü Aktarımları
     # ------------------------------------------------------------------
     def _draw_wind_snow_tab(self) -> None:
+        """Rüzgar / Kar / Aktarım sekmesi — zone tablosu + CPE + tasarım basıncı."""
+
+        # ------------------------------------------------------------------
+        # 1. Rüzgar / Kar config tablosu (mevcut)
+        # ------------------------------------------------------------------
         if self._draft_config is not None:
             flags = imgui.TableFlags_.borders | imgui.TableFlags_.sizing_stretch_prop
             if imgui.begin_table("##lm_env_cfg_tbl", 4, flags):
@@ -707,10 +858,14 @@ class LoadManagerPanel(PanelBase):
                 w = self._draft_config.wind
                 s = self._draft_config.snow
                 rows = [
-                    ("Temel Rüzgar Hızı vb0 (m/s)", w, "vb0", "##w_vb0", "Zemin Kar Yükü sk (kN/m²)", s, "sk", "##s_sk"),
-                    ("Referans Yükseklik z0", w, "z0", "##w_z0", "Maruziyet Katsayısı Ce", s, "exposure_coefficient", "##s_ce"),
-                    ("Yükseklik z1", w, "z1", "##w_z1", "Isıl Katsayı Ct", s, "thermal_coefficient", "##s_ct"),
-                    ("Yükseklik z2", w, "z2", "##w_z2", "Şekil Katsayısı μ", s, "shape_coefficient", "##s_mu"),
+                    ("Temel Rüzgar Hızı vb0 (m/s)", w, "vb0", "##w_vb0",
+                    "Zemin Kar Yükü sk (kN/m²)", s, "sk", "##s_sk"),
+                    ("Referans Yükseklik z0", w, "z0", "##w_z0",
+                    "Maruziyet Katsayısı Ce", s, "exposure_coefficient", "##s_ce"),
+                    ("Yükseklik z1", w, "z1", "##w_z1",
+                    "Isıl Katsayı Ct", s, "thermal_coefficient", "##s_ct"),
+                    ("Yükseklik z2", w, "z2", "##w_z2",
+                    "Şekil Katsayısı μ", s, "shape_coefficient", "##s_mu"),
                 ]
                 for l_lbl, l_obj, l_attr, l_id, r_lbl, r_obj, r_attr, r_id in rows:
                     imgui.table_next_row()
@@ -730,23 +885,254 @@ class LoadManagerPanel(PanelBase):
 
         imgui.spacing()
         imgui.separator()
-        imgui.text_colored(imgui.ImVec4(0.75, 0.88, 1.0, 1.0), "Proje Yük Kayıtları (LoadManager)")
 
+        # ------------------------------------------------------------------
+        # 2. Rüzgar Sonuçları — yön seçici + özet
+        # ------------------------------------------------------------------
         lm = self._draft_loads
-        imgui.bullet_text(f"Rüzgar Sonuçları (wind_results): {len(lm.wind_results)} yön")
-        imgui.bullet_text(f"Rüzgar Tanımları (wind_specs): {len(lm.wind_specs)} kayıt")
+        imgui.text_colored(imgui.ImVec4(0.75, 0.88, 1.0, 1.0), "Rüzgar Sonuçları")
+
+        if not lm.wind_results:
+            imgui.text_disabled("Henüz rüzgar analizi yapılmamış.")
+            imgui.text_disabled("Wind Zone Editor'den Calc ile analiz yapın.")
+            return
+
+        # Yön seçici
+        dir_keys = sorted(lm.wind_results.keys())
+        if not hasattr(self, "_wind_tab_dir_idx"):
+            self._wind_tab_dir_idx = 0
+        if self._wind_tab_dir_idx >= len(dir_keys):
+            self._wind_tab_dir_idx = 0
+
+        imgui.text("Yön:")
+        imgui.same_line()
+        imgui.push_item_width(100)
+        _, self._wind_tab_dir_idx = imgui.combo(
+            "##wind_tab_dir", self._wind_tab_dir_idx, dir_keys
+        )
+        imgui.pop_item_width()
+        dir_key = dir_keys[self._wind_tab_dir_idx]
+
+        res = lm.wind_results[dir_key]
+        zones = lm.wind_zones.get(dir_key, [])
+
+        # ------------------------------------------------------------------
+        # 3. Engine özeti (q_p, q_b, z_ref, e)
+        # ------------------------------------------------------------------
+        imgui.spacing()
+        flags = imgui.TableFlags_.borders | imgui.TableFlags_.sizing_stretch_prop
+        if imgui.begin_table("##wind_summary_tbl", 4, flags):
+            imgui.table_setup_column("Parametre", imgui.TableColumnFlags_.width_stretch)
+            imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_fixed, 130)
+            imgui.table_setup_column("Parametre", imgui.TableColumnFlags_.width_stretch)
+            imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_fixed, 130)
+            imgui.table_headers_row()
+
+            summary_rows = [
+                ("q_b (kN/m²)", f"{res.q_b:.4f}"),
+                ("q_p (kN/m²)", f"{res.q_p:.4f}"),
+                ("z_ref (m)", f"{res.z_ref:.3f}"),
+                ("e (m)", f"{res.e:.3f}"),
+            ]
+            for i in range(0, len(summary_rows), 2):
+                imgui.table_next_row()
+                for j in range(2):
+                    if i + j < len(summary_rows):
+                        lbl, val = summary_rows[i + j]
+                        imgui.table_set_column_index(j * 2)
+                        imgui.align_text_to_frame_padding()
+                        imgui.text(lbl)
+                        imgui.table_set_column_index(j * 2 + 1)
+                        imgui.text(val)
+                    else:
+                        imgui.table_set_column_index(j * 2)
+                        imgui.text("")
+                        imgui.table_set_column_index(j * 2 + 1)
+                        imgui.text("")
+            imgui.end_table()
+
+        imgui.spacing()
+
+        # ------------------------------------------------------------------
+        # 4. Zone tablosu — CPE + tasarım basıncı
+        # ------------------------------------------------------------------
+        if not zones:
+            imgui.text_disabled(f"'{dir_key}' için zone yok.")
+            return
+
+        imgui.text_colored(
+            imgui.ImVec4(0.75, 0.88, 1.0, 1.0),
+            f"Zone'lar ({len(zones)}) — {dir_key}",
+        )
+
+        # Tasarım basıncı için q_p
+        q_p = float(res.q_p)
+
+        # Proje biriminden m²'ye çevrim
+        proj = self._source_project()
+        to_m = 1.0
+        if proj is not None:
+            try:
+                to_m = WindSceneAdapter._length_scale(
+                    WindSceneAdapter._project_unit_system(proj),
+                    WindSceneAdapter.WIND_UNIT_SYSTEM,
+                )
+            except Exception:
+                to_m = 1.0
+
+        # Zone tablosu — 9 kolon
+        t_flags = (
+            imgui.TableFlags_.borders
+            | imgui.TableFlags_.row_bg
+            | imgui.TableFlags_.sizing_stretch_prop
+            | imgui.TableFlags_.scroll_y
+        )
+        if imgui.begin_table("##wind_zones_tbl", 9, t_flags, imgui.ImVec2(0, 260)):
+            imgui.table_setup_column("Zone", imgui.TableColumnFlags_.width_fixed, 55)
+            imgui.table_setup_column("Yüzey", imgui.TableColumnFlags_.width_fixed, 100)
+            imgui.table_setup_column("Tablo", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("Eğim°", imgui.TableColumnFlags_.width_fixed, 55)
+            imgui.table_setup_column("CPE10 min", imgui.TableColumnFlags_.width_fixed, 75)
+            imgui.table_setup_column("CPE10 max", imgui.TableColumnFlags_.width_fixed, 75)
+            imgui.table_setup_column("w10 min", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("w10 max", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("Alan m²", imgui.TableColumnFlags_.width_fixed, 70)
+            imgui.table_headers_row()
+
+            for idx, wz in enumerate(zones):
+                imgui.table_next_row()
+
+                # Zone label
+                imgui.table_set_column_index(0)
+                imgui.align_text_to_frame_padding()
+                imgui.text(str(wz.label))
+
+                # Yüzey
+                imgui.table_set_column_index(1)
+                imgui.align_text_to_frame_padding()
+                imgui.text(str(wz.surface))
+
+                # Tablo / yön
+                imgui.table_set_column_index(2)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{wz.table_type}/{wz.table_type_dir}")
+
+                # Eğim
+                imgui.table_set_column_index(3)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{wz.pitch:.1f}")
+
+                # CPE10 min/max
+                cpe_min = float(wz.cpe10[0])
+                cpe_max = float(wz.cpe10[1])
+                imgui.table_set_column_index(4)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{cpe_min:+.3f}")
+                imgui.table_set_column_index(5)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{cpe_max:+.3f}")
+
+                # Tasarım basıncı w = q_p × cpe
+                w_min = q_p * cpe_min
+                w_max = q_p * cpe_max
+                imgui.table_set_column_index(6)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{w_min:+.3f}")
+                imgui.table_set_column_index(7)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{w_max:+.3f}")
+
+                # Alan
+                area_m2 = self._poly_area_3d(wz.coords) * (to_m ** 2)
+                imgui.table_set_column_index(8)
+                imgui.align_text_to_frame_padding()
+                imgui.text(f"{area_m2:.2f}")
+
+            imgui.end_table()
+
+        imgui.spacing()
+
+        # ------------------------------------------------------------------
+        # 5. CPE1 özeti (opsiyonel — ayrı tablo)
+        # ------------------------------------------------------------------
+        if imgui.collapsing_header("CPE1 Değerleri (1 m²)"):
+            if imgui.begin_table("##wind_zones_cpe1_tbl", 6, t_flags, imgui.ImVec2(0, 180)):
+                imgui.table_setup_column("Zone", imgui.TableColumnFlags_.width_fixed, 55)
+                imgui.table_setup_column("Yüzey", imgui.TableColumnFlags_.width_fixed, 100)
+                imgui.table_setup_column("CPE1 min", imgui.TableColumnFlags_.width_fixed, 80)
+                imgui.table_setup_column("CPE1 max", imgui.TableColumnFlags_.width_fixed, 80)
+                imgui.table_setup_column("w1 min", imgui.TableColumnFlags_.width_fixed, 80)
+                imgui.table_setup_column("w1 max", imgui.TableColumnFlags_.width_fixed, 80)
+                imgui.table_headers_row()
+
+                for wz in zones:
+                    imgui.table_next_row()
+                    cpe1_min = float(wz.cpe1[0])
+                    cpe1_max = float(wz.cpe1[1])
+
+                    imgui.table_set_column_index(0)
+                    imgui.text(str(wz.label))
+                    imgui.table_set_column_index(1)
+                    imgui.text(str(wz.surface))
+                    imgui.table_set_column_index(2)
+                    imgui.text(f"{cpe1_min:+.3f}")
+                    imgui.table_set_column_index(3)
+                    imgui.text(f"{cpe1_max:+.3f}")
+                    imgui.table_set_column_index(4)
+                    imgui.text(f"{q_p * cpe1_min:+.3f}")
+                    imgui.table_set_column_index(5)
+                    imgui.text(f"{q_p * cpe1_max:+.3f}")
+
+                imgui.end_table()
+
+        imgui.spacing()
+        imgui.separator()
+
+        # ------------------------------------------------------------------
+        # 6. Rüzgar spec'leri (wind_specs) — varsa
+        # ------------------------------------------------------------------
+        if lm.wind_specs:
+            if imgui.collapsing_header(f"Rüzgar Tanımları ({len(lm.wind_specs)})"):
+                if imgui.begin_table("##wind_specs_tbl", 6, t_flags, imgui.ImVec2(0, 120)):
+                    imgui.table_setup_column("Polygon", imgui.TableColumnFlags_.width_fixed, 70)
+                    imgui.table_setup_column("Yön", imgui.TableColumnFlags_.width_fixed, 60)
+                    imgui.table_setup_column("q_p", imgui.TableColumnFlags_.width_fixed, 80)
+                    imgui.table_setup_column("CPE türü", imgui.TableColumnFlags_.width_fixed, 80)
+                    imgui.table_setup_column("CPE değerleri", imgui.TableColumnFlags_.width_stretch)
+                    imgui.table_setup_column("Zone sayısı", imgui.TableColumnFlags_.width_fixed, 80)
+                    imgui.table_headers_row()
+
+                    for spec_key, spec in sorted(lm.wind_specs.items()):
+                        imgui.table_next_row()
+                        imgui.table_set_column_index(0)
+                        imgui.text(f"#{getattr(spec, 'polygon_id', '-')}")
+                        imgui.table_set_column_index(1)
+                        imgui.text(str(getattr(spec, "direction_key", "-")))
+                        imgui.table_set_column_index(2)
+                        imgui.text(f"{float(getattr(spec, 'qp', 0.0)):.4f}")
+                        imgui.table_set_column_index(3)
+                        imgui.text(str(getattr(spec, "cpe_kind", "-")))
+                        imgui.table_set_column_index(4)
+                        cpe_vals = getattr(spec, "cpi_values", ())
+                        imgui.text(", ".join(f"{v:+.2f}" for v in cpe_vals) if cpe_vals else "-")
+                        imgui.table_set_column_index(5)
+                        imgui.text(str(len(getattr(spec, "zones", []) or [])))
+                    imgui.end_table()
+
+        imgui.spacing()
+        imgui.separator()
+
+        # ------------------------------------------------------------------
+        # 7. Kar yükleri ve aktarımlar (mevcut)
+        # ------------------------------------------------------------------
+        imgui.text_colored(imgui.ImVec4(0.75, 0.88, 1.0, 1.0), "Diğer Yük Kayıtları")
         imgui.bullet_text(f"Kar Yükü Kayıtları (snow_loads): {len(lm.snow_loads)} poligon")
         imgui.bullet_text(f"Alan Yükü Aktarımları (area_load_transfers): {len(lm.area_load_transfers)} kayıt")
         imgui.bullet_text(f"Çubuk Aktarım Kayıtları (area_frame_transfers): {len(lm.area_frame_transfers)} kayıt")
 
         if lm.area_load_transfers:
             imgui.spacing()
-            t_flags = (
-                imgui.TableFlags_.borders
-                | imgui.TableFlags_.row_bg
-                | imgui.TableFlags_.sizing_stretch_prop
-            )
-            if imgui.begin_table("##lm_alt_tbl", 5, t_flags, imgui.ImVec2(0, 180)):
+            if imgui.begin_table("##lm_alt_tbl", 5, t_flags, imgui.ImVec2(0, 150)):
                 imgui.table_setup_column("Poligon", imgui.TableColumnFlags_.width_fixed, 75)
                 imgui.table_setup_column("Patern", imgui.TableColumnFlags_.width_fixed, 90)
                 imgui.table_setup_column("Değer", imgui.TableColumnFlags_.width_fixed, 90)
@@ -780,3 +1166,132 @@ class LoadManagerPanel(PanelBase):
         if changed and abs(new_val - val) > 1e-9:
             setattr(obj, attr, float(new_val))
             self._mark_changed()
+
+    def _poly_area_3d(self, coords) -> float:
+        import numpy as np
+        pts = np.asarray(coords, dtype=float)
+        if len(pts) > 1 and np.allclose(pts[0], pts[-1]):
+            pts = pts[:-1]
+        if len(pts) < 3:
+            return 0.0
+        total = np.zeros(3, dtype=float)
+        p0 = pts[0]
+        for i in range(1, len(pts) - 1):
+            total += np.cross(pts[i] - p0, pts[i + 1] - p0)
+        return 0.5 * float(np.linalg.norm(total))
+
+    def _site_class_params(self, site_class: str) -> tuple[float, float, float, float]:
+        """
+        TSC 2018 zemin sınıfı parametreleri.
+        Returns (T_A, T_B, F_S, F_1).
+        """
+        # TSC 2018 Tablo 2.1, 2.2 (basitleştirilmiş)
+        params = {
+            "ZA": (0.03, 0.08, 0.8, 0.8),
+            "ZB": (0.08, 0.20, 0.9, 0.9),
+            "ZC": (0.15, 0.60, 1.0, 1.0),
+            "ZD": (0.20, 1.20, 1.2, 1.2),
+            "ZE": (0.30, 2.00, 1.4, 1.4),
+        }
+        return params.get(site_class, (0.15, 0.60, 1.0, 1.0))
+
+
+    def _design_spectrum(self, T: float, T_A: float, T_B: float,
+                        S_DS: float, S_D1: float, T_L: float = 6.0) -> float:
+        """
+        TSC 2018 tasarım spektrumu S_a(T) (g cinsinden).
+        """
+        if T <= 0:
+            return 0.4 * S_DS
+        if T <= T_A:
+            return (0.4 + 0.6 * T / T_A) * S_DS
+        if T <= T_B:
+            return S_DS
+        if T <= T_L:
+            return S_D1 / T
+        return S_D1 * T_L / (T ** 2)
+
+    def _draw_seismic_story_forces(self, eq, V_t, H_m, total_mass_ton, T_A, T_B, S_DS, S_D1):
+        """Kat kesme kuvvetlerini göster."""
+        proj = self._source_project()
+        mm = proj.math_model
+
+        # Kat seviyeleri — z koordinatlarına göre grupla
+        try:
+            nodes = list(mm.nodes.values())
+            z_vals = sorted(set(round(float(getattr(n, "z", 0.0)), 2) for n in nodes))
+            # Proje birimi -> m
+            to_m = 0.001  # mm varsayımı
+            story_heights = [z * to_m for z in z_vals if z > 0]
+        except Exception:
+            return
+
+        if len(story_heights) < 2:
+            return
+
+        # Kat kütleleri — eşit dağıtım (basit)
+        n_stories = len(story_heights)
+        m_per_story = total_mass_ton / n_stories
+
+        # Kat kuvvetleri
+        # F_i = (V_t - 0.1 V_t) * (m_i * H_i) / Σ(m_j * H_j)
+        sum_mH = sum(m_per_story * h for h in story_heights)
+        if sum_mH <= 0:
+            return
+
+        imgui.spacing()
+        imgui.text_colored(
+            imgui.ImVec4(0.9, 0.8, 0.5, 1.0),
+            "Kat Kesme Kuvvetleri (yaklaşık)",
+        )
+
+        if imgui.begin_table(f"##story_forces_{eq.load_pattern}", 4, 
+                            imgui.TableFlags_.borders | imgui.TableFlags_.sizing_stretch_prop):
+            imgui.table_setup_column("Kat", imgui.TableColumnFlags_.width_fixed, 60)
+            imgui.table_setup_column("H (m)", imgui.TableColumnFlags_.width_fixed, 80)
+            imgui.table_setup_column("F_i (kN)", imgui.TableColumnFlags_.width_fixed, 100)
+            imgui.table_setup_column("ΣV (kN)", imgui.TableColumnFlags_.width_fixed, 100)
+            imgui.table_headers_row()
+
+            cumulative = 0.0
+            for i, h in enumerate(story_heights):
+                F_i = (V_t - 0.1 * V_t) * (m_per_story * h) / sum_mH
+                if i == len(story_heights) - 1:
+                    F_i += 0.1 * V_t  # çatıya ek
+                cumulative += F_i
+
+                imgui.table_next_row()
+                imgui.table_set_column_index(0)
+                imgui.text(f"{i+1}")
+                imgui.table_set_column_index(1)
+                imgui.text(f"{h:.2f}")
+                imgui.table_set_column_index(2)
+                imgui.text(f"{F_i:.2f}")
+                imgui.table_set_column_index(3)
+                imgui.text(f"{cumulative:.2f}")
+
+            imgui.end_table()
+    
+    def _compute_seismic_mass(self):
+        """Deprem kütlesini hesaplar ve cache'ler."""
+        proj = self._source_project()
+        if proj is None:
+            return None
+        mm = proj.math_model
+        try:
+            from analysis.mass_assembly import build_mass
+            asm = build_mass(mm, proj, n_live=0.3, validate=False)
+            self._seismic_mass_cache = {
+                "total_ton": asm.total_ton,
+                "total_kg": asm.total_kg,
+                "self_kg": asm.total_self_kg,
+                "dead_kg": asm.total_dead_kg,
+                "live_kg": asm.total_live_kg,
+                "n_live": asm.n_live,
+                "node_masses": asm.node_masses,
+                "warnings": asm.warnings,
+            }
+            return self._seismic_mass_cache
+        except Exception as e:
+            self._seismic_mass_cache = {"error": str(e)}
+            return self._seismic_mass_cache

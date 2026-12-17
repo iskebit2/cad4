@@ -2,19 +2,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Callable, Iterable
 
-from app.commands.base import CommandMeta, CommandResult
-from app.commands.registry import command
+from app.commands.base import BulkPlan, CommandMeta, CommandResult
+from app.commands.registry import command, factory
+from app.services.polygon_service import (
+    PolygonAssocService,
+    align_frames_to_polygon,
+    check_assoc_alignment,
+    filter_assoc_frames,
+)
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import DistType, LoadDirection, PolygonType
 from domain.definition import AreaUniformLoad, FrameDistributedLoad
-from domain.element import Point, Polygon
+from domain.element import Node, Point, Polygon
 from tools.area_to_frame import AreaToFrame, TransferBatch
 from tools.polygon_load_transfer import merge_frame_distributed_loads
 
 
 # ============================================================================
-# YARDIMCILAR
+# YARDIMCILAR (Tek Kaynak: project.math_model)
 # ============================================================================
 def _find_polygon(project, polygon_id: int) -> Polygon | None:
     mm = getattr(project, "math_model", None)
@@ -24,27 +31,34 @@ def _find_polygon(project, polygon_id: int) -> Polygon | None:
     return None
 
 
-def _resolve_or_create_point(project, point_id, coords, tol=1e-6):
+def _resolve_or_create_point(
+    project,
+    point_id: int,
+    coords: tuple[float, float, float] | None,
+    tol: float = 1e-6,
+) -> Point | None:
     mm = getattr(project, "math_model", None)
-    scene = getattr(project, "scene", None)
-    pools = [
-        getattr(c, "points", None)
-        for c in (mm, scene)
-        if isinstance(getattr(c, "points", None), dict)
-    ]
+    if mm is None:
+        return None
+
+    pts_pool = getattr(mm, "points", None)
+    nodes_pool = getattr(mm, "nodes", None)
 
     if point_id:
         pid = int(point_id)
-        for pool in pools:
-            if pid in pool:
-                return pool[pid]
+        if isinstance(pts_pool, dict) and pid in pts_pool:
+            return pts_pool[pid]
+        if isinstance(nodes_pool, dict) and pid in nodes_pool:
+            nd = nodes_pool[pid]
+            if isinstance(nd, Node) and isinstance(nd.point, Point):
+                return nd.point
 
     if coords is None:
         return None
 
     x, y, z = float(coords[0]), float(coords[1]), float(coords[2])
-    for pool in pools:
-        for existing in pool.values():
+    if isinstance(pts_pool, dict):
+        for existing in pts_pool.values():
             if (
                 abs(existing.x - x) <= tol
                 and abs(existing.y - y) <= tol
@@ -52,12 +66,36 @@ def _resolve_or_create_point(project, point_id, coords, tol=1e-6):
             ):
                 return existing
 
+    if isinstance(nodes_pool, dict):
+        for nd in nodes_pool.values():
+            npt = getattr(nd, "point", None)
+            if isinstance(npt, Point) and (
+                abs(npt.x - x) <= tol
+                and abs(npt.y - y) <= tol
+                and abs(npt.z - z) <= tol
+            ):
+                if isinstance(pts_pool, dict) and npt.unique_id not in pts_pool:
+                    mm.add_point(npt)
+                return npt
+
     pt = Point(x, y, z)
-    if scene is not None and hasattr(scene, "add_point"):
-        scene.add_point(pt)
-    elif pools:
-        pools[0][pt.unique_id] = pt
+    mm.add_point(pt)
     return pt
+
+
+def _set_polygon_points_with_undo(app, project, poly: Polygon, new_pts: list[Point]) -> None:
+    before_pts = list(poly.points)
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        plan = BulkPlan(
+            element=poly,
+            before={"points": before_pts},
+            after={"points": list(new_pts)},
+        )
+        ctrl.execute_bulk_plans([plan], setter=lambda el, _, v: el.set_points(list(v)))
+    else:
+        poly.set_points(list(new_pts))
+        project.math_model.mark_dirty()
 
 
 # ============================================================================
@@ -178,6 +216,35 @@ class ReplacePolygonVertex:
     merge_tolerance: float = 1e-6
 
 
+@dataclass
+class CheckPolygonFrameAlignment:
+    polygon_id: int = 0
+    tol_deg: float = 0.5
+    in_plane_tol_deg: float = 5.0
+    align_axis: int = 2
+
+
+@dataclass
+class AlignPolygonFrames:
+    polygon_id: int = 0
+    frame_ids: list[int] | set[int] | tuple[int, ...] = field(default_factory=list)
+    align_axis: int = 2
+    keep_positive_normal: bool = True
+    max_in_plane_deg: float = 15.0
+
+
+@dataclass
+class FilterPolygonAssoc:
+    polygon_id: int = 0
+    sections: Iterable[str] | None = None
+    exclude_sections: Iterable[str] | None = None
+    label_pattern: str | None = None
+    exclude_label_pattern: str | None = None
+    predicate: Callable[[object], bool] | None = None
+    apply: bool = True
+    move_removed_to_excluded: bool = True
+
+
 # ============================================================================
 # HANDLER'LAR
 # ============================================================================
@@ -243,11 +310,11 @@ def _insert_polygon_vertex(app, cmd: InsertPolygonVertex) -> CommandResult:
     pts = list(poly.points)
     idx = len(pts) if cmd.after_index < 0 else max(0, min(len(pts), cmd.after_index + 1))
     pts.insert(idx, pt)
-    poly.set_points(pts)
-    project.math_model.mark_dirty()
+    _set_polygon_points_with_undo(app, project, poly, pts)
     return CommandResult(
         handled=True,
         geometry_dirty=True,
+        project_dirty=True,
         message=f"Köşe eklendi (idx={idx}).",
         level="success",
     )
@@ -269,11 +336,11 @@ def _replace_polygon_vertex(app, cmd: ReplacePolygonVertex) -> CommandResult:
         return CommandResult(handled=False, message="Point çözümlenemedi.", level="warn")
 
     pts[cmd.index] = pt
-    poly.set_points(pts)
-    project.math_model.mark_dirty()
+    _set_polygon_points_with_undo(app, project, poly, pts)
     return CommandResult(
         handled=True,
         geometry_dirty=True,
+        project_dirty=True,
         message=f"Köşe güncellendi (idx={cmd.index}).",
         level="success",
     )
@@ -281,8 +348,6 @@ def _replace_polygon_vertex(app, cmd: ReplacePolygonVertex) -> CommandResult:
 
 @command(RefreshPolygonAssoc, CommandMeta(label="Assoc Yenile", category="Polygon", visible_in_ui=False))
 def _refresh_polygon_assoc(app, cmd: RefreshPolygonAssoc) -> CommandResult:
-    from app.services.polygon_service import PolygonAssocService
-
     project = app.current_project
     svc = PolygonAssocService(project)
     touched = 0
@@ -291,14 +356,23 @@ def _refresh_polygon_assoc(app, cmd: RefreshPolygonAssoc) -> CommandResult:
         poly = _find_polygon(project, int(pid))
         if poly is None:
             continue
-        res = svc.refresh(poly, force=bool(cmd.force), write=True,
-                          excluded_override=cmd.excluded_override, strict=cmd.strict)
+        res = svc.refresh(
+            poly,
+            force=bool(cmd.force),
+            write=True,
+            excluded_override=cmd.excluded_override,
+            strict=cmd.strict,
+        )
         touched += 1
         total_frames += len(res)
-    project.math_model.mark_dirty()
-    return CommandResult(handled=True, geometry_dirty=True,
-                         message=f"{touched} polygon, {total_frames} frame assoc.",
-                         level="success")
+    if touched:
+        project.math_model.mark_dirty()
+    return CommandResult(
+        handled=True,
+        geometry_dirty=bool(touched),
+        message=f"{touched} polygon, {total_frames} frame assoc.",
+        level="success",
+    )
 
 
 @command(SetPolygonAssocSettings, CommandMeta(label="Assoc Ayarları", category="Polygon", visible_in_ui=False))
@@ -324,10 +398,11 @@ def _set_polygon_assoc_settings(app, cmd: SetPolygonAssocSettings) -> CommandRes
             poly.assoc_angle_tol_deg = float(cmd.assoc_angle_tol_deg)
         poly.mark_dirty()
         n += 1
-    project.math_model.mark_dirty()
+    if n:
+        project.math_model.mark_dirty()
     return CommandResult(
         handled=True,
-        geometry_dirty=True,
+        geometry_dirty=bool(n),
         message=f"{n} polygon ayarı güncellendi.",
         level="info",
     )
@@ -394,19 +469,18 @@ def _apply_polygon_assoc(app, cmd: ApplyPolygonAssoc) -> CommandResult:
 
     assoc = set(poly.associated)
     excl = set(poly.excluded)
-    ad = project.polygon_analysis_data(poly)
-    ad.associated_frame_ids = sorted(poly.associated)
+
     if cmd.mode == "replace":
-        assoc = set(cmd.associated or ())
-        excl = set(cmd.excluded or ())
+        assoc = {int(x) for x in (cmd.associated or ())}
+        excl = {int(x) for x in (cmd.excluded or ())}
     elif cmd.mode == "add":
-        added = set(cmd.associated or ())
-        removed = set(cmd.excluded or ())
+        added = {int(x) for x in (cmd.associated or ())}
+        removed = {int(x) for x in (cmd.excluded or ())}
         assoc = (assoc | added) - removed
         excl = (excl | removed) - added
     elif cmd.mode == "remove":
-        assoc -= set(cmd.associated or ())
-        excl -= set(cmd.excluded or ())
+        assoc -= {int(x) for x in (cmd.associated or ())}
+        excl -= {int(x) for x in (cmd.excluded or ())}
     elif cmd.mode == "clear":
         assoc.clear()
         excl.clear()
@@ -416,12 +490,132 @@ def _apply_polygon_assoc(app, cmd: ApplyPolygonAssoc) -> CommandResult:
     poly.associated = assoc
     poly.excluded = excl
     poly.association_revision += 1
+    if hasattr(project, "polygon_analysis_data"):
+        project.polygon_analysis_data(poly).associated_frame_ids = sorted(assoc)
     poly.mark_dirty()
     project.math_model.mark_dirty()
     return CommandResult(
         handled=True,
         geometry_dirty=True,
         message=f"Assoc: {len(assoc)} bağlı, {len(excl)} hariç ({cmd.mode}).",
+        level="success",
+    )
+
+
+@command(CheckPolygonFrameAlignment, CommandMeta(label="Çubuk Düzlem Hizalama Kontrolü", category="Polygon", visible_in_ui=False))
+def _check_polygon_frame_alignment(app, cmd: CheckPolygonFrameAlignment) -> CommandResult:
+    project = app.current_project
+    poly = _find_polygon(project, cmd.polygon_id)
+    if poly is None:
+        return CommandResult(handled=False, message="Polygon yok.", level="warn")
+
+    report = check_assoc_alignment(
+        project,
+        poly,
+        tol_deg=float(cmd.tol_deg),
+        in_plane_tol_deg=float(cmd.in_plane_tol_deg),
+        align_axis=int(cmd.align_axis),
+    )
+    misaligned = [r for r in report if not r.is_aligned and r.is_in_plane]
+    out_of_plane = [r for r in report if not r.is_in_plane]
+    return CommandResult(
+        handled=True,
+        message=(
+            f"Toplam {len(report)} assoc: {len(report) - len(misaligned) - len(out_of_plane)} hizalı, "
+            f"{len(misaligned)} eğik/dönük, {len(out_of_plane)} düzlem dışı."
+        ),
+        level="info" if not misaligned else "warn",
+    )
+
+
+@command(AlignPolygonFrames, CommandMeta(label="Seçili Çubukları Polygona Hizala", category="Polygon", visible_in_ui=False))
+def _align_polygon_frames(app, cmd: AlignPolygonFrames) -> CommandResult:
+    project = app.current_project
+    poly = _find_polygon(project, cmd.polygon_id)
+    if poly is None:
+        return CommandResult(handled=False, message="Polygon yok.", level="warn")
+
+    target_ids = [int(x) for x in (cmd.frame_ids or ())]
+    if not target_ids:
+        return CommandResult(handled=False, message="Hizalanacak çubuk listesi boş.", level="warn")
+
+    # Önce hesapla, sonra EditController üzerinden uygula ki Ctrl+Z ile geri alınabilsin
+    mm = project.math_model
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        # Mevcut açıları yedekle
+        old_angles = {
+            fid: float(getattr(mm.frames[fid], "rotation_deg", 0.0) or 0.0)
+            for fid in target_ids
+            if fid in mm.frames
+        }
+        updated = align_frames_to_polygon(
+            project,
+            poly,
+            target_ids,
+            align_axis=int(cmd.align_axis),
+            keep_positive_normal=bool(cmd.keep_positive_normal),
+            max_in_plane_deg=float(cmd.max_in_plane_deg),
+        )
+        if not updated:
+            return CommandResult(handled=False, message="Uygun çubuk hizalanamadı.", level="warn")
+
+        # Hesaplanan açıları geri alıp BulkPlan üzerinden resmi kaydet (Undo/Redo için)
+        plans: list[BulkPlan] = []
+        for fid, (old_deg, new_deg) in updated.items():
+            fr = mm.frames[fid]
+            fr.rotation_deg = old_angles.get(fid, old_deg)
+            plans.append(
+                BulkPlan(
+                    element=fr,
+                    before={"rotation_deg": old_angles.get(fid, old_deg)},
+                    after={"rotation_deg": new_deg},
+                )
+            )
+        ctrl.execute_bulk_plans(plans)
+    else:
+        updated = align_frames_to_polygon(
+            project,
+            poly,
+            target_ids,
+            align_axis=int(cmd.align_axis),
+            keep_positive_normal=bool(cmd.keep_positive_normal),
+            max_in_plane_deg=float(cmd.max_in_plane_deg),
+        )
+        if not updated:
+            return CommandResult(handled=False, message="Uygun çubuk hizalanamadı.", level="warn")
+
+    return CommandResult(
+        handled=True,
+        geometry_dirty=True,
+        project_dirty=True,
+        message=f"{len(updated)} çubuk polygon düzlemine hizalandı.",
+        level="success",
+    )
+
+
+@command(FilterPolygonAssoc, CommandMeta(label="Assoc Çubuklarını Filtrele", category="Polygon", visible_in_ui=False))
+def _filter_polygon_assoc(app, cmd: FilterPolygonAssoc) -> CommandResult:
+    project = app.current_project
+    poly = _find_polygon(project, cmd.polygon_id)
+    if poly is None:
+        return CommandResult(handled=False, message="Polygon yok.", level="warn")
+
+    matched = filter_assoc_frames(
+        project,
+        poly,
+        sections=cmd.sections,
+        exclude_sections=cmd.exclude_sections,
+        label_pattern=cmd.label_pattern,
+        exclude_label_pattern=cmd.exclude_label_pattern,
+        predicate=cmd.predicate,
+        apply=bool(cmd.apply),
+        move_removed_to_excluded=bool(cmd.move_removed_to_excluded),
+    )
+    return CommandResult(
+        handled=True,
+        geometry_dirty=bool(cmd.apply),
+        message=f"Assoc filtresi: {len(matched)} çubuk eşleşti (apply={bool(cmd.apply)}).",
         level="success",
     )
 
@@ -523,3 +717,26 @@ def _commit_frame_transfer_batch(app, cmd: CommitFrameTransferBatch) -> CommandR
         message=f"{len(touched)} frame güncellendi ({cmd.batch.mode}).",
         level="success",
     )
+
+
+# ============================================================================
+# KONSOL FACTORY KAYITLARI
+# ============================================================================
+@factory("refresh_polygon_assoc")
+def _f_refresh_polygon_assoc(args: list[str]):
+    pids = [int(a) for a in args if a.isdigit()]
+    return RefreshPolygonAssoc(polygon_ids=pids, force=True)
+
+
+@factory("check_polygon_frame_alignment")
+def _f_check_polygon_frame_alignment(args: list[str]):
+    pid = int(args[0]) if args and args[0].isdigit() else 0
+    tol = float(args[1]) if len(args) > 1 else 0.5
+    return CheckPolygonFrameAlignment(polygon_id=pid, tol_deg=tol)
+
+
+@factory("align_polygon_frames")
+def _f_align_polygon_frames(args: list[str]):
+    pid = int(args[0]) if args and args[0].isdigit() else 0
+    fids = [int(a) for a in args[1:] if a.isdigit()]
+    return AlignPolygonFrames(polygon_id=pid, frame_ids=fids)

@@ -1,4 +1,11 @@
 # data/wind_data.py
+"""
+Rüzgar yükü sabitleri, CPE tabloları ve enum'lar.
+TS EN 1991-1-4.
+"""
+from enum import Enum, auto
+import numpy as np
+
 
 # ============================================================================
 # 1. SABİTLER & VERİ
@@ -180,37 +187,6 @@ HIPPED_CPE_DATA = {
     }
 }
 
-# İç Basınç Katsayıları
-CPI_POSITIVE = 0.2
-CPI_NEGATIVE = -0.3
-
-# Sabitler
-RHO = 1.25
-K_I = 1.0
-C0 = 1.0
-
-# Muhtemel Duvar Bölgeleri
-WALL_ZONES = ("A", "B", "C", "D", "E")
-# Muhtemel Çatı Bölgeleri
-ROOF_ZONES = ("F", "Fu", "Fl", "G", "H", "I", "J", "K", "L", "M", "N")
-
-TOL = 1e-8
-EPS = 1.0e-9
-
-from enum import Enum
-
-
-class SurfaceType(Enum):
-    WALL = "WALL"
-    ROOF = "ROOF"
-    nodata = ""
-
-class WindRelation(Enum):
-    WINDWARD = "WINDWARD"
-    LEEWARD = "LEEWARD"
-    PARALLEL = "PARALLEL"
-    nodata = ""
-
 CPE_DATA = {
     "WALL": WALL_CPE_TABLE,
     "MONOPITCH": MONOPITCH_CPE_DATA,
@@ -218,7 +194,110 @@ CPE_DATA = {
     "HIPPED": HIPPED_CPE_DATA,
 }
 
-class RoofType(Enum):
-    MONOPITCH = "MONOPITCH"
-    DUOPITCH = "DUOPITCH"
-    HIPPED = "HIPPED"
+# ============================================================================
+# SABİTLER
+# ============================================================================
+
+CPI_POSITIVE = 0.2
+CPI_NEGATIVE = -0.3
+# kg/m³ birim
+RHO = 1.25
+#
+K_I = 1.0
+C0 = 1.0
+TOL = 1e-8
+EPS = 1.0e-9
+
+# ============================================================================
+# ENUM'LAR
+# ============================================================================
+
+class SurfaceType(Enum):
+    WALL = "WALL"
+    ROOF = "ROOF"
+    nodata = ""
+
+
+class WindRelation(Enum):
+    WINDWARD = "WINDWARD"
+    LEEWARD = "LEEWARD"
+    PARALLEL = "PARALLEL"
+    nodata = ""
+
+
+class ZoneKind(Enum):
+    ORDINARY = auto()
+    WEAK = auto()
+    TURBULENCE = auto()
+    TURBULENCE_CORNER_HIGH = auto()
+    TURBULENCE_CORNER_LOW = auto()
+    TURBULENCE_REMAIN = auto()
+    TURBULENCE_STRA = auto()
+    TURBULENCE_SLOP = auto()
+
+
+# ============================================================================
+# ZONE LABEL TABLOSU
+# ============================================================================
+
+ZONE_LABELS = {
+    # WALL
+    ("WALL", "WINDWARD", ZoneKind.ORDINARY): "D",
+    ("WALL", "LEEWARD",  ZoneKind.ORDINARY): "E",
+    ("WALL", "PARALLEL", ZoneKind.TURBULENCE): "A",
+    ("WALL", "PARALLEL", ZoneKind.ORDINARY): "B",
+    ("WALL", "PARALLEL", ZoneKind.WEAK): "C",
+    # MONOPITCH
+    ("MONOPITCH", "WINDWARD", ZoneKind.TURBULENCE_CORNER_HIGH): "F",
+    ("MONOPITCH", "WINDWARD", ZoneKind.TURBULENCE_CORNER_LOW):  "F",
+    ("MONOPITCH", "WINDWARD", ZoneKind.TURBULENCE_REMAIN):       "G",
+    ("MONOPITCH", "WINDWARD", ZoneKind.TURBULENCE_SLOP):        "G",
+    ("MONOPITCH", "WINDWARD", ZoneKind.ORDINARY):               "H",
+    ("MONOPITCH", "LEEWARD", ZoneKind.TURBULENCE_CORNER_HIGH): "F",
+    ("MONOPITCH", "LEEWARD", ZoneKind.TURBULENCE_CORNER_LOW):  "F",
+    ("MONOPITCH", "LEEWARD", ZoneKind.TURBULENCE_REMAIN):       "G",
+    ("MONOPITCH", "LEEWARD", ZoneKind.ORDINARY):               "H",
+    ("MONOPITCH", "PARALLEL", ZoneKind.TURBULENCE_CORNER_HIGH): "Fu",
+    ("MONOPITCH", "PARALLEL", ZoneKind.TURBULENCE_CORNER_LOW):  "Fl",
+    ("MONOPITCH", "PARALLEL", ZoneKind.TURBULENCE_REMAIN):      "G",
+    ("MONOPITCH", "PARALLEL", ZoneKind.ORDINARY):               "H",
+    ("MONOPITCH", "PARALLEL", ZoneKind.WEAK):                   "I",
+    # DUOPITCH
+    ("DUOPITCH", "WINDWARD", ZoneKind.TURBULENCE_CORNER_HIGH): "F",
+    ("DUOPITCH", "WINDWARD", ZoneKind.TURBULENCE_CORNER_LOW):  "F",
+    ("DUOPITCH", "WINDWARD", ZoneKind.TURBULENCE_REMAIN):      "G",
+    ("DUOPITCH", "WINDWARD", ZoneKind.TURBULENCE_SLOP):       "G",
+    ("DUOPITCH", "WINDWARD", ZoneKind.ORDINARY):               "H",
+    ("DUOPITCH", "LEEWARD", ZoneKind.TURBULENCE_STRA): "J",
+    ("DUOPITCH", "LEEWARD", ZoneKind.TURBULENCE_SLOP): "J",
+    ("DUOPITCH", "LEEWARD", ZoneKind.ORDINARY):         "I",
+    ("DUOPITCH", "PARALLEL", ZoneKind.TURBULENCE_CORNER_HIGH): "G",
+    ("DUOPITCH", "PARALLEL", ZoneKind.TURBULENCE_CORNER_LOW):  "F",
+    ("DUOPITCH", "PARALLEL", ZoneKind.TURBULENCE_REMAIN):      "G",
+    ("DUOPITCH", "PARALLEL", ZoneKind.ORDINARY):               "H",
+    ("DUOPITCH", "PARALLEL", ZoneKind.WEAK):                   "I",
+    # HIPPED
+    ("HIPPED", "WINDWARD", ZoneKind.TURBULENCE_CORNER_HIGH): "F",
+    ("HIPPED", "WINDWARD", ZoneKind.TURBULENCE_CORNER_LOW):  "F",
+    ("HIPPED", "WINDWARD", ZoneKind.TURBULENCE_REMAIN):      "G",
+    ("HIPPED", "WINDWARD", ZoneKind.TURBULENCE_SLOP):        "G",
+    ("HIPPED", "WINDWARD", ZoneKind.ORDINARY):               "H",
+    ("HIPPED", "LEEWARD", ZoneKind.TURBULENCE_STRA): "K",
+    ("HIPPED", "LEEWARD", ZoneKind.TURBULENCE_SLOP): "J",
+    ("HIPPED", "LEEWARD", ZoneKind.ORDINARY):         "I",
+    ("HIPPED", "PARALLEL", ZoneKind.TURBULENCE_SLOP): "L",
+    ("HIPPED", "PARALLEL", ZoneKind.ORDINARY):        "M",
+    ("HIPPED", "PARALLEL", ZoneKind.WEAK):            "N",
+}
+
+TABLE_ANGLE = {
+    "MONOPITCH": {"WINDWARD": 0, "LEEWARD": 180, "PARALLEL": 90},
+    "DUOPITCH":  {"WINDWARD": 0, "LEEWARD": 0,   "PARALLEL": 90},
+    "HIPPED":    {"WINDWARD": 0, "LEEWARD": 0,   "PARALLEL": 0},
+    "WALL":      {"WINDWARD": 0, "LEEWARD": 0,   "PARALLEL": 0},
+}
+
+
+def zone_label(table_type: str, wind_relation: str, kind: ZoneKind) -> str:
+    """Zone'un geometrik anlamından CPE tablo etiketini üretir."""
+    return ZONE_LABELS.get((table_type, wind_relation, kind), "UNDEFINED")

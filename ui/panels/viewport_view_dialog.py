@@ -36,7 +36,7 @@ class ViewportViewDialog(PanelBase):
     def __init__(self, app: "CadApp | None" = None, **overrides) -> None:
         super().__init__(app=app, **overrides)
         self._viewport_name: str | None = None
-        self._renderer = SchemaRenderer(app, panel=self)
+        self._renderer = None
         self._dirty = False                     # SchemaRenderer uyumu için
 
         self._grid_axis_idx: int = 0

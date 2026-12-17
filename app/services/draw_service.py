@@ -4,9 +4,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-import glfw
-
 import app.commands as PC
+from core.input_codes import Key
 from domain.element import Area, Frame, Line, Link, Node, Point, Polygon
 
 if TYPE_CHECKING:
@@ -111,7 +110,6 @@ class DrawService(SnapQueryMixin):
         active_vp = self._active_vp()
         target, is_snap, _ = self._query_snap(x, y, active_vp)
 
-        # Snap doğrudan Node veya Point döndürdüyse altındaki tekil Point referansını al
         if isinstance(target, Node):
             target = target.point
         elif target is None:
@@ -137,7 +135,6 @@ class DrawService(SnapQueryMixin):
             self._polygon_from_inside(target)
             return True
 
-        # sequential (polygon) ve area modları
         if len(self.points) >= 3 and self._same(target, self.points[0]):
             self.close()
             return True
@@ -149,13 +146,13 @@ class DrawService(SnapQueryMixin):
     def on_key_press(self, key) -> bool:
         if not self.is_active:
             return False
-        if key in (glfw.KEY_C, glfw.KEY_ENTER):
+        if key in (Key.C, Key.ENTER):
             self.close()
             return True
-        if key == glfw.KEY_ESCAPE:
+        if key == Key.ESCAPE:
             self.cancel()
             return True
-        if key == glfw.KEY_BACKSPACE and self.points:
+        if key == Key.BACKSPACE and self.points:
             self.points.pop()
             return True
         return False
@@ -166,23 +163,19 @@ class DrawService(SnapQueryMixin):
         sections = getattr(project, "sections", None) if project is not None else None
         catalog = getattr(app, "section_catalog", None) if app is not None else None
 
-        # 1. Kullanıcının seçtiği aktif kesit adı varsa
         if self.frame_section_name:
             if isinstance(sections, dict) and self.frame_section_name in sections:
                 return sections[self.frame_section_name]
             if catalog is not None and hasattr(catalog, "get_section"):
                 sec = catalog.get_section(self.frame_section_name)
                 if sec is not None:
-                    # Projeye de kopyala/ekle ki analizde bulunsun
                     if isinstance(sections, dict):
                         sections[sec.name] = sec
                     return sec
 
-        # 2. Projede tanımlı ilk kesit
         if isinstance(sections, dict) and sections:
             return next(iter(sections.values()))
 
-        # 3. Kesit kataloğundaki (406 kesit) ilk uygun kesit
         if catalog is not None:
             all_secs = getattr(catalog, "sections", None)
             if isinstance(all_secs, dict) and all_secs:
@@ -216,7 +209,7 @@ class DrawService(SnapQueryMixin):
                 return self.link_prop_name
             return next(iter(link_props.keys()))
         return self.link_prop_name or "LINK1"
-    
+
     def _resolve_existing_point(self, pt: Point) -> Point:
         """Aynı koordinatta kayıtlı bir Node.point veya Point varsa onu döndürür."""
         if isinstance(pt, Node):
@@ -228,7 +221,6 @@ class DrawService(SnapQueryMixin):
         if math_model is None:
             return pt
 
-        # 1) Öncelik: Mevcut yapısal Node'ların Point referansları
         nodes = getattr(math_model, "nodes", None)
         if isinstance(nodes, dict):
             best_nd_pt: Point | None = None
@@ -245,7 +237,6 @@ class DrawService(SnapQueryMixin):
             if best_nd_pt is not None:
                 return best_nd_pt
 
-        # 2) İkincil: Saf geometrik Point havuzu
         pts = getattr(math_model, "points", None)
         if isinstance(pts, dict):
             if getattr(pt, "unique_id", None) in pts:
@@ -285,14 +276,13 @@ class DrawService(SnapQueryMixin):
             ni = self._ensure_node_for_point(p1)
             nj = self._ensure_node_for_point(p2)
             default_sec = self._resolve_frame_section()
-            rotation_deg=self.frame_rotation_deg
             elem = Frame(line=line, node_i=ni, node_j=nj, section=default_sec)
             self._emit_drawn(elem)
 
         elif self.mode == "link":
             ni = self._ensure_node_for_point(p1)
             nj = self._ensure_node_for_point(p2)
-            propname=self._resolve_link_prop()
+            propname = self._resolve_link_prop()
             elem = Link(line=line, node_i=ni, node_j=nj, propname=propname)
             self._emit_drawn(elem)
         else:
@@ -418,12 +408,12 @@ class DrawService(SnapQueryMixin):
         return [*u_a, *u_b, *v_a, *v_b]
 
     def handle_click(self, x: float, y: float, button: int) -> bool:
-        if button == 1:                    # RIGHT → iptal
+        if button == 1:
             if self.is_active:
                 self._consumed.add(button)
             self.cancel()
             return True
-        if button != 0:                    # MIDDLE ve diğerleri → dokunma
+        if button != 0:
             return False
         self._consumed.add(button)
         self.on_mouse_click(x, y)

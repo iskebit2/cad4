@@ -1,14 +1,14 @@
 # analysis/__init__.py
-from .mass_assembly import MassAssembly, MassContribution, build_mass
-from .material_takeoff import compute_takeoff, takeoff_to_dataframes
-from .solver import ModalResult, StructuralSolver
-from .stiffness_assembly import (
+from analysis.mass_assembly import MassAssembly, MassContribution, build_mass
+from analysis.material_takeoff import compute_takeoff, takeoff_to_dataframes
+from analysis.solver import ModalResult, StructuralSolver
+from analysis.stiffness_assembly import (
     StiffnessAssembly,
     build_stiffness,
     local_stiffness,
     transformation_matrix,
 )
-from .structuralanalysis import StructuralAnalysisResult, run_analysis
+from analysis.structuralanalysis import StructuralAnalysisResult, run_analysis
 
 __all__ = [
     "MassAssembly",

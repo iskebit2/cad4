@@ -8,6 +8,7 @@ import pandas as pd
 from imgui_bundle import imgui
 
 import app.commands as cmd
+from app.services.s2k_service import S2KService
 from domain.project import Project
 from logging_config import CadLogger
 from tools.s2k import LoadContext, S2KLoader, S2KParser
@@ -126,69 +127,45 @@ class S2KPanel(PanelBase):
     # ==================================================================
     # IMPORT
     # ==================================================================
+    def _service(self) -> S2KService:
+        svc = getattr(self.app, "s2k_service", None)
+        return svc if svc is not None else S2KService(self.app)
+
     def _load_import_file(self, file_path: str):
-        """S2K dosyasını parse et, tablo listesini hazırla."""
         self.import_path = file_path
         self.log_messages.clear()
         self.selected_tables.clear()
         self.is_parsed = False
         self.import_tables = {}
-
         self._log_info(f"Dosya inceleniyor: {os.path.basename(file_path)}")
 
         try:
-            self.parser = S2KParser(file_path)
-            all_tables = self.parser.get_all_tables()
-            if not all_tables:
-                self._log_error("Dosyada geçerli tablo bulunamadı.")
-                return
-
+            self.parser, all_tables = self._service().parse_file(file_path)
             self.import_tables = all_tables
-            for name in all_tables:
-                self.selected_tables[name] = True
+            self.selected_tables = {name: True for name in all_tables}
             self.is_parsed = True
-
-            has_cuts = any("SECTION CUTS" in n for n in all_tables)
-            if has_cuts:
-                self._log_info("Section Cut tanımları bulundu.")
-            else:
-                self._log_warn("Section Cut tablosu yok.")
-
             self._log_info(f"Ayrıştırma başarılı: {len(all_tables)} tablo.")
         except Exception as e:
             logger.exception("S2K parse hatası")
             self._log_error(f"S2K okuma hatası: {e}")
 
     def _execute_import(self):
-        if not self.parser:
+        if not self.parser or not self.import_path:
             self._log_error("Aktarılacak dosya seçilmedi.")
             return
-
-        ctx = self._run_handlers()
-
-        loader = S2KLoader()
-        loader.parser = self.parser
-        try:
-            new_project, meta = loader.load_with_metadata(ctx=ctx)
-            logger.info("[Import] Scene inşası başarılı")
-        except Exception:
-            logger.exception("[Import] Scene inşası başarısız")
-            self._log_error("Model oluşturulurken hata oluştu.")
-            return
-
-        self._log_info(
-            f"{meta.program_name} {meta.version} | "
-            f"CurrUnits: {meta.curr_units_raw} → {meta.unit_system.value}"
-        )
-        
-        scn = new_project.math_model
-        self._log_info(f"✓ {len(scn.frames)} çubuk, {len(scn.nodes)} düğüm")
-
         if self.app is None:
             self._log_error("Uygulama bağlantısı hazır değil.")
             return
-        label = f"MODEL: {os.path.basename(self.import_path or '')}"
-        self.app.put_command(cmd.ReplaceProject(new_project, label=label))
+
+        chosen = [k for k, v in self.selected_tables.items() if v]
+        self.app.put_command(
+            cmd.ImportS2K(
+                path=self.import_path,
+                selected_tables=chosen,
+                parser=self.parser,
+                tables=self.import_tables,
+            )
+        )
         self._log_info("İçe aktarma komutu kuyruğa eklendi.")
 
     def _run_handlers(self) -> LoadContext:
@@ -245,21 +222,8 @@ class S2KPanel(PanelBase):
         return list(selection.get_selected()) if selection is not None else []
 
     def _build_export_text(self) -> bool:
-        project = self._resolve_project()
-        if project is None:
-            self._log_error("Aktif proje yok.")
-            return False
-
-        selected = None
-        if self.export_scope == "selected":
-            sel = self._resolve_selected()
-            if not sel:
-                self._log_warn("Seçili eleman yok — tüm sahne export edilecek.")
-            else:
-                selected = sel
-
         try:
-            text = S2KExporter.export(project, selected_elements=selected)
+            text = self._service().build_export_text(scope=self.export_scope)
         except Exception as e:
             logger.exception("Export hatası")
             self._log_error(f"Export üretilemedi: {e}")
@@ -268,10 +232,8 @@ class S2KPanel(PanelBase):
         self.export_text = text
         self.export_table_summary = self._parse_table_summary(text)
         self.export_table_selected = {name: True for name, _ in self.export_table_summary}
-
         self._log_info(
-            f"Export metni hazır: {len(text)} karakter, "
-            f"{len(self.export_table_summary)} tablo."
+            f"Export metni hazır: {len(text)} karakter, {len(self.export_table_summary)} tablo."
         )
         return True
 
@@ -298,20 +260,20 @@ class S2KPanel(PanelBase):
         return summary
 
     def _write_export_file(self):
-        if not self.export_text:
-            self._log_error("Önce export metni üretilmeli.")
-            return
-        path = self.export_path
-        if not path:
+        if not self.export_path:
             self._log_error("Kayıt yolu seçilmedi.")
             return
-        try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(self.export_text)
-            self._log_info(f"Yazıldı: {path}")
-        except Exception as e:
-            logger.exception("Dosya yazma hatası")
-            self._log_error(f"Yazma hatası: {e}")
+        if self.app is None:
+            self._log_error("Uygulama bağlantısı hazır değil.")
+            return
+        self.app.put_command(
+            cmd.ExportS2K(
+                path=self.export_path,
+                scope=self.export_scope,
+                text=self.export_text,
+            )
+        )
+        self._log_info(f"Export komutu kuyruğa eklendi: {self.export_path}")
 
     # ==================================================================
     # DRAW

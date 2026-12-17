@@ -106,7 +106,7 @@ def _open_project(app, cmd: OpenProject) -> CommandResult:
     if not cmd.path:
         ui = getattr(app, "ui", None)
         if ui is not None and hasattr(ui, "open_open_dialog"):
-            ui.open_open_dialog(lambda p: app.put_command(OpenProject(p)))
+            ui.open_open_dialog(lambda p: app.put_command(OpenProject(p)) if p else None)
             return CommandResult(handled=True)
         return CommandResult(handled=False, message="Dosya yolu belirtilmedi.", level="warn")
     try:
@@ -158,7 +158,7 @@ def _save_project_as(app, cmd: SaveProjectAs) -> CommandResult:
     if not cmd.path:
         ui = getattr(app, "ui", None)
         if ui is not None and hasattr(ui, "open_save_dialog"):
-            ui.open_save_dialog(lambda p: app.put_command(SaveProjectAs(p)))
+            ui.open_save_dialog(lambda p: app.put_command(OpenProject(p)) if p else None)
             return CommandResult(handled=True)
         return CommandResult(handled=False, message="Kayıt yolu yok.", level="warn")
     saved = app.project_service.save(cmd.path)

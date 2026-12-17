@@ -4,7 +4,7 @@ Malzeme kataloğu — mevcut mechanical.py verilerini MatType'a göre gruplar.
 Panelin "Katalogdan Yükle" özelliği buradan beslenir.
 """
 from data.enums import MatType
-from structload.data.mechanical import (
+from data.mechanical import (
     AHSAPUNITS,
     CONCRETEUNITS,
     OSBUNITS,

@@ -11,15 +11,16 @@ from app.commands.registry import get_registry
 from app.services.toolbar_builder import ToolbarBuilder
 from app.settings.layout_store import LayoutStore
 from app.settings.shortcut_store import ShortcutStore
-from assets.themes import _apply_dark_theme, _load_fonts, apply_graphite_warm_theme
+from assets.themes import _apply_dark_theme, _load_fonts
 from logging_config import CadLogger
 from ui.context_menu import ContextMenuManager
-from ui.context_resolvers import resolve_context
 from ui.helpers.catalog import CatalogAdapter
+from ui.helpers.context_resolvers import resolve_context
 from ui.widgets.file_dialog import ImGuiFileDialog
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.toolbar import Toolbar
 from viewport.viewport_panel import ViewportPanel
+from ui.panels.inspector_panel import InspectorPanel
 
 if TYPE_CHECKING:
     from app.cad_app import CadApp
@@ -35,7 +36,7 @@ class UIHost:
         self.toolbar: Toolbar | None = None
         self.status_bar = StatusBar()
         self.file_dialog: ImGuiFileDialog | None = None
-        self.inspector = None
+        self.inspector: Any = None
         self.context_menu = ContextMenuManager(self.app)
 
         self._is_resetting = False
@@ -43,6 +44,7 @@ class UIHost:
         self._last_active_viewport_name: str | None = None
         self._initialized = False
         self._last_selection_ids: tuple[int, ...] = ()
+        self._last_selection_ver: int = -1
 
     # ------------------------------------------------------------------
     # Yaşam döngüsü
@@ -54,7 +56,6 @@ class UIHost:
         io.config_windows_move_from_title_bar_only = True
         _load_fonts(font_size=16)
         _apply_dark_theme()
-        # apply_graphite_warm_theme()
 
     def on_engine_ready(self) -> None:
         if self._initialized:
@@ -70,10 +71,12 @@ class UIHost:
         reg = app.panel_registry
         self.file_dialog = ImGuiFileDialog()
 
-        # self.inspector = reg.instance("inspector_panel") if reg is not None else None
-        # if self.inspector is not None:
-        #     self.inspector.set_catalog(CatalogAdapter(app))
-        #     self.inspector.set_selection([])
+        if InspectorPanel is not None:
+            self.inspector = InspectorPanel(app, viewport_getter=self._active_viewport)
+            if hasattr(self.inspector, "set_catalog"):
+                self.inspector.set_catalog(CatalogAdapter(app))
+            if hasattr(self.inspector, "set_selection"):
+                self.inspector.set_selection([])
 
         shortcut_store = getattr(app, "shortcut_store", None) or ShortcutStore()
         app.shortcut_store = shortcut_store
@@ -82,14 +85,16 @@ class UIHost:
         app.command_registry = cmd_reg
 
         from app.input_bindings import apply_shortcuts
-        dropped = apply_shortcuts(
-            engine_input=app.engine.input,
-            command_queue=app.put_command,
-            registry=cmd_reg,
-            shortcut_store=shortcut_store,
-        )
-        if dropped:
-            logger.warning("[Shortcuts] Bağlanamayan: %s", dropped)
+
+        if app.engine is not None and app.engine.input is not None:
+            dropped = apply_shortcuts(
+                engine_input=app.engine.input,
+                command_queue=app.put_command,
+                registry=cmd_reg,
+                shortcut_store=shortcut_store,
+            )
+            if dropped:
+                logger.warning("[Shortcuts] Bağlanamayan: %s", dropped)
 
         builder = ToolbarBuilder(
             cmd_registry=cmd_reg,
@@ -138,14 +143,7 @@ class UIHost:
         if self.file_dialog is not None:
             self.file_dialog.draw()
 
-        eng = self.app.engine
-        sel_mgr = getattr(eng, "sel_mgr", None) if eng is not None else None
-        if sel_mgr is not None:
-            raw_sel = sel_mgr.get_selected()
-            cur_ids = tuple(getattr(e, "unique_id", id(e)) for e in raw_sel)
-            if cur_ids != self._last_selection_ids:
-                self._last_selection_ids = cur_ids
-                self.on_selection_changed(list(raw_sel))
+        self._sync_selection_if_needed()
 
         for vp_panel in list(self._viewport_panels):
             vp_panel.draw()
@@ -154,14 +152,38 @@ class UIHost:
             for _spec, panel in self.app.panel_registry.visible_instances():
                 panel.draw()
 
-        #         if panel is not self.inspector:
-        #             panel.draw()
-
-        # if self.inspector is not None and getattr(self.inspector, "visible", True):
-        #     self.inspector.draw()
+        if self.inspector is not None:
+            self.inspector.draw()
 
         self._forward_viewport_mouse_events()
         self.status_bar.draw(app=self.app)
+
+    def _sync_selection_if_needed(self) -> None:
+        eng = self.app.engine
+        sel_mgr = getattr(eng, "sel_mgr", None) if eng is not None else None
+        if sel_mgr is None:
+            return
+
+        ver = getattr(sel_mgr, "version", None)
+        if ver is not None and ver == self._last_selection_ver:
+            return
+
+        raw_sel = sel_mgr.get_selected()
+        if ver is not None:
+            self._last_selection_ver = ver
+            self.on_selection_changed(list(raw_sel))
+            return
+
+        if not raw_sel:
+            if self._last_selection_ids:
+                self._last_selection_ids = ()
+                self.on_selection_changed([])
+            return
+
+        cur_ids = tuple(getattr(e, "unique_id", id(e)) for e in raw_sel)
+        if cur_ids != self._last_selection_ids:
+            self._last_selection_ids = cur_ids
+            self.on_selection_changed(list(raw_sel))
 
     def _draw_dock_space(self) -> None:
         viewport = imgui.get_main_viewport()
@@ -261,6 +283,9 @@ class UIHost:
     def notify_key(self, key: int, action: int, mods: int) -> None:
         self.status_bar.notify_key(key, action, mods)
 
+    def push_status(self, text: str, level: str = "info") -> None:
+        self.log_command_result(text, level=level)
+
     def log_command_result(self, text: str, level: str = "info") -> None:
         reg = getattr(self.app, "panel_registry", None)
         panel = reg.instance("command_panel") if reg is not None else None
@@ -278,15 +303,24 @@ class UIHost:
         if callable(setter):
             setter(context)
 
+    def _active_viewport(self):
+        vm = self.app.viewport_manager
+        if vm is None:
+            return None
+        name = self._last_active_viewport_name
+        if name is None and self._viewport_panels:
+            name = self._viewport_panels[0].viewport_name
+        return vm.get(name) if name is not None else None
+
     def on_project_changed(self) -> None:
         if self._initialized:
             self._ensure_default_viewport()
-        if self.inspector is not None:
+        if self.inspector is not None and hasattr(self.inspector, "set_catalog"):
             self.inspector.set_catalog(CatalogAdapter(self.app))
         self._dispatch_hook("on_project_changed")
 
     def on_unit_changed(self) -> None:
-        if self.inspector is not None:
+        if self.inspector is not None and hasattr(self.inspector, "set_catalog"):
             self.inspector.set_catalog(CatalogAdapter(self.app))
         self._dispatch_hook("on_unit_changed")
 
@@ -297,29 +331,9 @@ class UIHost:
         selected = list(selected or [])
         self._last_selection_ids = tuple(getattr(e, "unique_id", id(e)) for e in selected)
         self.status_bar.notify_selection(selected)
-        # if self.inspector is not None:
-        #     self.inspector.set_selection(selected)
-        reg = getattr(self.app, "panel_registry", None)
-        if reg is None:
-            return
-        for _spec, instance in reg.all_instances():
-            if instance is self.inspector:
-                continue
-            hook = getattr(instance, "on_scene_selection_changed", None) or getattr(instance, "on_selection_changed", None)
-            if callable(hook):
-                hook(selected)
-        self.show_in_schema_panel(selected)
+        if self.inspector is not None and hasattr(self.inspector, "set_selection"):
+            self.inspector.set_selection(selected)
 
-    def show_in_schema_panel(self, target: Any, *, title: str | None = None) -> None:
-        reg = getattr(self.app, "panel_registry", None)
-        if reg is None:
-            return
-        panel = reg.instance("schema_panel")
-        if panel is None:
-            return
-        panel.set_target(target, title=title)
-        panel.visible = True
-        
     def _dispatch_hook(self, hook_name: str, *args) -> None:
         reg = getattr(self.app, "panel_registry", None)
         if reg is None:
@@ -338,10 +352,16 @@ class UIHost:
         self._is_resetting = True
         try:
             if self.inspector is not None:
-                self.inspector.set_selection([])
+                policy = getattr(self.inspector, "policy", None)
+                if policy is not None and hasattr(policy, "clear"):
+                    policy.clear()
+                if hasattr(self.inspector, "set_selection"):
+                    self.inspector.set_selection([])
             self.app.view_service.reset_scene()
             self._viewport_panels.clear()
             self._last_active_viewport_name = None
+            self._last_selection_ids = ()
+            self._last_selection_ver = -1
             self._ensure_default_viewport()
             self.app.put_command(cmd.ClearSelection())
         finally:

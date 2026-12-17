@@ -1,3 +1,4 @@
+# ui/helpers/catalog.py
 from ui.helpers.schemas.base_schema import _resolve_app_project
 
 

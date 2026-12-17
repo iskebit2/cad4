@@ -1,14 +1,47 @@
 # tools/viewport_creation_tool.py
 from __future__ import annotations
 
-import glfw
+import time
+
 import numpy as np
-from OpenGL.GL import *
 from pyglm import glm
 
-from domain.element import Point, Line, Polygon
+from core.input_codes import Key
+from domain.element import Point
 from viewport.viewport import ViewUCS, ViewVolume
 from viewport.viewport_panel import ViewportPanel
+
+try:
+    from OpenGL.GL import (
+        GL_ARRAY_BUFFER,
+        GL_BLEND,
+        GL_DEPTH_TEST,
+        GL_FALSE,
+        GL_FLOAT,
+        GL_LINES,
+        GL_ONE_MINUS_SRC_ALPHA,
+        GL_SRC_ALPHA,
+        GL_STREAM_DRAW,
+        GL_TRIANGLES,
+        glBindBuffer,
+        glBindVertexArray,
+        glBlendFunc,
+        glBufferData,
+        glDeleteBuffers,
+        glDeleteVertexArrays,
+        glDisable,
+        glDrawArrays,
+        glEnable,
+        glEnableVertexAttribArray,
+        glGenBuffers,
+        glGenVertexArrays,
+        glUniform4f,
+        glUniformMatrix4fv,
+        glVertexAttribPointer,
+    )
+    _HAS_GL = True
+except Exception:
+    _HAS_GL = False
 
 
 class ViewportCreationTool:
@@ -72,7 +105,6 @@ class ViewportCreationTool:
             return
         ucs, volume, hint = built
 
-        # Plane oluşturma gibi özel bir hedef callback verilmişse viewport açmadan ona teslim et
         if callable(cb):
             self.cancel()
             cb(ucs, volume, hint)
@@ -137,8 +169,7 @@ class ViewportCreationTool:
     def on_mouse_move(self, x: float, y: float) -> None:
         if not self.is_active:
             return
-        import time
-        now = time.time()
+        now = time.perf_counter()
         if now - self._last_move < self.MOVE_THROTTLE:
             return
         self._last_move = now
@@ -173,13 +204,13 @@ class ViewportCreationTool:
     def on_key_press(self, key: int) -> bool:
         if not self.is_active:
             return False
-        if key == glfw.KEY_ESCAPE:
+        if key == Key.ESCAPE:
             self.cancel()
             return True
-        if key == glfw.KEY_BACKSPACE and self.points:
+        if key == Key.BACKSPACE and self.points:
             self.points.pop()
             return True
-        if key in (glfw.KEY_ENTER, glfw.KEY_KP_ENTER):
+        if key in (Key.ENTER, Key.KP_ENTER):
             if len(self.points) >= 2 and self.mode == "2pt_z":
                 self._finalize()
             elif len(self.points) >= 3:
@@ -261,7 +292,7 @@ class ViewportCreationTool:
         return self.mouse_world_pos
 
     def _ensure_buffer(self) -> None:
-        if self.preview_vao is not None:
+        if not _HAS_GL or self.preview_vao is not None:
             return
         self.preview_vao = glGenVertexArrays(1)
         self.preview_vbo = glGenBuffers(1)
@@ -274,7 +305,7 @@ class ViewportCreationTool:
         return max(float(cam.distance) * 0.008, 1e-3)
 
     def render_preview(self, mvp, shader) -> None:
-        if not self.is_active or shader is None:
+        if not _HAS_GL or not self.is_active or shader is None:
             return
         self._ensure_buffer()
 
@@ -405,9 +436,9 @@ class ViewportCreationTool:
         return False
 
     def cleanup(self) -> None:
-        if self.preview_vbo:
+        if _HAS_GL and self.preview_vbo:
             glDeleteBuffers(1, [int(self.preview_vbo)])
             self.preview_vbo = None
-        if self.preview_vao:
+        if _HAS_GL and self.preview_vao:
             glDeleteVertexArrays(1, [int(self.preview_vao)])
             self.preview_vao = None

@@ -78,8 +78,8 @@ class ProjectService:
             logger.debug("[Project Service] ui reset_all:")
             self.app.ui.reset_all()
 
-        if getattr(self.app, "window", None) is not None:
-            self.app.window.set_title(model_text)
+        if getattr(self.app, "window", None) is not None and self.state.model_text:
+            self.app.window.set_title(self.state.model_text)
 
         for service_name in ("visibility_service", "plane_service", "draw_service"):
             service = getattr(self.app, service_name, None)
@@ -92,9 +92,11 @@ class ProjectService:
                     if callable(clear):
                         clear()
         analysis = getattr(self.app, "analysis_service", None)
-        reset_analysis = getattr(analysis, "reset", None)
-        if callable(reset_analysis):
-            reset_analysis()
+        if analysis is not None:
+            if hasattr(analysis, "clear_results"):
+                analysis.clear_results()
+            elif hasattr(analysis, "reset"):
+                analysis.reset()
 
         sel_mgr = self._resolve_sel_mgr()
         if sel_mgr is not None:
@@ -191,27 +193,20 @@ class ProjectService:
         proj.ensure_defaults()
         mm.mark_dirty()
 
+    def _sync_window_title(self, *, dirty: bool) -> None:
+        win = getattr(self.app, "window", None) or getattr(self.app, "cad_window", None)
+        if win is None or not hasattr(win, "set_title"):
+            return
+        base = (getattr(win, "title", None) or self.state.model_text or self._base_title).rstrip("*")
+        win.set_title(f"{base}*" if dirty else base)
+
     def mark_dirty(self) -> None:
         self.dirty = True
-        cad_window = getattr(self.app, "cad_window", None)
-        window = getattr(cad_window, "window", None)
-        if cad_window is not None and window is not None:
-            try:
-                import glfw
-                glfw.set_window_title(window, f"{cad_window.title.rstrip('*')}*")
-            except Exception:
-                pass
+        self._sync_window_title(dirty=True)
 
     def mark_clean(self) -> None:
         self.dirty = False
-        cad_window = getattr(self.app, "cad_window", None)
-        window = getattr(cad_window, "window", None)
-        if cad_window is not None and window is not None:
-            try:
-                import glfw
-                glfw.set_window_title(window, cad_window.title.rstrip("*"))
-            except Exception:
-                pass
+        self._sync_window_title(dirty=False)
 
     def save_current(self) -> bool:
         if not self.state.file_path:

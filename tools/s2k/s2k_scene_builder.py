@@ -662,24 +662,48 @@ def _load_frame_loads(ctx: LoadContext, frame_map: dict[str, Frame]) -> None:
                 load_set.add_segment(x1=it["x1"], x2=it["x2"], q1=it["v1"], q2=it["v2"])
             frame.dist_load_sets[load_set.key] = load_set
 
+def _load_area_loads(ctx: LoadContext, area_map: dict[str, Area], project=None) -> None:
+    loads_mgr = getattr(project, "loads", None) if project is not None else None
 
-def _load_area_loads(ctx: LoadContext, area_map: dict[str, Area]) -> None:
     for r in _rows(ctx.df_area_uniform):
         area = area_map.get(_clean_str(r.get("Area")))
         if area:
-            area.uniform_loads.append(AreaUniformLoad(
+            ul = AreaUniformLoad(
                 pattern_name=_clean_str(r.get("LoadPat"), "DEFAULT"),
                 direction=_sap_area_dir(_clean_str(r.get("Dir"), "Gravity")),
                 value=_safe_float(r, "UnifLoad"),
-            ))
+            )
+            area.uniform_loads.append(ul)
+            if loads_mgr is not None and area.polygon is not None:
+                loads_mgr.add_area_load_transfer(
+                    area.polygon,
+                    ul,
+                    analysis_data=project.polygon_analysis_data(area.polygon),
+                    transfer_target="areas",
+                )
 
     for r in _rows(ctx.df_area_uniform_to_frame):
         area = area_map.get(_clean_str(r.get("Area")))
         if area:
-            area.uniform_to_frame_loads.append(AreaUniformToFrameLoad(
+            dt = DistType.from_input(_clean_str(r.get("DistType"), "One way"))
+            utf = AreaUniformToFrameLoad(
                 pattern_name=_clean_str(r.get("LoadPat"), "DEFAULT"),
                 direction=_sap_area_dir(_clean_str(r.get("Dir"), "Gravity")),
                 value=_safe_float(r, "UnifLoad"),
-                dist_type=DistType.from_input(_clean_str(r.get("DistType"), "One way")),
+                dist_type=dt,
                 coordinate_system=_clean_str(r.get("CoordSys"), "GLOBAL"),
-            ))
+            )
+            area.uniform_to_frame_loads.append(utf)
+            if loads_mgr is not None and area.polygon is not None:
+                loads_mgr.add_area_load_transfer(
+                    area.polygon,
+                    AreaUniformLoad(
+                        pattern_name=utf.pattern_name,
+                        direction=utf.direction,
+                        value=utf.value,
+                        coordinate_system=utf.coordinate_system,
+                    ),
+                    analysis_data=project.polygon_analysis_data(area.polygon),
+                    transfer_target="frames",
+                    dist_type=dt,
+                )

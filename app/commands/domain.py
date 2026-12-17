@@ -9,7 +9,7 @@ from app.commands.base import CommandMeta, CommandResult
 from app.commands.registry import command, factory
 from app.settings.categories import Category
 from data.enums import SectionFilterMode
-from domain.definition import StoryDefinition
+from domain.story import StoryDefinition
 from domain.grid import Grid, ObliqueAxis
 from domain.plane import Plane
 

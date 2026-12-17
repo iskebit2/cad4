@@ -6,7 +6,7 @@ from scipy import sparse
 
 from core.units import G_MM_S2
 
-from .solver import ModalResult
+from analysis.solver import ModalResult
 
 
 @dataclass

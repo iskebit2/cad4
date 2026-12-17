@@ -13,6 +13,11 @@ from ui.ui_host import UIHost
 
 import argparse
 
+import os
+os.environ["CAD_LOG_TO_CONSOLE"] = "0"
+
+CadLogger._configure_root_once()
+
 def parse_args():
     parser = argparse.ArgumentParser(description="CAD4")
 
@@ -30,9 +35,11 @@ def parse_args():
     return parser.parse_args()
 
 def main():
+    
+
     args = parse_args()
 
-    # CadLogger._configure_root_once()
+    
 
     window = CadWindow(width=1280, height=800, title="CAD4")
     window.create()
@@ -48,7 +55,7 @@ def main():
 
     live_console = LiveConsole(app, cmd)
     live_console.start()
-
+    
     window.on_key = lambda k, s, a, m: (
         imgui_backend.keyboard_callback(window.window, k, s, a, m),
         ui_host.notify_key(k, a, m),
@@ -116,6 +123,8 @@ def main():
     imgui_backend.shutdown()
     app.shutdown()
     window.shutdown()
+    if live_console:
+        live_console.stop()
     return 0
 
 

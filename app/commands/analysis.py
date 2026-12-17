@@ -8,15 +8,64 @@ from app.commands.base import CommandMeta, CommandResult
 from app.commands.registry import command, factory
 from app.settings.categories import Category
 
+_ANALYSIS_CAT = Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS
+
+
+@dataclass
+class RunSeismicEquivalent:
+    n_live: float = 0.3
+    C_t: float = 0.085
+    T_L: float = 6.0
+
+
+@command(
+    RunSeismicEquivalent,
+    CommandMeta(
+        label="Eşdeğer Deprem Yükü Hesabı",
+        icon="seismic",
+        category=_ANALYSIS_CAT,
+        tooltip="TBDY 2018 eşdeğer deprem yükü ve kat kuvvetlerini hesapla",
+        visible_in_ui=True,
+    ),
+)
+def _run_seismic_equivalent(app, cmd: RunSeismicEquivalent) -> CommandResult:
+    from tools.seismic_equivalent import SeismicResult
+
+    tool = SeismicResult(app, n_live=cmd.n_live, C_t=cmd.C_t, T_L=cmd.T_L)
+    if tool.project is None:
+        return CommandResult(handled=False, message="Aktif proje bulunamadı.", level="error")
+
+    results = tool.compute()
+    app.seismic_result = tool
+    if not results:
+        return CommandResult(
+            handled=True,
+            message="Hesaplanacak otomatik deprem yükü tanımı bulunamadı.",
+            level="warn",
+        )
+    return CommandResult(handled=True, message=tool.summary(), level="success")
+
 
 @dataclass
 class StartWindAnalysis:
     pass
 
 
-@command(StartWindAnalysis)
+@command(
+    StartWindAnalysis,
+    CommandMeta(
+        label="Rüzgar Analizi Başlat",
+        icon="wind",
+        category=_ANALYSIS_CAT,
+        tooltip="CFD / rüzgar analizi simülasyonunu başlat",
+        visible_in_ui=True,
+    ),
+)
 def _start_wind_analysis(app, cmd: StartWindAnalysis) -> CommandResult:
-    key = app.wind_service.run()
+    wind_svc = getattr(app, "wind_service", None)
+    if wind_svc is None:
+        return CommandResult(handled=False, message="WindService bulunamadı.", level="error")
+    key = wind_svc.run()
     # Asenkron: run() None döner; tamamlanma process_queue -> notify_done -> UI.
     if key is None:
         return CommandResult(
@@ -25,6 +74,7 @@ def _start_wind_analysis(app, cmd: StartWindAnalysis) -> CommandResult:
             level="info",
         )
     return CommandResult(handled=True, message=f"Rüzgar analizi: {key}")
+
 
 @dataclass
 class ConfigureAnalysis:
@@ -80,7 +130,7 @@ def _svc(app: Any):
     CommandMeta(
         label="Analiz Ayarları",
         icon="settings",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         tooltip="Analiz parametrelerini güncelle",
         visible_in_ui=False,
     ),
@@ -109,7 +159,7 @@ def _configure_analysis(app, cmd: ConfigureAnalysis) -> CommandResult:
     CommandMeta(
         label="Deprem & Kombinasyon Hazırla",
         icon="seismic",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         tooltip="Eksik deprem durumları, drift ve tasarım kombinasyonlarını oluştur",
         visible_in_ui=True,
     ),
@@ -131,7 +181,7 @@ def _ensure_seismic_setup(app, cmd: EnsureSeismicSetup) -> CommandResult:
     CommandMeta(
         label="Analizi Çalıştır",
         icon="play",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         quick=True,
         tooltip="Yapısal modeli analize gönder ve sonuçları hesapla",
         visible_in_ui=True,
@@ -144,7 +194,6 @@ def _run_analysis(app, cmd: RunAnalysis) -> CommandResult:
     try:
         bundle, _ = svc.execute_analysis(ensure_seismic=cmd.ensure_seismic)
     except Exception as exc:
-        svc.state.last_error = str(exc)
         return CommandResult(handled=False, message=f"Analiz hatası: {exc}", level="error")
 
     parts = []
@@ -174,7 +223,7 @@ def _run_analysis(app, cmd: RunAnalysis) -> CommandResult:
     CommandMeta(
         label="Analiz Sonuçlarını Kaydet",
         icon="save",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         tooltip="Analiz sonuçlarını .cd4res dosyasına kaydet",
         visible_in_ui=True,
     ),
@@ -183,6 +232,13 @@ def _save_analysis_results(app, cmd: SaveAnalysisResults) -> CommandResult:
     svc = _svc(app)
     if svc is None:
         return CommandResult(handled=False, message="AnalysisService bulunamadı.", level="error")
+    if not svc.has_results():
+        return CommandResult(
+            handled=False,
+            message="Kaydedilecek analiz sonucu bulunamadı.",
+            level="warn",
+        )
+
     if not cmd.path and not getattr(getattr(app, "project_service", None), "file_path", None):
         ui = getattr(app, "ui", None)
         dlg = getattr(ui, "file_dialog", None) if ui is not None else None
@@ -191,7 +247,7 @@ def _save_analysis_results(app, cmd: SaveAnalysisResults) -> CommandResult:
                 mode="save",
                 filters=[".cd4res"],
                 title="Analiz Sonuçlarını Kaydet",
-                on_select=lambda p: app.put_command(SaveAnalysisResults(path=p)),
+                on_select=lambda p: app.put_command(SaveAnalysisResults(path=p)) if p else None,
             )
             return CommandResult(handled=True)
     try:
@@ -202,6 +258,7 @@ def _save_analysis_results(app, cmd: SaveAnalysisResults) -> CommandResult:
         handled=True,
         project_dirty=True,
         message=f"Analiz sonuçları kaydedildi: {saved}",
+        level="success",
     )
 
 
@@ -210,7 +267,7 @@ def _save_analysis_results(app, cmd: SaveAnalysisResults) -> CommandResult:
     CommandMeta(
         label="Analiz Sonuçlarını Temizle",
         icon="clear",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         tooltip="Aktif analiz sonuçlarını temizle",
         visible_in_ui=True,
     ),
@@ -228,7 +285,7 @@ def _clear_analysis_results(app, cmd: ClearAnalysisResults) -> CommandResult:
     CommandMeta(
         label="Analiz Durumu Seç",
         icon="select",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         visible_in_ui=False,
     ),
 )
@@ -247,52 +304,92 @@ def _select_analysis_case(app, cmd: SelectAnalysisCase) -> CommandResult:
     CommandMeta(
         label="SAP2000 Sonuç İçe Aktar...",
         icon="import",
-        category=Category.ANALYSIS if hasattr(Category, "ANALYSIS") else Category.TOOLS,
+        category=_ANALYSIS_CAT,
         tooltip="SAP2000 sonuç dosyasını seç ve karşılaştırma panelini aç",
         visible_in_ui=True,
     ),
 )
 def _import_sap2000_results(app, cmd: ImportSap2000Results) -> CommandResult:
-    svc = _svc(app)
+    ui = getattr(app, "ui", None)
+    panel = ui.get_panel("sap2000_compare") if (ui is not None and hasattr(ui, "get_panel")) else None
+    if panel is None or not hasattr(panel, "load_sap2000_file"):
+        return CommandResult(
+            handled=False,
+            message="SAP2000 karşılaştırma paneli bulunamadı.",
+            level="warn",
+        )
+
     if not cmd.path:
-        ui = getattr(app, "ui", None)
         dlg = getattr(ui, "file_dialog", None) if ui is not None else None
         if dlg is not None and hasattr(dlg, "open"):
             dlg.open(
                 mode="open",
                 filters=[".txt", ".s2k"],
                 title="SAP2000 Analiz Sonuç Dosyası Seç",
-                on_select=lambda p: app.put_command(ImportSap2000Results(path=p)),
+                on_select=lambda p: app.put_command(ImportSap2000Results(path=p)) if p else None,
             )
             return CommandResult(handled=True)
         return CommandResult(handled=False, message="Dosya yolu belirtilmedi.", level="warn")
 
-    ui = getattr(app, "ui", None)
-    panel = ui.get_panel("sap2000_compare") if (ui is not None and hasattr(ui, "get_panel")) else None
-    if panel is not None and hasattr(panel, "load_sap2000_file"):
+    svc = _svc(app)
+    try:
         panel.load_sap2000_file(
             cmd.path,
             bundle=svc.state.bundle if svc is not None else None,
             frame_forces=svc.state.frame_forces if svc is not None else None,
         )
-        return CommandResult(handled=True, message=f"SAP2000 sonuçları yüklendi: {cmd.path}")
-
+    except Exception as exc:
+        return CommandResult(
+            handled=False,
+            message=f"SAP2000 sonuç okuma hatası: {exc}",
+            level="error",
+        )
     return CommandResult(
-        handled=False,
-        message="SAP2000 karşılaştırma paneli bulunamadı.",
-        level="warn",
+        handled=True,
+        message=f"SAP2000 sonuçları yüklendi: {cmd.path}",
+        level="success",
     )
+
+
+@factory("run_seismic_equivalent")
+def _f_run_seismic_equivalent(args: list[str]):
+    n_live = float(args[0]) if len(args) > 0 else 0.3
+    c_t = float(args[1]) if len(args) > 1 else 0.085
+    t_l = float(args[2]) if len(args) > 2 else 6.0
+    return RunSeismicEquivalent(n_live=n_live, C_t=c_t, T_L=t_l)
 
 
 @factory("run_analysis")
 def _f_run_analysis(args: list[str]):
-    no_seis = bool(args and args[0].lower() in {"0", "false", "no", "skip_seismic"})
+    no_seis = bool(
+        args and args[0].lower() in {"0", "false", "no", "skip_seismic", "no_seismic", "--no-seismic"}
+    )
     return RunAnalysis(ensure_seismic=not no_seis)
+
+
+@factory("ensure_seismic")
+def _f_ensure_seismic(args: list[str]):
+    if not args:
+        return EnsureSeismicSetup()
+    inc = args[0].lower() not in {"0", "false", "no"}
+    return EnsureSeismicSetup(include_design_combos=inc)
 
 
 @factory("save_analysis_results")
 def _f_save_analysis_results(args: list[str]):
     return SaveAnalysisResults(path=" ".join(args) if args else None)
+
+
+@factory("clear_analysis_results")
+def _f_clear_analysis_results(args: list[str]):
+    return ClearAnalysisResults()
+
+
+@factory("select_analysis_case")
+def _f_select_analysis_case(args: list[str]):
+    case_name = args[0] if len(args) > 0 else ""
+    frame_idx = int(args[1]) if len(args) > 1 else 0
+    return SelectAnalysisCase(case_name=case_name, frame_idx=frame_idx)
 
 
 @factory("import_sap2000_results")

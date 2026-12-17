@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Union as _Union, get_args as _get_args, get_origin as _get_origin, get_type_hints as _get_type_hints
+from typing import Literal, Any, Callable, Union as _Union, get_args as _get_args, get_origin as _get_origin, get_type_hints as _get_type_hints
 import dataclasses as _dc
 import types as _types
 
@@ -63,10 +63,22 @@ VECTOR_SCHEMAS = {
     },
 }
 
+WriteMode = Literal["buffered", "immediate"]
+
+IMMEDIATE_TARGET_TYPES: frozenset[str] = frozenset({
+    "Viewport",
+    "ViewportUCSProxy",
+    "ViewportVolumeProxy",
+    "ViewportFilterProxy",
+    "Plane",
+    "Plane2DView",
+    "Grid",
+})
+
 @dataclass
 class Field:
     key: str
-    kind: str = "auto"          # "float", "int", "str", "bool", "enum", "color", "info", ...
+    kind: str = "auto"
     label: str | None = None
     choices: list | None = None
     editable: bool = True
@@ -76,6 +88,9 @@ class Field:
     action: "Action | None" = None
     getter: Callable[[Any], Any] | None = None
     setter: Callable[[Any, Any], Any] | None = None
+    mode: str | None = None      # None = hedeften otomatik | "buffered" | "immediate"
+    bulk_setter: bool = False
+    needs_app: bool = False
 
 @dataclass
 class Action:
@@ -109,6 +124,23 @@ class Section:
     items: list[Group | Table] = field(default_factory=list)
     default_open: bool = True
 
+def default_write_mode(target: Any) -> WriteMode:
+    """Hedef nesneye göre şemanın varsayılan yazma politikasını döndürür."""
+    if target is None:
+        return "buffered"
+    sample = target[0] if isinstance(target, (list, tuple)) and target else target
+    if sample is None:
+        return "buffered"
+
+    explicit = getattr(sample, "__write_mode__", None)
+    if explicit in ("buffered", "immediate"):
+        return explicit
+
+    tname = type(sample).__name__
+    if tname in IMMEDIATE_TARGET_TYPES:
+        return "immediate"
+
+    return "buffered" if hasattr(sample, "unique_id") else "immediate"
 
 def _resolve_app_project(app):
     if app is None:

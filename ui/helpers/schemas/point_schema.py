@@ -32,4 +32,3 @@ def point_schema(_obj=None) -> list[Group]:
             ],
         ),
     ]
-

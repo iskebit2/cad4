@@ -10,9 +10,6 @@ Birim Standartları:
 # ============================================================================
 # 1. ÖLÜ YÜKLER (TS 498 / TS EN 1991-1-1) - NET YÖNETMELİK DEĞERLERİ
 # ============================================================================
-
-# data/material_data.py
-
 DEAD_LOAD_PRESETS = {
     "mese_parke": {
         "name": "Sert Ahşap Meşe Parke Kaplama Döşeme Yükü",
@@ -54,7 +51,6 @@ DEAD_LOAD_PRESETS = {
 # ============================================================================
 # 2. HAREKETLİ YÜKLER (TS 498 / TS EN 1991-1-1) - NET YÖNETMELİK DEĞERLERİ
 # ============================================================================
-
 LIVE_LOADS = {
     "kullanici_tanimli": {
         "name": "Kullanıcı Tanımlı",
@@ -164,7 +160,6 @@ LIVE_LOADS = {
 # ============================================================================
 # 3. MALZEME KÜTÜPHANESİ (Hacimsel: kN/m³ | Alansal: kN/m²)
 # ============================================================================
-
 MATERIAL_LIBRARY = {
     # --- AHŞAP MALZEMELER (kN/m³) ---
     "ahşap_çam":        {"weight": 5.0,  "unit": "volumetric", "name": "Çam Ahşap"},
@@ -225,7 +220,6 @@ MATERIAL_LIBRARY = {
 # ============================================================================
 # 4. DUVAR YÜKLERİ
 # ============================================================================
-
 WALL_PRESETS = {
     # --- İç duvarlar ---
     "ic_duvar_alcipan": {
@@ -275,7 +269,6 @@ WALL_PRESETS = {
 # ============================================================================
 # 5. GERİYE UYUMLULUK VE YARDIMCI METOTLAR
 # ============================================================================
-
 MATERIAL_WEIGHTS = {key: mat["weight"] for key, mat in MATERIAL_LIBRARY.items()}
 
 def get_material_info(key: str) -> dict:

@@ -7,8 +7,8 @@ import numpy as np
 
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import PolygonType
-from domain.definition import WindDirectionResult, WindResult
-from structload.windcalc.wind_analyzer import WindAnalyzer
+from domain.definition import WindDirectionResult, WindResult, WindZone
+from loads.wind.analyzer import analyze as run_wind_analyzer
 
 
 class WindSceneAdapter:
@@ -48,7 +48,11 @@ class WindSceneAdapter:
             if polygon.poly_type in {PolygonType.ZONE, PolygonType.SECTION_CUT}:
                 continue
 
-            vertices = getattr(polygon, "vertices", None) or getattr(polygon, "nodes", None)
+            vertices = (
+                            getattr(polygon, "points", None)
+                            or getattr(polygon, "vertices", None)
+                            or getattr(polygon, "nodes", None)
+                        )
             if not vertices or len(vertices) < 3:
                 continue
 
@@ -96,28 +100,26 @@ class WindSceneAdapter:
         }
 
     @staticmethod
-    def build_inputs(project) -> tuple[dict[str, list[float]], dict[str, list[str]], dict[str, Any]]:
-        proj_unit = WindSceneAdapter._project_unit_system(project)
-        to_wind_length = WindSceneAdapter._length_scale(proj_unit, WindSceneAdapter.WIND_UNIT_SYSTEM)
+    def build_inputs(project):
+        all_polys = list(project.math_model.polygons.values())
+        if not all_polys:
+            proj_unit = WindSceneAdapter._project_unit_system(project)
+            return {}, {}, WindSceneAdapter._build_wind_config(project, proj_unit)
+        return WindSceneAdapter.build_inputs_for_polygons(project, all_polys)
 
-        explicit_surfaces = {
-            PolygonType.SURFACE,
-            PolygonType.LOAD_AREA,
-        }
-
-        target_polygons = [
-            p for p in project.math_model.polygons.values()
-            if p.poly_type in explicit_surfaces or not getattr(p, "is_temporary", False)
-        ]
-
-        if not target_polygons:
-            target_polygons = list(project.math_model.polygons.values())
-
-        points, polygons = WindSceneAdapter._extract_points_and_polygons(
-            project, target_polygons, to_wind_length,
-        )
-        wind_config = WindSceneAdapter._build_wind_config(project, proj_unit)
-        return points, polygons, wind_config
+    @staticmethod
+    def _match_direction_result(bundle, direction: np.ndarray):
+        d_norm = direction / np.linalg.norm(direction)
+        best_res = None
+        best_dot = -2.0
+        for res in bundle.results:
+            r_vec = np.asarray(res.w_dir, dtype=float)
+            r_norm = r_vec / np.linalg.norm(r_vec)
+            dot = float(np.dot(d_norm, r_norm))
+            if dot > best_dot:
+                best_dot = dot
+                best_res = res
+        return best_res
 
     @staticmethod
     def analyze(
@@ -132,10 +134,14 @@ class WindSceneAdapter:
         if np.linalg.norm(direction[:2]) < 1e-12:
             raise ValueError("Rüzgar yönünün yatay bileşeni sıfır olamaz.")
 
-        analyzer = WindAnalyzer(points, polygons, direction, **wind_config)
-        zones = analyzer.analyze()
-        engine = analyzer.engine
-        
+        bundle = run_wind_analyzer(points, polygons, **wind_config)
+        dir_result = WindSceneAdapter._match_direction_result(bundle, direction)
+        if dir_result is None:
+            raise RuntimeError("Rüzgar analizi sonucu üretilemedi.")
+
+        zones = [zone for _, zone in dir_result.iter_zones()]
+        engine = dir_result.engine
+
         return zones, {
             "q_p": float(engine.q_p),
             "q_b": float(engine.q_b),
@@ -152,8 +158,6 @@ class WindSceneAdapter:
         engine_data: dict[str, Any] | None = None,
         direction: tuple[float, float, float] | None = None,
     ) -> None:
-        from domain.definition import WindZone
-
         proj_unit = WindSceneAdapter._project_unit_system(project)
         wind_to_project = WindSceneAdapter._length_scale(
             WindSceneAdapter.WIND_UNIT_SYSTEM, proj_unit
@@ -255,5 +259,5 @@ class WindSceneAdapter:
             project, list(polygons), to_wind_length,
         )
         wind_config = WindSceneAdapter._build_wind_config(project, proj_unit)
-        
+
         return points, polygons_dict, wind_config

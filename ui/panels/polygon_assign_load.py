@@ -251,6 +251,34 @@ class PolygonAssignLoadPanel(PanelBase):
         setattr(area, attr, after[attr])
         if hasattr(area, "mark_dirty"):
             area.mark_dirty()
+
+        # LoadManager senkronizasyonu (Uniform & ToFrame)
+        target_poly = poly or getattr(area, "polygon", None)
+        if (
+            self._load_type in ("Uniform", "ToFrame")
+            and target_poly is not None
+            and hasattr(project, "loads")
+            and hasattr(project.loads, "add_area_load_transfer")
+        ):
+            transfer_ul = (
+                new_load
+                if isinstance(new_load, AreaUniformLoad)
+                else AreaUniformLoad(
+                    pattern_name=new_load.pattern_name,
+                    direction=new_load.direction,
+                    value=new_load.value,
+                    coordinate_system=getattr(new_load, "coordinate_system", "GLOBAL"),
+                    source_name=getattr(target_poly, "label", "") or f"Area#{area.unique_id}",
+                )
+            )
+            project.loads.add_area_load_transfer(
+                target_poly,
+                transfer_ul,
+                analysis_data=project.polygon_analysis_data(target_poly),
+                transfer_target="frames" if self._load_type == "ToFrame" else "areas",
+                dist_type=getattr(new_load, "dist_type", getattr(target_poly, "dist_type", DistType.ONE_WAY_U1)),
+            )
+
         self._put(cmd.BulkUpdate(plans=[BulkPlan(element=area, before=before, after=after)]))
 
     def _on_delete_poly_click(self, poly, row, col) -> None:

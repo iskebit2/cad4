@@ -7,29 +7,54 @@ from typing import Any
 import numpy as np
 from pyglm import glm
 
+from domain.element import Line
+
 
 def coords(v: Any) -> tuple[float, float, float]:
     return (float(v.x), float(v.y), float(v.z))
 
 
-def poly_points(poly_or_area: Any) -> list[Any]:
+def poly_points(obj: Any) -> list[Any]:
     """Polygon, Area veya nokta listesinden köşe nesnelerini döner."""
-    if poly_or_area is None:
+    if obj is None:
         return []
-    if isinstance(poly_or_area, (list, tuple)):
-        return list(poly_or_area)
-    pts = getattr(poly_or_area, "points", None)
+
+    if isinstance(obj, (list, tuple)):
+        return list(obj)
+
+    pts = getattr(obj, "points", None)
     if pts is not None:
         return list(pts)
-    nodes = getattr(poly_or_area, "nodes", None)
+
+    nodes = getattr(obj, "nodes", None)
     return list(nodes) if nodes is not None else []
 
 
 def centroid(obj: Any) -> tuple[float, float, float]:
+    """Geometrik nesnenin merkez koordinatını döner."""
+
+    if obj is None:
+        return (0.0, 0.0, 0.0)
+
+    # Line veya Frame
+    line = obj if isinstance(obj, Line) else getattr(obj, "line", None)
+
+    if line is not None:
+        p1, p2 = line.p1, line.p2
+        return (
+            (float(p1.x) + float(p2.x)) / 2,
+            (float(p1.y) + float(p2.y)) / 2,
+            (float(p1.z) + float(p2.z)) / 2,
+        )
+
+    # Polygon, Area veya nokta listesi
     pts = poly_points(obj)
+
     if not pts:
         return (0.0, 0.0, 0.0)
+
     n = len(pts)
+
     return (
         sum(float(p.x) for p in pts) / n,
         sum(float(p.y) for p in pts) / n,

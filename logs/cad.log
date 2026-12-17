@@ -1,67 +1,122 @@
-2026-12-14 03:11:10 [INFO    ] cad.app.cad_window: [CadWindow] Hazır: 1280x800
-2026-12-14 03:11:10 [DEBUG   ] cad.ui.panels.joint_load_panel: init joint load panel
-2026-12-14 03:11:10 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: YENİ SAHNE
-2026-12-14 03:11:10 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
-2026-12-14 03:11:10 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
-2026-12-14 03:11:10 [INFO    ] cad.core.engine: GL_VERSION: b'3.3.0 NVIDIA 581.80'
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] Shader source loaded: D:\Program\cad4\render\shaders\standard.vert (926 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] Shader source loaded: D:\Program\cad4\render\shaders\standard.frag (4257 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] VERTEX shader compiled successfully (ID: 1)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] FRAGMENT shader compiled successfully (ID: 2)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [standard] Shader program ready (ID: 3)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.vert (935 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.frag (1696 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] VERTEX shader compiled successfully (ID: 4)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] FRAGMENT shader compiled successfully (ID: 5)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [simple] Shader program ready (ID: 6)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader source loaded: D:\Program\cad4\render\shaders\2d_overlay.vert (127 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader source loaded: D:\Program\cad4\render\shaders\2d_overlay.frag (376 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] VERTEX shader compiled successfully (ID: 7)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] FRAGMENT shader compiled successfully (ID: 8)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader program ready (ID: 9)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] Shader source loaded: D:\Program\cad4\render\shaders\preview.vert (130 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] Shader source loaded: D:\Program\cad4\render\shaders\preview.frag (101 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] VERTEX shader compiled successfully (ID: 10)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] FRAGMENT shader compiled successfully (ID: 11)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [preview] Shader program ready (ID: 12)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] Shader source loaded: D:\Program\cad4\render\shaders\grid.vert (229 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] Shader source loaded: D:\Program\cad4\render\shaders\grid.frag (153 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] VERTEX shader compiled successfully (ID: 13)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] FRAGMENT shader compiled successfully (ID: 14)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [grid] Shader program ready (ID: 15)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] Shader source loaded: D:\Program\cad4\render\shaders\axes.vert (245 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] Shader source loaded: D:\Program\cad4\render\shaders\axes.frag (119 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] VERTEX shader compiled successfully (ID: 16)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] FRAGMENT shader compiled successfully (ID: 17)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] Shader program ready (ID: 18)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] Shader source loaded: D:\Program\cad4\render\shaders\label.vert (308 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] Shader source loaded: D:\Program\cad4\render\shaders\label.frag (219 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] VERTEX shader compiled successfully (ID: 19)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] FRAGMENT shader compiled successfully (ID: 20)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [label] Shader program ready (ID: 21)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.vert (935 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader source loaded: D:\Program\cad4\render\shaders\pick.frag (1122 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] VERTEX shader compiled successfully (ID: 22)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] FRAGMENT shader compiled successfully (ID: 23)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader program ready (ID: 24)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader source loaded: D:\Program\cad4\render\shaders\standard.vert (926 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader source loaded: D:\Program\cad4\render\shaders\pick.frag (1122 chars)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] VERTEX shader compiled successfully (ID: 25)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] FRAGMENT shader compiled successfully (ID: 26)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Linking program...
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader program ready (ID: 27)
-2026-12-14 03:11:10 [DEBUG   ] cad.render.shaderprogram: [axes] Uniform not found or inactive: alpha
-2026-12-14 03:11:10 [INFO    ] cad.render.global_axis_renderer: [GlobalAxis] Hazır (vao=1, u_mvp=0)
-2026-12-14 03:11:10 [INFO    ] cad.render.axes_renderer: [LocalAxes] Hazır — 6 vertex, u_mvp_loc=0
-2026-12-14 03:11:10 [DEBUG   ] cad.core.selection_manager: [Selection] clear
-2026-12-14 03:11:10 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
-2026-12-14 03:11:10 [INFO    ] cad.app.cad_app: [CadApp] Motor hazır (OpenGL)
-2026-12-14 03:11:11 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (34 panel)
+2026-12-17 04:00:18 [INFO    ] cad.app.cad_window: [CadWindow] Hazır: 1280x800
+2026-12-17 04:00:18 [DEBUG   ] cad.ui.panels.joint_load_panel: init joint load panel
+2026-12-17 04:00:18 [DEBUG   ] cad.app.services.project_service: [Project Service] replace MODEL: YENİ SAHNE
+2026-12-17 04:00:18 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-17 04:00:18 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-17 04:00:18 [INFO    ] cad.core.engine: GL_VERSION: b'3.3.0 NVIDIA 581.80'
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] Shader source loaded: D:\Program\cad4\render\shaders\standard.vert (926 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] Shader source loaded: D:\Program\cad4\render\shaders\standard.frag (4257 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] VERTEX shader compiled successfully (ID: 1)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] FRAGMENT shader compiled successfully (ID: 2)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [standard] Shader program ready (ID: 3)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.vert (935 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.frag (1696 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] VERTEX shader compiled successfully (ID: 4)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] FRAGMENT shader compiled successfully (ID: 5)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [simple] Shader program ready (ID: 6)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader source loaded: D:\Program\cad4\render\shaders\2d_overlay.vert (127 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader source loaded: D:\Program\cad4\render\shaders\2d_overlay.frag (376 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] VERTEX shader compiled successfully (ID: 7)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] FRAGMENT shader compiled successfully (ID: 8)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [2d_overlay] Shader program ready (ID: 9)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] Shader source loaded: D:\Program\cad4\render\shaders\preview.vert (130 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] Shader source loaded: D:\Program\cad4\render\shaders\preview.frag (101 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] VERTEX shader compiled successfully (ID: 10)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] FRAGMENT shader compiled successfully (ID: 11)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [preview] Shader program ready (ID: 12)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] Shader source loaded: D:\Program\cad4\render\shaders\grid.vert (229 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] Shader source loaded: D:\Program\cad4\render\shaders\grid.frag (153 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] VERTEX shader compiled successfully (ID: 13)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] FRAGMENT shader compiled successfully (ID: 14)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [grid] Shader program ready (ID: 15)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] Shader source loaded: D:\Program\cad4\render\shaders\axes.vert (245 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] Shader source loaded: D:\Program\cad4\render\shaders\axes.frag (119 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] VERTEX shader compiled successfully (ID: 16)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] FRAGMENT shader compiled successfully (ID: 17)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] Shader program ready (ID: 18)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] Shader source loaded: D:\Program\cad4\render\shaders\label.vert (308 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] Shader source loaded: D:\Program\cad4\render\shaders\label.frag (219 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] VERTEX shader compiled successfully (ID: 19)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] FRAGMENT shader compiled successfully (ID: 20)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [label] Shader program ready (ID: 21)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader source loaded: D:\Program\cad4\render\shaders\simple.vert (935 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader source loaded: D:\Program\cad4\render\shaders\pick.frag (1122 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] VERTEX shader compiled successfully (ID: 22)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] FRAGMENT shader compiled successfully (ID: 23)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Shader program ready (ID: 24)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader source loaded: D:\Program\cad4\render\shaders\standard.vert (926 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader source loaded: D:\Program\cad4\render\shaders\pick.frag (1122 chars)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] VERTEX shader compiled successfully (ID: 25)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] FRAGMENT shader compiled successfully (ID: 26)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Linking program...
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [pick_shaded] Shader program ready (ID: 27)
+2026-12-17 04:00:18 [DEBUG   ] cad.render.shaderprogram: [axes] Uniform not found or inactive: alpha
+2026-12-17 04:00:18 [INFO    ] cad.render.global_axis_renderer: [GlobalAxis] Hazır (vao=1, u_mvp=0)
+2026-12-17 04:00:18 [INFO    ] cad.render.axes_renderer: [LocalAxes] Hazır — 6 vertex, u_mvp_loc=0
+2026-12-17 04:00:18 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:00:18 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:00:18 [INFO    ] cad.app.cad_app: [CadApp] Motor hazır (OpenGL)
+2026-12-17 04:00:18 [INFO    ] cad.ui.ui_host: [UIHost] Hazır (36 panel)
+2026-12-17 04:00:27 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:00:27 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:00:29 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='project_info')
+2026-12-17 04:00:37 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='')
+2026-12-17 04:00:44 [DEBUG   ] cad.app.cad_app: [App] OpenProject(path='D:\\Program\\cad4\\examples\\model1.cd4')
+2026-12-17 04:00:44 [DEBUG   ] cad.app.services.project_service: [Project Service] replace CAD4 | model1.cd4
+2026-12-17 04:00:44 [DEBUG   ] cad.app.services.project_service: [Project Service] ui reset_all:
+2026-12-17 04:00:44 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:00:44 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:00:44 [DEBUG   ] cad.app.cad_app: [App] ClearSelection()
+2026-12-17 04:00:44 [DEBUG   ] cad.app.services.project_service: [Project Service] _bind_engine_project:
+2026-12-17 04:00:45 [DEBUG   ] cad.app.services.project_service: [Project Service] _notify_ui:
+2026-12-17 04:00:45 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Uniform not found or inactive: useShade
+2026-12-17 04:00:45 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Uniform not found or inactive: useVertexColor
+2026-12-17 04:00:45 [DEBUG   ] cad.render.shaderprogram: [pick_simple] Uniform not found or inactive: alpha
+2026-12-17 04:01:34 [DEBUG   ] cad.app.cad_app: [App] ElementToPlane(element_id=0, kind='poly', name='', depth_minus=500.0, depth_plus=500.0, frame_local_12=True, activate=False)
+2026-12-17 04:01:59 [ERROR   ] cad.app.services.pick_service: [PickService] on_done hatası
+Traceback (most recent call last):
+  File "D:\Program\cad4\app\services\pick_service.py", line 219, in _complete_workflow
+    done.on_done(payload)
+  File "D:\Program\cad4\app\services\view_service.py", line 487, in _on_done
+    plane = self._build_plane_from_element(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Program\cad4\app\services\view_service.py", line 371, in _build_plane_from_element
+    axes = element.get_local_axes()
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Frame' object has no attribute 'get_local_axes'
+2026-12-17 04:02:08 [DEBUG   ] cad.app.cad_app: [App] ElementToPlane(element_id=0, kind='poly', name='', depth_minus=500.0, depth_plus=500.0, frame_local_12=True, activate=False)
+2026-12-17 04:02:26 [DEBUG   ] cad.app.cad_app: [App] TogglePanel(name='plane_manager')
+2026-12-17 04:02:30 [DEBUG   ] cad.app.cad_app: [App] ApplyPlaneToViewport(plane_id='fdc17a23aa26', target='iso', is_2d=True, refocus=True)
+2026-12-17 04:02:33 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:02:33 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:02:35 [DEBUG   ] cad.app.cad_app: [App] Toggle2D(target='iso')
+2026-12-17 04:03:01 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:01 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:03:03 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe
+2026-12-17 04:03:05 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:05 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:03:06 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe
+2026-12-17 04:03:07 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:07 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:03:25 [DEBUG   ] cad.app.cad_app: [App] ResetViewport(target='iso')
+2026-12-17 04:03:28 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:28 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:03:31 [DEBUG   ] cad.app.cad_app: [App] ResetViewport(target='iso')
+2026-12-17 04:03:53 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe
+2026-12-17 04:03:54 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:54 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:03:56 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe
+2026-12-17 04:03:57 [DEBUG   ] cad.core.selection_manager: [Selection] clear
+2026-12-17 04:03:57 [DEBUG   ] cad.core.selection_manager: _notify: 0 öğe
+2026-12-17 04:05:29 [DEBUG   ] cad.app.cad_app: [App] ResetViewport(target='iso')
+2026-12-17 04:06:04 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe
+2026-12-17 04:06:10 [DEBUG   ] cad.app.cad_app: [App] RefreshPolygonAssoc(polygon_ids=[5715], force=False, strict=None, excluded_override=None)
+2026-12-17 04:06:22 [DEBUG   ] cad.core.selection_manager: _notify: 1 öğe

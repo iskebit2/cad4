@@ -1,23 +1,29 @@
 # tools/area_to_frame.py
 from __future__ import annotations
-from utils.geometry_utils import calculate_normal
-from utils.assoc_utils import refresh_polygon_assoc
 
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Any
+
 import numpy as np
 
 from core.units import Dimension, UnitSystem, convert_value
 from data.enums import DistType, LoadDirection
-from domain.definition import AreaUniformLoad, FrameDistributedLoad, LoadPattern
+from domain.definition import AreaUniformLoad, LoadPattern
 from domain.element import Polygon
 from domain.math_model import PolygonAnalysisData
-from tools.polygon_load_transfer import (
+from tools.polygon_loads_to_frame_transfer import (
     FrameLoads,
     build_polygon_frame_loads,
     merge_frame_distributed_loads,
 )
+from utils.assoc_utils import refresh_polygon_assoc
+from utils.geometry_utils import calculate_normal
 
+
+# ============================================================================
+# TransferBatch
+# ============================================================================
 
 @dataclass
 class TransferBatch:
@@ -45,6 +51,10 @@ class TransferBatch:
         )
 
 
+# ============================================================================
+# AssocDraft / AssocPreview
+# ============================================================================
+
 @dataclass
 class AssocPreview:
     polygon_id: int | None = None
@@ -67,6 +77,10 @@ class AssocDraft:
     dirty: bool = False
 
 
+# ============================================================================
+# AreaToFrame
+# ============================================================================
+
 class AreaToFrame:
     def __init__(self, project):
         self.project = project
@@ -78,6 +92,10 @@ class AreaToFrame:
     def analysis_data(self, polygon: Polygon) -> PolygonAnalysisData:
         return self.project.polygon_analysis_data(polygon)
 
+    # ------------------------------------------------------------------
+    # Birim yardımcıları
+    # ------------------------------------------------------------------
+
     def area_load_unit(self) -> str:
         us = self.project.unit_system
         return f"{us.force_unit}/{us.length_unit}²"
@@ -88,6 +106,10 @@ class AreaToFrame:
 
     def length_unit(self) -> str:
         return self.project.unit_system.length_unit
+
+    # ------------------------------------------------------------------
+    # Grid ayarları
+    # ------------------------------------------------------------------
 
     def get_grid_settings(self) -> tuple[float, int]:
         step = float(getattr(self.project, "transfer_grid_step", 0.0) or 0.0)
@@ -102,6 +124,10 @@ class AreaToFrame:
         one_meter = convert_value(Dimension.LENGTH, 1.0, UnitSystem.N_M, self.project.unit_system)
         self.project.transfer_grid_step = max(0.05 * one_meter, min(2.0 * one_meter, float(step)))
         self.project.transfer_grid_bins = max(3, min(50, int(n_bins)))
+
+    # ------------------------------------------------------------------
+    # Assoc draft
+    # ------------------------------------------------------------------
 
     def new_draft(self, polygon: Polygon) -> AssocDraft:
         return AssocDraft(
@@ -128,7 +154,8 @@ class AreaToFrame:
     def auto_assoc(self, polygon: Polygon, draft: AssocDraft, *, keep_excluded: bool = True) -> None:
         if not keep_excluded:
             draft.excluded.clear()
-        result = refresh_polygon_assoc(polygon, 
+        result = refresh_polygon_assoc(
+            polygon,
             self.math_model,
             force=True,
             write=False,
@@ -158,6 +185,10 @@ class AreaToFrame:
         draft.associated = set(polygon.associated)
         draft.excluded = set(polygon.excluded)
         draft.dirty = False
+
+    # ------------------------------------------------------------------
+    # Rüzgar zone → AreaUniformLoad
+    # ------------------------------------------------------------------
 
     def build_wind_zone_fields(
         self,
@@ -235,6 +266,10 @@ class AreaToFrame:
                     )
         return zone_fields
 
+    # ------------------------------------------------------------------
+    # Frame yükleri
+    # ------------------------------------------------------------------
+
     def compute_polygon_frame_loads(
         self,
         polygon: Polygon,
@@ -244,6 +279,7 @@ class AreaToFrame:
         cpe_kind: str = "cpe10",
         cpi_pos: float = 0.2,
         cpi_neg: float = -0.3,
+        split_local_axes: bool = False,
     ) -> FrameLoads:
         ad = self.analysis_data(polygon)
         loads = list(ad.assigned_loads) if include_area_loads else []
@@ -268,10 +304,15 @@ class AreaToFrame:
             step=step,
             n_bins=n_bins,
             zone_fields=zone_fields,
+            split_local_axes=split_local_axes,
         )
 
-    def stage_area_loads(self, polygon: Polygon) -> TransferBatch:
-        staged = self.compute_polygon_frame_loads(polygon, include_area_loads=True)
+    def stage_area_loads(self, polygon: Polygon, *, split_local_axes: bool = False) -> TransferBatch:
+        staged = self.compute_polygon_frame_loads(
+            polygon,
+            include_area_loads=True,
+            split_local_axes=split_local_axes,
+        )
         return TransferBatch(
             polygon_id=int(polygon.unique_id),
             source_label=f"{polygon.label or 'Polygon'} (Alan Yükleri)",
@@ -286,6 +327,7 @@ class AreaToFrame:
         cpe_kind: str,
         cpi_pos: float,
         cpi_neg: float,
+        split_local_axes: bool = False,
     ) -> TransferBatch:
         kind_label = "CPE10" if cpe_kind == "cpe10" else "CPE1"
         staged = self.compute_polygon_frame_loads(
@@ -295,6 +337,7 @@ class AreaToFrame:
             cpe_kind=cpe_kind,
             cpi_pos=cpi_pos,
             cpi_neg=cpi_neg,
+            split_local_axes=split_local_axes,
         )
         return TransferBatch(
             polygon_id=int(surface.unique_id),

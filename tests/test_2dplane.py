@@ -17,7 +17,7 @@ from app.settings.categories import Category
 
 
 from tests.test_commands_audit import HeadlessEngineStub
-from ui.widgets.plane_2d_view import Plane2DView
+from ui.panels.plane_2d_view import Plane2DView
 
 app = CadApp()
 app.engine = HeadlessEngineStub(app.current_project)

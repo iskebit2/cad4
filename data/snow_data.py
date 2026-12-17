@@ -1,6 +1,7 @@
 # data/snow_data.py
 """
 Kar Yükü Verileri - TS EN 1991-1-3
+birimler kN m2
 """
 
 # Karakteristik kar yükü Sk değerleri çizelgesi

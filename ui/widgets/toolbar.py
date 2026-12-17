@@ -97,10 +97,8 @@ class Toolbar:
 
     def _fire(self, key: str) -> None:
         spec = self._by_key.get(key)
-        print("key:", key)
         if spec is None:
             return
-        print("spec:", spec)
         if spec.is_panel and spec.panel_name:
             self._put(cmd.TogglePanel(spec.panel_name))
             return

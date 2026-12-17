@@ -25,7 +25,7 @@ from core.units import MEGAGRAM
 # YARDIMCILAR
 # ============================================================================
 def section(title: str) -> None:
-    #print(f"\n--- {title} ---")
+    print(f"\n--- {title} ---")
 
 
 def hdr(s: str, width: int = 28) -> str:
@@ -221,14 +221,14 @@ def report_fixed_dofs(scn):
     section("Mesnetli DOF'lar")
 
     fixed = _collect_fixed_dofs(scn)
-    #print(hdr(f"fixed_dofs: {len(fixed)}"))
-    #print(hdr(f"ilk 10: {fixed[:10]}"))
+    print(hdr(f"fixed_dofs: {len(fixed)}"))
+    print(hdr(f"ilk 10: {fixed[:10]}"))
 
-    #print("  Tamamen sabit düğümler:")
+    print("  Tamamen sabit düğümler:")
     for key, n in scn.nodes.items():
         r = getattr(n, "restraint", None)
         if r and all(getattr(r, d, False) for d in ("ux", "uy", "uz", "rx", "ry", "rz")):
-            #print(f"    {key}: ({n.x:.0f}, {n.y:.0f}, {n.z:.0f})")
+            print(f"    {key}: ({n.x:.0f}, {n.y:.0f}, {n.z:.0f})")
 
     return fixed
 
@@ -290,7 +290,7 @@ def report_modal(scn, stiff, mass, fixed_dofs, sap_file: str | None = None):
         #print(hdr(f"Guyan M_gg köşegen max: {np.diag(M_gg).max():.3e}"))
         #print(hdr(f"Guyan M_gg sıfır sayısı: {int((np.diag(M_gg) <= 1e-12).sum())}"))
     except AttributeError:
-        #print(hdr("Guyan API bulunamadı (solver._guyan_reduced yok)"))
+        print(hdr("Guyan API bulunamadı (solver._guyan_reduced yok)"))
 
     # ------------------------------------------------------------------
     # 3) Modal çözüm
@@ -299,7 +299,7 @@ def report_modal(scn, stiff, mass, fixed_dofs, sap_file: str | None = None):
 
     #print(hdr(f"n_modes: {modal.n_modes}"))
     for i in range(modal.n_modes):
-        #print(hdr(f"mod {i+1}: T={modal.periods[i]:.4f}s, f={modal.frequencies[i]:.4f} Hz"))
+        print(hdr(f"mod {i+1}: T={modal.periods[i]:.4f}s, f={modal.frequencies[i]:.4f} Hz"))
 
     #print(hdr(f"modal_dofs: {len(modal.modal_dofs)}"))
     #print(hdr(f"total_mass_x: {modal.total_mass_x:.2f} kg"))
@@ -314,11 +314,11 @@ def report_modal(scn, stiff, mass, fixed_dofs, sap_file: str | None = None):
     #print(hdr(f"Σ effective_mass_y: {em_y:.2f} kg"))
     #print(hdr(f"Σ effective_mass_z: {em_z:.2f} kg"))
     if modal.total_mass_x > 0:
-        #print(hdr(f"Katılım oranı X: {em_x / modal.total_mass_x:.4f}"))
+        print(hdr(f"Katılım oranı X: {em_x / modal.total_mass_x:.4f}"))
     if modal.total_mass_y > 0:
-        #print(hdr(f"Katılım oranı Y: {em_y / modal.total_mass_y:.4f}"))
+        print(hdr(f"Katılım oranı Y: {em_y / modal.total_mass_y:.4f}"))
     if modal.total_mass_z > 0:
-        #print(hdr(f"Katılım oranı Z: {em_z / modal.total_mass_z:.4f}"))
+        print(hdr(f"Katılım oranı Z: {em_z / modal.total_mass_z:.4f}"))
 
     # Z DOF kontrolü
     z_mask = (np.asarray(modal.modal_dofs) % 6) == 2
@@ -374,9 +374,9 @@ def report_modal(scn, stiff, mass, fixed_dofs, sap_file: str | None = None):
         rel = abs(M_total_ton - node_total_ton) / node_total_ton
         #print(hdr(f"Göreli fark: {rel:.3e}"))
         if rel > 1e-3:
-            #print(hdr("⚠️  KÜTLE KORUNUMU BOZUK — consistent montajda eksiklik olabilir"))
+            print(hdr("⚠️  KÜTLE KORUNUMU BOZUK — consistent montajda eksiklik olabilir"))
         else:
-            #print(hdr("✅ Kütle korunumu tam"))
+            print(hdr("✅ Kütle korunumu tam"))
 
     return modal
 
@@ -416,7 +416,7 @@ def main():
     for key, n in scn.nodes.items():
         r = getattr(n, "restraint", None)
         if r and all(getattr(r, d, False) for d in ("ux","uy","uz","rx","ry","rz")):
-            #print(f"Node {key}: tamamen sabit")
+            print(f"Node {key}: tamamen sabit")
         elif r:
             partial = [d for d in ("ux","uy","uz","rx","ry","rz") if getattr(r, d, False)]
             #print(f"Node {key}: kısmi mesnet {partial}")
@@ -460,7 +460,7 @@ def main():
     for k in free_node_keys[:5]:
         n = scn.nodes[k]
         dofs = n.dof_indices
-        #print(f"Node {k}: K[UX]={stiff.K_global[dofs[0],dofs[0]]:.0f}, "
+        print(f"Node {k}: K[UX]={stiff.K_global[dofs[0],dofs[0]]:.0f}, "
             f"K[UY]={stiff.K_global[dofs[1],dofs[1]]:.0f}, "
             f"K[UZ]={stiff.K_global[dofs[2],dofs[2]]:.0f}")
 

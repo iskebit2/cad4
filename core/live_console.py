@@ -25,6 +25,7 @@ ALIASES = {
     "open": "OpenProject",
     "new": "NewProject",
     "quit": "QuitApp",
+    "exit": "QuitApp",
     "q": "QuitApp",
     "refresh": "RefreshGeometry",
 }
@@ -37,6 +38,8 @@ class LiveConsole:
         self.cmd = cmd
         self.registry = get_registry()
         self.thread = None
+        self._stop_event = threading.Event()
+        self._session = None
 
         self.namespace = {
             "app": app,
@@ -64,6 +67,8 @@ class LiveConsole:
         if self.thread and self.thread.is_alive():
             return
 
+        self._stop_event.clear()
+
         self.thread = threading.Thread(
             target=self._run,
             name="CAD4-Console",
@@ -73,26 +78,33 @@ class LiveConsole:
 
     def _run(self):
         session = PromptSession()
+        self._session = session
 
         print("\nCAD4 Command Line")
         print("Type ? for commands, help <name> for details.")
         print("Python expressions are also supported.\n")
 
-        with patch_stdout():
-            while True:
-                try:
-                    line = session.prompt("CAD4> ").strip()
-                except (EOFError, KeyboardInterrupt):
-                    break
-
-                if not line:
-                    continue
-
-                try:
-                    if not self.execute(line):
+        try:
+            with patch_stdout():
+                while not self._stop_event.is_set():
+                    try:
+                        line = session.prompt("CAD4> ").strip()
+                    except (EOFError, KeyboardInterrupt):
                         break
-                except Exception as exc:
-                    print(f"ERROR: {exc}")
+
+                    if self._stop_event.is_set():
+                        break
+
+                    if not line:
+                        continue
+
+                    try:
+                        if not self.execute(line):
+                            break
+                    except Exception as exc:
+                        print(f"ERROR: {exc}")
+        finally:
+            self._session = None
 
     def execute(self, line: str) -> bool:
         if line in ("?", "help"):
@@ -178,3 +190,22 @@ class LiveConsole:
             print(f"Usage:   {name} {usage}")
 
         print()
+
+    def stop(self):
+        self._stop_event.set()
+
+        # Bekleyen prompt'u da kapat.
+        if self._session is not None:
+            try:
+                if self._session.app.is_running:
+                    self._session.app.exit(exception=EOFError)
+            except (EOFError, RuntimeError):
+                pass
+
+        # Thread'in bitmesini bekle.
+        if self.thread and self.thread is not threading.current_thread():
+            self.thread.join(timeout=2.0)
+
+        if self.thread and not self.thread.is_alive():
+            self.thread = None
+            self._session = None

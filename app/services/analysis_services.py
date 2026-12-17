@@ -127,7 +127,12 @@ class AnalysisService:
     def build_options(self) -> AnalysisOptions:
         st = self.state
         specs = self.spectrum_names()
-        spec_name = st.spectrum_name or (specs[0] if specs else None)
+        if st.spectrum_name and st.spectrum_name in specs:
+            spec_name: str | None = st.spectrum_name
+        else:
+            spec_name = specs[0] if specs else None
+            if st.spectrum_name and not specs:
+                st.spectrum_name = ""
         return AnalysisOptions(
             n_live=st.n_live,
             n_modes=st.n_modes,
@@ -139,34 +144,50 @@ class AnalysisService:
             use_shear_deform=st.use_shear_deform,
         )
 
-    def execute_analysis(self, *, ensure_seismic: bool = True) -> tuple[AnalysisBundle, dict[str, dict[int, FrameForceResult]]]:
+    def execute_analysis(
+        self,
+        *,
+        ensure_seismic: bool = True,
+    ) -> tuple[AnalysisBundle, dict[str, dict[int, FrameForceResult]]]:
+        if self.state.is_running:
+            raise RuntimeError("Analiz zaten çalışıyor.")
+
         math_model = self._math_model()
         proj = self._project()
         if math_model is None or proj is None:
             raise RuntimeError("Aktif sahne veya proje bulunamadı.")
 
-        if ensure_seismic:
-            self.ensure_seismic()
+        self.state.is_running = True
+        self.state.last_error = None
+        try:
+            if ensure_seismic:
+                self.ensure_seismic()
 
-        opts = self.build_options()
-        bundle = CoreAnalysisRunner.run(math_model, proj, opts)
-        forces: dict[str, dict[int, FrameForceResult]] = {}
+            opts = self.build_options()
+            bundle = CoreAnalysisRunner.run(math_model, proj, opts)
+            forces: dict[str, dict[int, FrameForceResult]] = {}
 
-        if (
-            self.state.recover_forces
-            and bundle.result is not None
-            and bundle.result.mesh is not None
-            and bundle.result.static_results
-        ):
-            forces = recover_frame_forces(
-                proj,
-                bundle.result.mesh,
-                bundle.result.static_results,
-                use_shear_deform=opts.use_shear_deform,
-            )
+            res = bundle.result
+            if (
+                self.state.recover_forces
+                and res is not None
+                and res.mesh is not None
+                and res.static_results
+            ):
+                forces = recover_frame_forces(
+                    proj,
+                    res.mesh,
+                    res.static_results,
+                    use_shear_deform=opts.use_shear_deform,
+                )
 
-        self.apply_results(bundle, forces, project=proj)
-        return bundle, forces
+            self.apply_results(bundle, forces, project=proj)
+            return bundle, forces
+        except Exception as exc:
+            self.state.last_error = str(exc)
+            raise
+        finally:
+            self.state.is_running = False
 
     def apply_results(
         self,
@@ -180,12 +201,14 @@ class AnalysisService:
         st.bundle = bundle
         st.frame_forces = dict(frame_forces or {})
         st.selected_frame_idx = 0
-        st.last_error = None
+        st.last_error = bundle.errors[0] if bundle.errors else None
 
         if proj is not None:
             proj.analysis_results = bundle.result
             proj.analysis_results_path = None
-            proj.analysis_results_warning = None
+            proj.analysis_results_warning = (
+                "; ".join(bundle.errors) if bundle.errors else None
+            )
 
         if bundle.result and bundle.result.static_results:
             case_names = list(bundle.result.static_results.keys())
@@ -193,6 +216,9 @@ class AnalysisService:
                 st.selected_static_case = case_names[0]
         else:
             st.selected_static_case = ""
+
+    def has_results(self) -> bool:
+        return self.state.bundle is not None and self.state.bundle.result is not None
 
     def save_results(self, path: str | Path | None = None) -> Path:
         st = self.state
@@ -219,9 +245,12 @@ class AnalysisService:
             st.bundle.result,
             frame_forces=st.frame_forces or None,
         )
-        proj.analysis_results_path = (
-            saved_path.name if project_path else str(saved_path.resolve())
-        )
+        resolved_saved = saved_path.resolve()
+        if project_path and resolved_saved.parent == Path(project_path).resolve().parent:
+            proj.analysis_results_path = saved_path.name
+        else:
+            proj.analysis_results_path = str(resolved_saved)
+
         proj.analysis_results_warning = None
         if project_path and ps is not None and hasattr(ps, "save_current"):
             ps.save_current()
@@ -233,6 +262,7 @@ class AnalysisService:
         st.frame_forces.clear()
         st.selected_static_case = ""
         st.selected_frame_idx = 0
+        st.last_status = ""
         st.last_error = None
         proj = self._project()
         if proj is not None:

@@ -40,20 +40,15 @@ class ViewportPanel:
             ("fit", "fit", "Fit",
              lambda: cmd.FitView(target=name),
              None),
-            ("zoom_extents", "zoom", "Zoom Extents",
-             lambda: cmd.ZoomExtents(target=name),
-             None),
+            ("zoom_extents", "zoom", "Zoom Extents", lambda: cmd.ZoomExtents(target=name), None),
             ("axes", "axes", "Yerel Eksenler",
-             lambda: cmd.ToggleLocalAxes(target=name),
-             lambda: bool(getattr(getattr(self.host.app, "engine", None), "scene", None)
-                          and self.host.app.engine.scene.show_local_axes)),
+                         lambda: cmd.ToggleRenderFlag("local_axes", not bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("local_axes", True)), target=name,),
+                         lambda: bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("local_axes", True))),
+
             ("grid", "grid", "Grid",
-             lambda: cmd.ToggleRenderFlag(
-                 "grid",
-                 not bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("grid", True)),
-                 target=name,
-             ),
+             lambda: cmd.ToggleRenderFlag("grid", not bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("grid", True)), target=name,),
              lambda: bool(getattr(getattr(self.host.app, "engine", None), "show", {}).get("grid", True))),
+
             ("plane", "plane", "Plane",
              lambda: cmd.ToggleRenderFlag(
                  "plane",
@@ -82,6 +77,11 @@ class ViewportPanel:
              ("reset_view", "refresh", "Varsayılan Görünüm (Sıfırla)",
              lambda: cmd.ResetViewport(target=name),
              None),
+             ("viewport_view_dialog", "viewdialog", "Viewport view dialog",
+                          lambda: cmd.TogglePanel("viewport_view_dialog"),
+                          None),
+
+             
         ]
 
     # ------------------------------------------------------------------
@@ -206,27 +206,6 @@ class ViewportPanel:
 
         imgui.separator()
         self._draw_source_buttons()
-        imgui.separator()
-        self._draw_filter_button()
-        self._draw_volume_button()
-
-    def _draw_volume_button(self):
-        # Hacim/sınır ayarları
-        vp = self.manager.get(self.viewport_name)
-        if imgui.button(f"V##vp_volume_{self.viewport_name}",
-                        imgui.ImVec2(-1, self._BTN_H)):
-            app = getattr(self.host, "app", None)
-            if app is not None:
-                app.put_command(cmd.OpenPanel(
-                    name="schema_panel",
-                    kwargs={
-                        "target": vp.volume_proxy,
-                        "title": f"Hacim ({self.viewport_name})",
-                        "live": True,
-                    },
-                ))
-        if imgui.is_item_hovered():
-            imgui.set_tooltip("Kesit hacmi / derinlik")
     
     def _draw_source_buttons(self) -> None:
         app = getattr(self.host, "app", None)
@@ -370,32 +349,6 @@ class ViewportPanel:
             us.append(u); vs.append(v)
         plane.set_bounds(min(us), max(us), min(vs), max(vs))
         return plane
-
-    def _draw_filter_button(self) -> None:
-        vp = self.manager.get(self.viewport_name)
-        if vp is None:
-            return
-        f = vp.element_filter
-        active = f is not None and not f.is_empty()
-        if active:
-            imgui.push_style_color(imgui.Col_.button,
-                                imgui.get_style_color_vec4(imgui.Col_.button_active))
-        if imgui.button(f"F##vp_filter_{self.viewport_name}",
-                        imgui.ImVec2(-1, self._BTN_H)):
-            app = getattr(self.host, "app", None)
-            if app is not None:
-                app.put_command(cmd.OpenPanel(
-                    name="schema_panel",
-                    kwargs={
-                        "target": vp.filter_proxy,
-                        "title": f"Filtre ({self.viewport_name})",
-                        "live": True,
-                    },
-                ))
-        if active:
-            imgui.pop_style_color()
-        if imgui.is_item_hovered():
-            imgui.set_tooltip("Eleman filtresi (schema panel)")
             
     # ------------------------------------------------------------------
     def _close(self) -> None:

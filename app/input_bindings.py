@@ -3,44 +3,43 @@ from __future__ import annotations
 
 import shlex
 
-import glfw
-
 from app.commands.registry import CommandRegistry
 from app.settings.shortcut_store import ShortcutStore
+from core.input_codes import Key, KeyMod
 
 _MOD_MASK = {
-    "ctrl": glfw.MOD_CONTROL,
-    "shift": glfw.MOD_SHIFT,
-    "alt": glfw.MOD_ALT,
-    "super": glfw.MOD_SUPER,
+    "ctrl": int(KeyMod.CONTROL),
+    "shift": int(KeyMod.SHIFT),
+    "alt": int(KeyMod.ALT),
+    "super": int(KeyMod.SUPER),
 }
 
 _KEY_TABLE: dict[str, int] = {
-    "delete": glfw.KEY_DELETE,
-    "escape": glfw.KEY_ESCAPE,
-    "enter": glfw.KEY_ENTER,
-    "space": glfw.KEY_SPACE,
-    "tab": glfw.KEY_TAB,
-    "backspace": glfw.KEY_BACKSPACE,
-    "up": glfw.KEY_UP,
-    "down": glfw.KEY_DOWN,
-    "left": glfw.KEY_LEFT,
-    "right": glfw.KEY_RIGHT,
-    "home": glfw.KEY_HOME,
-    "end": glfw.KEY_END,
-    "pageup": glfw.KEY_PAGE_UP,
-    "pagedown": glfw.KEY_PAGE_DOWN,
-    "insert": glfw.KEY_INSERT,
+    "delete": int(Key.DELETE),
+    "escape": int(Key.ESCAPE),
+    "enter": int(Key.ENTER),
+    "space": int(Key.SPACE),
+    "tab": int(Key.TAB),
+    "backspace": int(Key.BACKSPACE),
+    "up": int(Key.UP),
+    "down": int(Key.DOWN),
+    "left": int(Key.LEFT),
+    "right": int(Key.RIGHT),
+    "home": int(Key.HOME),
+    "end": int(Key.END),
+    "pageup": int(Key.PAGE_UP),
+    "pagedown": int(Key.PAGE_DOWN),
+    "insert": int(Key.INSERT),
 }
 
 for _i in range(1, 26):
-    _KEY_TABLE[f"f{_i}"] = getattr(glfw, f"KEY_F{_i}")
+    _KEY_TABLE[f"f{_i}"] = int(getattr(Key, f"F{_i}"))
 
 for _c in "abcdefghijklmnopqrstuvwxyz":
-    _KEY_TABLE[_c] = getattr(glfw, f"KEY_{_c.upper()}")
+    _KEY_TABLE[_c] = int(getattr(Key, _c.upper()))
 
 for _d in "0123456789":
-    _KEY_TABLE[_d] = getattr(glfw, f"KEY_{_d}")
+    _KEY_TABLE[_d] = int(getattr(Key, f"NUM_{_d}"))
 
 
 def parse_shortcut(combo: str) -> tuple[int, int] | None:

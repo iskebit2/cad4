@@ -1,7 +1,7 @@
 # geometry/area_builder.py
 
 from __future__ import annotations
-import mapbox_earcut as earcut
+
 import numpy as np
 from domain.element import Area
 from geometry.base_builder import BaseGeometryBuilder, MESH_STRIDE
@@ -15,6 +15,7 @@ _QUAD_IDX_OFFSETS = np.array([0, 2, 1, 0, 3, 2], dtype=np.uint32)
 
 class AreaBuilder(BaseGeometryBuilder[Area]):
     def build(self, area: Area) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        import mapbox_earcut as earcut
         raw_nodes = getattr(area, "nodes", None) or []
         n = len(raw_nodes)
         if n < 3:

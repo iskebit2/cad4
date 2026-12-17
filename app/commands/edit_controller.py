@@ -9,16 +9,6 @@ from core.selection_policy import SelectionMode
 from domain.element import Point
 
 
-def _copy_inspector_values(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _copy_inspector_values(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_inspector_values(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_copy_inspector_values(item) for item in value)
-    return value
-
-
 @dataclass
 class EditResult:
     ok: bool
@@ -27,61 +17,30 @@ class EditResult:
     created: bool = False
 
 
-def _add_to_scene(scene: Any, element: Any) -> Any:
-    if scene is None:
+def _add_to_model(model: Any, element: Any) -> Any:
+    if model is None or element is None:
         return None
-    from domain.element import Area, Frame, Link, Node
-
-    if isinstance(element, Node) and hasattr(scene, "add_node"):
-        return scene.add_node(element)
-    if isinstance(element, Frame) and hasattr(scene, "add_frame"):
-        return scene.add_frame(element)
-    if isinstance(element, Link) and hasattr(scene, "add_link"):
-        return scene.add_link(element)
-    if isinstance(element, Area) and hasattr(scene, "add_area"):
-        return scene.add_area(element)
-    if hasattr(scene, "add_element"):
-        return scene.add_element(element)
-    return None
+    return model.add_element(element)
 
 
-def _remove_from_scene(scene: Any, element: Any) -> bool:
-    if scene is None or element is None:
+def _remove_from_model(model: Any, element: Any) -> bool:
+    if model is None or element is None:
         return False
-    if hasattr(scene, "remove_element"):
-        return bool(scene.remove_element(element))
-    uid = getattr(element, "unique_id", None)
-    if uid is None:
-        return False
-    for attr in ("nodes", "frames", "links", "areas", "polygons", "lines"):
-        d = getattr(scene, attr, None)
-        if isinstance(d, dict) and uid in d:
-            d.pop(uid, None)
-            return True
-    return False
-
-
-def _restore_to_scene(scene: Any, element: Any) -> None:
-    if scene is None or element is None:
-        return
-    if hasattr(scene, "restore_element"):
-        scene.restore_element(element)
-        return
-    _add_to_scene(scene, element)
+    return bool(model.remove_element(element))
 
 
 class _CreateAction(EditAction):
     def __init__(
         self,
-        scene: Any,
+        model: Any,
         element: Any,
-        add_fn: Callable[[Any], Any],
-        remove_fn: Callable[[Any], Any],
+        add_fn: Callable[[Any], Any] | None = None,
+        remove_fn: Callable[[Any], Any] | None = None,
     ) -> None:
-        self.scene = scene
+        self.model = model
         self.element = element
-        self._add_fn = add_fn
-        self._remove_fn = remove_fn
+        self._add_fn = add_fn or (lambda el: _add_to_model(self.model, el))
+        self._remove_fn = remove_fn or (lambda el: _remove_from_model(self.model, el))
 
     def execute(self) -> CommandResult:
         self._add_fn(self.element)
@@ -94,7 +53,7 @@ class _CreateAction(EditAction):
         self._remove_fn(self.element)
 
     def redo(self) -> CommandResult:
-        _restore_to_scene(self.scene, self.element)
+        self._add_fn(self.element)
         return CommandResult(
             geometry_dirty=True,
             message=f"{type(self.element).__name__} yinelendi",
@@ -180,8 +139,8 @@ class _BulkUpdateAction(EditAction):
             self.on_change(self.plans)
 
 class _DeleteAction(EditAction):
-    def __init__(self, scene: Any, elements: list[Any]) -> None:
-        self.scene = scene
+    def __init__(self, model: Any, elements: list[Any]) -> None:
+        self.model = model
         self.elements = elements
         self.deleted: list[Any] = []
         self.rejected: list[Any] = []
@@ -190,7 +149,7 @@ class _DeleteAction(EditAction):
         self.deleted = []
         self.rejected = []
         for el in self.elements:
-            if _remove_from_scene(self.scene, el):
+            if _remove_from_model(self.model, el):
                 self.deleted.append(el)
             else:
                 self.rejected.append(el)
@@ -206,20 +165,20 @@ class _DeleteAction(EditAction):
 
     def undo(self) -> None:
         for el in reversed(self.deleted):
-            _restore_to_scene(self.scene, el)
+            _add_to_model(self.model, el)
 
 
 class _ReplicateAction(EditAction):
     def __init__(
         self,
-        scene: Any,
+        math_model: Any,
         elements: list[Any],
         dx: float,
         dy: float,
         dz: float,
         count: int,
     ) -> None:
-        self.scene = scene
+        self.math_model = math_model
         self.elements = elements
         self.dx = float(dx)
         self.dy = float(dy)
@@ -245,7 +204,7 @@ class _ReplicateAction(EditAction):
             for el in self.elements:
                 if isinstance(el, Node):
                     cloned = Node(point=Point(el.x + ox, el.y + oy, el.z + oz))
-                    if _add_to_scene(self.scene, cloned) is not False:
+                    if _add_to_model(self.math_model, cloned) is not False:
                         node_map[el.unique_id] = cloned
                         self.created_nodes.append(cloned)
 
@@ -260,7 +219,7 @@ class _ReplicateAction(EditAction):
                             section=getattr(el, "section", None),
                             rotation_deg=float(getattr(el, "rotation_deg", 0.0)),
                         )
-                        if _add_to_scene(self.scene, cloned) is not False:
+                        if _add_to_model(self.math_model, cloned) is not False:
                             self.created_elements.append(cloned)
                 elif isinstance(el, Link):
                     ni = node_map.get(getattr(el.node_i, "unique_id", None))
@@ -271,7 +230,7 @@ class _ReplicateAction(EditAction):
                             nj,
                             propname=getattr(el, "propname", "LINK1"),
                         )
-                        if _add_to_scene(self.scene, cloned) is not False:
+                        if _add_to_model(self.math_model, cloned) is not False:
                             self.created_elements.append(cloned)
                 elif isinstance(el, Area):
                     mapped = [node_map.get(getattr(n, "unique_id", None)) for n in el.nodes]
@@ -280,7 +239,7 @@ class _ReplicateAction(EditAction):
                             mapped,
                             thickness=float(getattr(el, "thickness", 0.0)),
                         )
-                        if _add_to_scene(self.scene, cloned) is not False:
+                        if _add_to_model(self.math_model, cloned) is not False:
                             self.created_elements.append(cloned)
 
         total = len(self.all_created)
@@ -293,9 +252,9 @@ class _ReplicateAction(EditAction):
 
     def undo(self) -> None:
         for el in reversed(self.created_elements):
-            _remove_from_scene(self.scene, el)
+            _remove_from_model(self.math_model, el)
         for n in reversed(self.created_nodes):
-            _remove_from_scene(self.scene, n)
+            _remove_from_model(self.math_model, n)
 
 
 class EditController:
@@ -315,25 +274,25 @@ class EditController:
         return getattr(ps, "project", None) if ps is not None else None
 
     @property
-    def scene(self) -> Any:
+    def math_model(self) -> Any:
         proj = self._project()
-        if proj is not None and getattr(proj, "math_model", None) is not None:
+        if proj is not None and proj.math_model is not None:
             return proj.math_model
         return getattr(self._app, "math_model", None)
 
-    def bind_scene(self, scene: Any) -> None:
+    def bind_model(self, model: Any) -> None:
         self.commands.clear()
 
     def _on_result(self, result: CommandResult) -> None:
-        sc = self.scene
+        sc = self.math_model
         if result.geometry_dirty and sc is not None and hasattr(sc, "mark_dirty"):
             sc.mark_dirty()
 
     def _prune_selection(self) -> None:
         eng = getattr(self._app, "engine", None)
-        if eng is None or getattr(eng, "sel_mgr", None) is None or self.scene is None:
+        if eng is None or getattr(eng, "sel_mgr", None) is None or self.math_model is None:
             return
-        all_elems = getattr(self.scene, "all_elements", {}) or {}
+        all_elems = getattr(self.math_model, "all_elements", {}) or {}
         selected = eng.sel_mgr.get_selected()
         valid = [e for e in selected if getattr(e, "unique_id", None) in all_elems]
         if len(valid) != len(selected):
@@ -349,7 +308,7 @@ class EditController:
         add_fn: Callable[[Any], Any],
         remove_fn: Callable[[Any], Any],
     ) -> EditResult:
-        action = _CreateAction(self.scene, element, add_fn, remove_fn)
+        action = _CreateAction(self.math_model, element, add_fn, remove_fn)
         result = self.commands.execute(action)
         return EditResult(
             result.handled,
@@ -359,12 +318,12 @@ class EditController:
         )
 
     def create(self, element_type: str, values: dict[str, Any]) -> EditResult:
-        sc = self.scene
+        sc = self.model
         if sc is None:
             return EditResult(False, message="Aktif model yok")
 
         et = element_type.lower().strip()
-        rem_fn = lambda el: _remove_from_scene(sc, el)
+        rem_fn = lambda el: _remove_from_model(sc, el)
 
         if et == "node":
             from domain.element import Node
@@ -376,7 +335,7 @@ class EditController:
                 label=values.get("label") or None,
                 restraint=values.get("restraint"),
             )
-            add_fn = sc.add_node if hasattr(sc, "add_node") else (lambda el: _add_to_scene(sc, el))
+            add_fn = sc.add_node if hasattr(sc, "add_node") else (lambda el: _add_to_model(sc, el))
             return self.create_element(node, add_fn, rem_fn)
 
         if et == "frame":
@@ -399,7 +358,7 @@ class EditController:
                 rotation_deg=float(values.get("rotation_deg", 0.0)),
                 label=values.get("label") or None,
             )
-            add_fn = sc.add_frame if hasattr(sc, "add_frame") else (lambda el: _add_to_scene(sc, el))
+            add_fn = sc.add_frame if hasattr(sc, "add_frame") else (lambda el: _add_to_model(sc, el))
             return self.create_element(frame, add_fn, rem_fn)
 
         if et == "link":
@@ -417,7 +376,7 @@ class EditController:
                 propname=values.get("propname", "LINK1"),
                 label=values.get("label") or None,
             )
-            add_fn = sc.add_link if hasattr(sc, "add_link") else (lambda el: _add_to_scene(sc, el))
+            add_fn = sc.add_link if hasattr(sc, "add_link") else (lambda el: _add_to_model(sc, el))
             return self.create_element(link, add_fn, rem_fn)
 
         if et == "area":
@@ -431,7 +390,7 @@ class EditController:
                 thickness=float(values.get("thickness", 0.0)),
                 label=values.get("label") or None,
             )
-            add_fn = sc.add_area if hasattr(sc, "add_area") else (lambda el: _add_to_scene(sc, el))
+            add_fn = sc.add_area if hasattr(sc, "add_area") else (lambda el: _add_to_model(sc, el))
             return self.create_element(area, add_fn, rem_fn)
 
         return EditResult(False, message=f"Bilinmeyen tip: {et}")
@@ -450,46 +409,12 @@ class EditController:
         result = self.commands.execute(_UpdateFieldsAction(element, before, after))
         return EditResult(result.handled, element=element, message=result.message)
 
-    def update_inspector(self, element: Any, changes: dict[str, Any]) -> EditResult:
-        if element is None:
-            return EditResult(False, message="Eleman yok")
-
-        from ui.inspector.adapters import element_to_values, values_to_element
-
-        catalog = getattr(getattr(self._app, "project_service", None), "catalog", None)
-        before = _copy_inspector_values(
-            element_to_values(
-                element,
-                analysis_data=getattr(element, "analysis_data", None),
-                catalog=catalog,
-            )
-        )
-        after = _copy_inspector_values(before)
-        after.update(_copy_inspector_values(changes))
-        if before == after:
-            return EditResult(True, element=element, message="Değişiklik yok")
-
-        def apply_values(target: Any, values: dict[str, Any]) -> None:
-            values_to_element(
-                target,
-                values,
-                analysis_data=getattr(target, "analysis_data", None),
-                catalog=catalog,
-            )
-
-        result = self.commands.execute(
-            _UpdateInspectorValuesAction(
-                element, before, after, apply_values, changed_count=len(changes)
-            )
-        )
-        return EditResult(result.handled, element=element, message=result.message)
-
     def delete(self, elements: Any) -> EditResult:
         if not elements:
             return EditResult(False, message="Eleman yok")
         if not isinstance(elements, (list, tuple)):
             elements = [elements]
-        action = _DeleteAction(self.scene, list(elements))
+        action = _DeleteAction(self.math_model, list(elements))
         result = self.commands.execute(action)
         if action.deleted:
             self._prune_selection()
@@ -538,7 +463,7 @@ class EditController:
         return EditResult(result.handled, message=result.message)
 
     def replicate(self, elements, dx, dy, dz, count=1, select_created=True) -> EditResult:
-        from .transform_math import translation
+        from app.commands.transform_math import translation
 
         count = max(1, int(count))
         xforms = [translation(dx * k, dy * k, dz * k) for k in range(1, count + 1)]
@@ -557,8 +482,8 @@ class EditController:
         return EditResult(result.handled, message=result.message)
 
     def transform(self, elements: Any, fn, label: str = "Taşı") -> EditResult:
-        from .transform_actions import _MoveNodesAction
-        from .transform_math import collect_movables
+        from app.commands.transform_actions import _MoveNodesAction
+        from app.commands.transform_math import collect_movables
 
         if not elements:
             return EditResult(False, message="Seçili eleman yok")
@@ -568,7 +493,7 @@ class EditController:
         if not targets:
             return EditResult(False, message="Dönüştürülecek nokta bulunamadı")
         try:
-            action = _MoveNodesAction(self.scene, targets, fn, label)
+            action = _MoveNodesAction(self.math_model, targets, fn, label)
         except ValueError as exc:
             return EditResult(False, message=str(exc))
         if action.is_noop:
@@ -583,13 +508,13 @@ class EditController:
         select_created: bool = True,
         label: str = "Kopyala",
     ) -> EditResult:
-        from .transform_actions import _CloneAction
+        from app.commands.transform_actions import _CloneAction
 
         if not elements:
             return EditResult(False, message="Seçili eleman yok")
         if not isinstance(elements, (list, tuple)):
             elements = [elements]
-        action = _CloneAction(self.scene, list(elements), list(xforms), label)
+        action = _CloneAction(self.math_model, list(elements), list(xforms), label)
         result = self.commands.execute(action)
         created = action.all_created
         eng = getattr(self._app, "engine", None)

@@ -16,8 +16,10 @@ from domain.definition import (
     AreaSection, AutoSeismicTSC2018, ComboItem, ConstraintDefinition,
     LinkProp, LinkPropLinear, LoadCase, LoadCombination, LoadPattern,
     Material, ModalCase, ResponseSpectrumCase, Section, SectionCut,
-    SpectrumFunction, StoryDefinition,
+    SpectrumFunction,
 )
+from domain.grid import Grid
+from domain.story import StoryDefinition
 from logging_config import CadLogger
 from tools.section_checks import analytical_pipe_section, analytical_properties
 from tools.section_preview import draw_section_preview

@@ -1,6 +1,6 @@
 # render/presentation_renderer.py
 from __future__ import annotations
-from utils.geometry_utils import get_plane_frame
+from utils.geometry_utils import get_plane_frame, frame_local_axes, centroid
 
 import ctypes
 import math
@@ -438,7 +438,7 @@ class PresentationRenderer:
                     continue
                 if only_sel and not getattr(f, "is_selected", False):
                     continue
-                _emit(f.get_local_axes(), f.get_midpoint())
+                _emit(frame_local_axes(f), centroid(f))
 
             for a in math_model.areas.values():
                 if not getattr(a, "is_visible", True) or getattr(a, "show_axes_override", None) is False:

@@ -86,17 +86,33 @@ class WindManager:
         scene = eng.math_model if eng else project.math_model
         if scene is None:
             return
-        points, polygons, wind_config = WindSceneAdapter.build_inputs(project)
+
+        all_polys = list(project.math_model.polygons.values())
+        if not all_polys:
+            self._wind_status = "Polygon yok — rüzgar analizi yapılamaz."
+            return
+
+        points, polygons, wind_config = WindSceneAdapter.build_inputs_for_polygons(
+            project, all_polys,
+        )
+        if not points or not polygons:
+            self._wind_status = "Geçerli polygon/nokta yok."
+            return
+
         self._wind_generation += 1
         generation = self._wind_generation
         self._wind_status = "Rüzgar analizi çalışıyor..."
 
         def analyze() -> None:
-            zones, engine_data = WindSceneAdapter.analyze(
-                points, polygons, wind_config, direction,
-            )
-            self._wind_queue.put(("done", generation, project, scene, direction_key,
-                                  direction, zones, engine_data))
+            try:
+                zones, engine_data = WindSceneAdapter.analyze(
+                    points, polygons, wind_config, direction,
+                )
+                self._wind_queue.put(("done", generation, project, scene, direction_key,
+                                    direction, zones, engine_data))
+            except Exception as e:
+                self._wind_queue.put(("error", generation, project, scene,
+                                    direction_key, direction, str(e)))
 
         threading.Thread(target=analyze, daemon=True).start()
 

@@ -8,7 +8,7 @@ from imgui_bundle import imgui
 
 import app.commands as cmd
 from core.units import Dimension, UnitSystem, convert_value, unit_change_event
-from domain.definition import StoryDefinition
+from domain.story import StoryDefinition, SEISMIC_ROLE_SUPERSTRUCTURE
 from domain.grid import Grid, ObliqueAxis
 from ui.base.panel_base import PanelBase
 from app.settings.categories import Category
@@ -40,10 +40,12 @@ class GridPanel(PanelBase):
         self._last_unit: str | None = None
         self._status_msg: str = ""
         unit_change_event.subscribe(self._on_unit_event)
-        self._story_form: dict[str, Any] = {
+        self._story_form = {
             "name": "",
             "height": self._default_story_height(),
             "sync_z": True,
+            "seismic_role": SEISMIC_ROLE_SUPERSTRUCTURE,
+            "is_rigid_basement": False,
         }
 
     # ------------------------------------------------------------------
@@ -388,20 +390,8 @@ class GridPanel(PanelBase):
         return stories
 
     def _make_story_obj(self, name: str, elevation: float, height: float):
-        p = self._resolve_project()
-        factory = getattr(p, "create_story", None) or getattr(p, "add_story", None)
-        if callable(factory):
-            try:
-                res = factory(name=name, elevation=elevation, height=height)
-                if res is not None:
-                    return res
-            except TypeError:
-                pass
-        try:
-            return StoryDefinition(name=name, elevation=elevation, height=height)
-        except Exception:
-            from types import SimpleNamespace
-            return SimpleNamespace(name=name, elevation=elevation, height=height)
+        
+        return StoryDefinition(name=name, elevation=elevation, height=height)
 
     def _add_story(self) -> None:
         container = self._stories_container()
@@ -410,21 +400,32 @@ class GridPanel(PanelBase):
         stories = self._sorted_stories()
         f = self._story_form
         h = max(0.0, float(f["height"]))
+        if h <= 0:
+            self._status_msg = "Hata: Kat yüksekliği pozitif olmalı."
+            return
+
         if stories:
             top = stories[-1]
-            top_elev = float(getattr(top, "elevation", 0.0))
-            top_h = float(getattr(top, "height", 0.0)) or h
-            elev = top_elev + top_h
+            elev = float(getattr(top, "elevation", 0.0)) + float(getattr(top, "height", 0.0))
         else:
-            elev = 0.0
+            # İlk kat: zemin 0'dan başlar, üst kot = height
+            elev = h
 
         name = f["name"].strip() or f"Kat {len(stories) + 1}"
-        st = self._make_story_obj(name=name, elevation=elev, height=h)
+        role = f.get("seismic_role", "superstructure")
+
+        
+        st = StoryDefinition(
+            name=name,
+            elevation=elev,
+            height=h,
+            seismic_role=role,
+            is_rigid_basement=bool(f.get("is_rigid_basement", False)),
+        )
 
         if isinstance(container, dict):
-            if getattr(st, "name", name) not in container:
-                container[getattr(st, "name", name)] = st
-        elif isinstance(container, list) and st not in container:
+            container[st.name] = st
+        elif isinstance(container, list):
             container.append(st)
 
         if f.get("sync_z", True):
@@ -433,7 +434,7 @@ class GridPanel(PanelBase):
         f["name"] = ""
         self._reset_draft()
         self._commit()
-        self._status_msg = f"'{name}' eklendi (Kot: {elev:g} {self.length_unit})."
+        self._status_msg = f"'{name}' eklendi (Kot: {elev:g}, h: {h:g}, rol: {role})."
 
     def _remove_story(self, st: Any) -> None:
         container = self._stories_container()
@@ -454,31 +455,44 @@ class GridPanel(PanelBase):
         g = self.grid
         if g is None:
             return
+        # İlk Z kotu yoksa Base (0.0) ekle
+        if not g.z_coords:
+            g.z_coords = [0.0]
+            g.z_labels = ["Base"]
         if any(abs(z - elev) <= 1e-6 for z in g.z_coords):
             return
         coords = list(g.z_coords) + [elev]
         labels = list(g.z_labels) + [label]
         g.z_coords, g.z_labels = self._paired_sorted(coords, labels, "Z")
+        g.invalidate_axes()
 
     def _sync_stories_from_z_grid(self) -> None:
         g = self.grid
         container = self._stories_container()
-        if g is None or container is None or not g.z_coords:
+        if g is None or container is None or len(g.z_coords) < 2:
+            self._status_msg = "En az 2 Z kotu gerekli (Base + kat)."
             return
+
         zs, zn = self._paired_sorted(g.z_coords, g.z_labels, "K")
         existing = self._sorted_stories()
         added = 0
-        for i, (z, lbl) in enumerate(zip(zs, zn)):
+
+        # zs[0] = Base (zemin) — atla; zs[1:] = kat üst kotları
+        from domain.story import StoryDefinition
+        for i in range(1, len(zs)):
+            z = zs[i]
             if any(abs(float(getattr(s, "elevation", 0.0)) - z) <= 1e-6 for s in existing):
                 continue
-            next_z = zs[i + 1] if i + 1 < len(zs) else (z + self._default_story_height())
-            h = max(0.0, next_z - z)
-            st = self._make_story_obj(name=lbl, elevation=z, height=h)
+            # height = mevcut kot - önceki kot
+            h = max(0.0, z - zs[i - 1])
+            lbl = zn[i] if i < len(zn) else f"Kat {i}"
+            st = StoryDefinition(name=lbl, elevation=z, height=h)
             if isinstance(container, dict):
                 container[lbl] = st
             elif isinstance(container, list):
                 container.append(st)
             added += 1
+
         self._commit()
         self._status_msg = f"Z akslarından {added} yeni kat üretildi."
 
@@ -491,28 +505,60 @@ class GridPanel(PanelBase):
         imgui.text_colored(imgui.ImVec4(0.75, 0.88, 1.0, 1.0), f"Katlar (Story) — Toplam: {len(stories)}")
 
         # Yeni kat ekleme satırı
+        from domain.story import SEISMIC_ROLES, SEISMIC_ROLE_LABELS, SEISMIC_ROLE_SUPERSTRUCTURE
+
         sf = self._story_form
-        imgui.set_next_item_width(95)
+        imgui.set_next_item_width(90)
         _, sf["name"] = imgui.input_text_with_hint("##st_new_name", f"Kat {len(stories) + 1}", sf["name"], 32)
         imgui.same_line()
-        imgui.set_next_item_width(95)
+        imgui.set_next_item_width(80)
         _, sf["height"] = imgui.input_float(f"h ({u})##st_new_h", sf["height"], step=step, format="%.0f")
+        imgui.same_line()
+        imgui.set_next_item_width(95)
+        role_labels = [SEISMIC_ROLE_LABELS.get(r, r) for r in SEISMIC_ROLES]
+        cur_role = sf.get("seismic_role", SEISMIC_ROLE_SUPERSTRUCTURE)
+        role_idx = SEISMIC_ROLES.index(cur_role) if cur_role in SEISMIC_ROLES else 0
+        ch_r, new_idx = imgui.combo("##st_role", role_idx, role_labels)
+        if ch_r:
+            sf["seismic_role"] = SEISMIC_ROLES[new_idx]
         imgui.same_line()
         if imgui.button("+ Ekle##st_add"):
             self._add_story()
+
+        # Rijit bodrum checkbox — sadece bodrum seçiliyse
+        if sf.get("seismic_role") == "basement":
+            imgui.same_line()
+            _, sf["is_rigid_basement"] = imgui.checkbox(
+                "Rijit##st_rigid", sf.get("is_rigid_basement", False)
+            )
 
         _, sf["sync_z"] = imgui.checkbox("Z aksına da ekle", sf["sync_z"])
         imgui.same_line()
         if imgui.small_button("Z→Kat Üret##z2st"):
             self._sync_stories_from_z_grid()
-
+        imgui.same_line()
+        if imgui.small_button("Height'ları Yeniden Hesapla##recalc_heights"):
+            g = self.grid
+            zs, zn = self._paired_sorted(g.z_coords, g.z_labels, "K")
+            for i in range(1, len(zs)):
+                z = zs[i]
+                h = max(0.0, z - zs[i - 1])
+                for s in self._sorted_stories():
+                    if abs(float(getattr(s, "elevation", 0.0)) - z) <= 1e-6:
+                        s.height = h
+                        break
+            self._commit()
+            self._status_msg = "Kat yükseklikleri Z kotlarından yeniden hesaplandı."
         # Kat listesi tablosu
+        from domain.story import SEISMIC_ROLE_LABELS, SEISMIC_ROLE_SUPERSTRUCTURE
+
         if stories:
             tbl_h = min(155, 28 + len(stories) * 26)
-            if imgui.begin_table("##story_plane_tbl", 4, tflags, imgui.ImVec2(0, tbl_h)):
+            if imgui.begin_table("##story_plane_tbl", 5, tflags, imgui.ImVec2(0, tbl_h)):
                 imgui.table_setup_column("Kat", imgui.TableColumnFlags_.width_stretch)
-                imgui.table_setup_column(f"Kot ({u})", imgui.TableColumnFlags_.width_fixed, 75.0)
-                imgui.table_setup_column(f"h ({u})", imgui.TableColumnFlags_.width_fixed, 65.0)
+                imgui.table_setup_column(f"Kot ({u})", imgui.TableColumnFlags_.width_fixed, 70.0)
+                imgui.table_setup_column(f"h ({u})", imgui.TableColumnFlags_.width_fixed, 60.0)
+                imgui.table_setup_column("Rol", imgui.TableColumnFlags_.width_fixed, 75.0)
                 imgui.table_setup_column("İşlem", imgui.TableColumnFlags_.width_fixed, 68.0)
                 imgui.table_headers_row()
 
@@ -520,6 +566,7 @@ class GridPanel(PanelBase):
                     sname = str(getattr(st, "name", f"K{idx+1}"))
                     elev = float(getattr(st, "elevation", 0.0))
                     h_val = float(getattr(st, "height", 0.0))
+                    role = getattr(st, "seismic_role", SEISMIC_ROLE_SUPERSTRUCTURE)
 
                     imgui.table_next_row()
                     imgui.push_id(f"st_row_{idx}_{sname}")
@@ -543,6 +590,9 @@ class GridPanel(PanelBase):
                         self._commit()
 
                     imgui.table_set_column_index(3)
+                    imgui.text(SEISMIC_ROLE_LABELS.get(role, role)[:10])
+
+                    imgui.table_set_column_index(4)
                     if imgui.small_button("Plan"):
                         self._open_plane_viewport("XY", float(getattr(st, "elevation", elev)), hint=f"Plan_{sname}")
                     imgui.same_line()
@@ -678,6 +728,9 @@ class GridPanel(PanelBase):
         p = self._resolve_project()
         if p is not None and getattr(p, "scene", None) is not None:
             p.scene.mark_dirty()
+        g = self.grid
+        if g is not None:
+            g.invalidate_axes()
 
     @staticmethod
     def _f(v: float) -> str:

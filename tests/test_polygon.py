@@ -12,7 +12,7 @@ import numpy as np
 from app.cad_app import CadApp
 import app.commands as cmd
 from domain.element import Polygon
-from ui.widgets.polygon_2d_view import Polygon2DView
+from ui.panels.polygon_2d_view import Polygon2DView
 from assets.themes import _apply_dark_theme, _load_fonts
 from tests.helpers import HeadlessEngineStub
 

@@ -8,14 +8,14 @@ import copy
 import math
 from typing import Any
 
-from .base import CommandResult, EditAction
+from app.commands.base import CommandResult, EditAction
 from domain.element import Point, Line, Polygon, Solid ,Area, Frame, Link, Node
-from .edit_controller import (
+from app.commands.edit_controller import (
     _add_to_scene,
     _remove_from_scene,
     _restore_to_scene,
 )
-from .transform_math import Vec3, Xform, collect_movables
+from app.commands.transform_math import Vec3, Xform, collect_movables
 
 
 def _xyz(obj: Any) -> Vec3:
@@ -143,12 +143,12 @@ class _CloneAction(EditAction):
             for n in nodes:
                 x, y, z = fn((float(n.x), float(n.y), float(n.z)))
                 cloned = Node(point=Point(x, y, z), restraint=copy.copy(getattr(n, "restraint", None)))
-                if _add_to_scene(self.scene, cloned) is not False:
+                if _add_to_model(self.math_model, cloned) is not False:
                     node_map[n.unique_id] = cloned
                     self.created_nodes.append(cloned)
             for el in members:
                 cloned = _clone_member(el, node_map)
-                if cloned is not None and _add_to_scene(self.scene, cloned) is not False:
+                if cloned is not None and _add_to_model(self.math_model, cloned) is not False:
                     self.created_elements.append(cloned)
         total = len(self.all_created)
         msg = (
@@ -167,9 +167,9 @@ class _CloneAction(EditAction):
 
     def undo(self) -> None:
         for el in reversed(self.created_elements):
-            _remove_from_scene(self.scene, el)
+            _remove_from_model(self.math_model, el)
         for n in reversed(self.created_nodes):
-            _remove_from_scene(self.scene, n)
+            _remove_from_model(self.math_model, n)
 
     def redo(self) -> CommandResult:
         for n in self.created_nodes:

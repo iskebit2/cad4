@@ -1,7 +1,8 @@
 # core/camera_controller.py
-import glfw
+from __future__ import annotations
 
-from core.input_manager import LEFT, RIGHT, MIDDLE
+from core.input_codes import Key
+from core.input_manager import LEFT, MIDDLE, RIGHT
 
 
 class CameraController:
@@ -11,7 +12,6 @@ class CameraController:
         self.is_active = True
         self._middle_mode = None
 
-    # --------------------------------------------------------------
     def _active_camera(self):
         vm = getattr(self.engine, "viewport_manager", None)
         if vm is not None:
@@ -24,7 +24,6 @@ class CameraController:
         vm = getattr(self.engine, "viewport_manager", None)
         return vm.active if vm is not None else None
 
-    # --------------------------------------------------------------
     def handle_click(self, x, y, button) -> bool:
         if not self.is_active:
             return False
@@ -72,7 +71,7 @@ class CameraController:
         cam = self._active_camera()
         if cam._is_2d_locked():
             if self._middle_mode == "orbit":
-                cam.pan(dx, dy)   # orbit yerine pan
+                cam.pan(dx, dy)
                 eng.clear_hover()
                 return True
             if eng.input.state.buttons.get(LEFT) and eng.input.is_shift():
@@ -106,7 +105,7 @@ class CameraController:
     def handle_key(self, key, mods) -> bool:
         if not self.is_active:
             return False
-        if key == glfw.KEY_ESCAPE:
+        if key == Key.ESCAPE:
             self._on_escape()
             return True
         return False
@@ -124,12 +123,10 @@ class CameraController:
 
         ctrl = eng.input.is_ctrl()
 
-        # 1. Öncelik: Ekranda zaten yakalanmış (hover/snap) eleman varsa doğrudan onu seç
         element = getattr(eng, "hover_element", None)
         if element is None and getattr(eng, "hover_id", 0) > 0:
             element = eng._find_element(eng.hover_id)
 
-        # 2. Fallback: Henüz hover güncellenmediyse viewport pick buffer'dan oku
         if element is None:
             pick_pass = getattr(eng, "pick_pass", None)
             if pick_pass is not None:
@@ -140,7 +137,6 @@ class CameraController:
                 eng.sel_mgr.clear()
             return
 
-        # ★ visible_ids kontrolü — O(1)
         if vp.visible_ids is not None and element.unique_id not in vp.visible_ids:
             return
 

@@ -25,7 +25,6 @@ DENSITY_CONCRETE = 2.50e-9   # ton/mm³ = 2500 kg/m³
 DENSITY_ALUMINUM = 2.70e-9   # ton/mm³ = 2700 kg/m³
 DENSITY_TIMBER   = 0.60e-9   # ton/mm³ =  600 kg/m³
 
-# Yardımcı: ton/mm³ → kg/mm³
 TON_PER_MM3_TO_KG_PER_MM3 = 1000.0
 
 
@@ -50,7 +49,6 @@ MASS_TO_KG: dict[str, float] = {
     "g": 1e-3, "lb": 0.45359237, "kip": 453.59237,
 }
 
-# Mutlak sıcaklık: °C = (v - b) * a
 TEMP_FACTOR: dict[str, tuple[float, float]] = {
     "C": (1.0, 0.0),
     "F": (5.0 / 9.0, 32.0),
@@ -64,6 +62,7 @@ class Dimension(Enum):
     LENGTH = "L"
     FORCE = "F"
     STRESS = "F/L²"
+    PRESSURE = "F/L²"       # AREA_LOAD / STRESS ile aynı boyut (alias)
     AREA = "L²"
     I3 = "L³"
     I4 = "L⁴"
@@ -96,11 +95,6 @@ class UnitSystem(Enum):
 
     @classmethod
     def from_sap(cls, s: str | None) -> UnitSystem:
-        """SAP2000 CurrUnits string → UnitSystem.
-
-        v25:  "Tonf, m, C"
-        v10:  "Ton. m. C"   (nokta + boşluk ayraç; "Ton" = "tonf")
-        """
         raw = (s or "N, mm, C").strip()
         if not raw:
             return cls.N_MM
@@ -131,14 +125,11 @@ class UnitSystem(Enum):
 
     @staticmethod
     def _normalize_v10(raw: str) -> str:
-        """v10 `Ton. m. C` → `Tonf, m, C`."""
         s = raw.strip()
         if "." in s and "," not in s:
             s = ", ".join(p.strip() for p in s.split(".") if p.strip())
         tokens = [t.strip() for t in s.split(",")]
-        out = []
-        for t in tokens:
-            out.append("tonf" if t.lower() == "ton" else t)
+        out = ["tonf" if t.lower() == "ton" else t for t in tokens]
         return ", ".join(out)
 
     @property
@@ -152,6 +143,44 @@ class UnitSystem(Enum):
     @property
     def temp_unit(self) -> str:
         return self.value.split(",")[2].strip()
+
+
+# Yük girişi / GUI görüntüleme için standart önerilen sistemler
+DEFAULT_LOAD_DISPLAY_UNIT = UnitSystem.KN_M
+LOAD_DISPLAY_UNITS: tuple[UnitSystem, ...] = (
+    UnitSystem.KN_M,
+    UnitSystem.KGF_M,
+    UnitSystem.TONF_M,
+    UnitSystem.N_MM,
+)
+
+
+def unit_label(dim: Dimension, sys: UnitSystem) -> str:
+    """GUI etiketleri ve tablo başlıkları için okunaklı birim metni üretir.
+
+    Örn: unit_label(Dimension.LINE_LOAD, UnitSystem.KN_M) -> "kN/m"
+         unit_label(Dimension.AREA_LOAD, UnitSystem.N_MM) -> "N/mm²"
+    """
+    f = sys.force_unit
+    l = sys.length_unit
+    t = sys.temp_unit
+    labels = {
+        Dimension.LENGTH: l,
+        Dimension.FORCE: f,
+        Dimension.STRESS: f"{f}/{l}²",
+        Dimension.PRESSURE: f"{f}/{l}²",
+        Dimension.AREA_LOAD: f"{f}/{l}²",
+        Dimension.LINE_LOAD: f"{f}/{l}",
+        Dimension.WEIGHT_DENSITY: f"{f}/{l}³",
+        Dimension.AREA: f"{l}²",
+        Dimension.I3: f"{l}³",
+        Dimension.I4: f"{l}⁴",
+        Dimension.I6: f"{l}⁶",
+        Dimension.MOMENT: f"{f}·{l}",
+        Dimension.TEMP: f"°{t}",
+        Dimension.THERMAL_EXP: f"1/°{t}",
+    }
+    return labels.get(dim, dim.value)
 
 
 # ============================================================================
@@ -177,11 +206,11 @@ def factor(dim: Dimension, from_sys: UnitSystem, to_sys: UnitSystem) -> float:
     force_ratio = F_f / F_t
     length_ratio = L_f / L_t
 
-    if dim == Dimension.LENGTH or dim == Dimension.ACCEL:
+    if dim in (Dimension.LENGTH, Dimension.ACCEL):
         return length_ratio
     if dim == Dimension.FORCE:
         return force_ratio
-    if dim == Dimension.STRESS or dim == Dimension.AREA_LOAD:
+    if dim in (Dimension.STRESS, Dimension.PRESSURE, Dimension.AREA_LOAD):
         return force_ratio / length_ratio**2
     if dim == Dimension.AREA:
         return length_ratio**2
@@ -191,9 +220,9 @@ def factor(dim: Dimension, from_sys: UnitSystem, to_sys: UnitSystem) -> float:
         return length_ratio**4
     if dim == Dimension.I6:
         return length_ratio**6
-    if dim == Dimension.MOMENT or dim == Dimension.MASS_INERTIA:
+    if dim in (Dimension.MOMENT, Dimension.MASS_INERTIA):
         return force_ratio * length_ratio
-    if dim == Dimension.MASS or dim == Dimension.LINE_LOAD:
+    if dim in (Dimension.MASS, Dimension.LINE_LOAD):
         return force_ratio / length_ratio
     if dim == Dimension.MASS_DENSITY:
         return force_ratio / length_ratio**4
@@ -204,19 +233,15 @@ def factor(dim: Dimension, from_sys: UnitSystem, to_sys: UnitSystem) -> float:
     return 1.0
 
 
-def convert_value(dim, value, from_sys, to_sys):
+def convert_value(dim: Dimension | None, value: Any, from_sys: UnitSystem, to_sys: UnitSystem) -> Any:
     if dim is None or value is None or from_sys == to_sys:
         return value
-    # ★ numpy array desteği
     if hasattr(value, "dtype") and hasattr(value, "shape"):
         try:
             import numpy as np
             return np.asarray(value, dtype=float) * factor(dim, from_sys, to_sys)
         except Exception:
-            logger.info(
-                "[Units] convert_value(%s, ndarray) → dönüştürülemedi",
-                dim,
-            )
+            logger.info("[Units] convert_value(%s, ndarray) → dönüştürülemedi", dim)
             return value
     if isinstance(value, (tuple, list)):
         return type(value)(convert_value(dim, v, from_sys, to_sys) for v in value)
@@ -225,6 +250,29 @@ def convert_value(dim, value, from_sys, to_sys):
     except (TypeError, ValueError):
         logger.info("[Units] convert_value(%s, %r) → dönüştürülemedi", dim, value)
         return value
+
+
+# ============================================================================
+# YÜK DÖNÜŞÜM KÖPRÜSÜ (GUI / Veri -> Proje Birimi)
+# ============================================================================
+def load_to_project(
+    value: Any,
+    dim: Dimension,
+    project_unit: UnitSystem,
+    src_unit: UnitSystem = DEFAULT_LOAD_DISPLAY_UNIT,
+) -> Any:
+    """GUI veya kN-m veri dosyasından gelen yük değerini proje birimine çevirir."""
+    return convert_value(dim, value, src_unit, project_unit)
+
+
+def load_from_project(
+    value: Any,
+    dim: Dimension,
+    project_unit: UnitSystem,
+    display_unit: UnitSystem = DEFAULT_LOAD_DISPLAY_UNIT,
+) -> Any:
+    """Proje birimindeki yük değerini GUI'de göstermek için display_unit'e çevirir."""
+    return convert_value(dim, value, project_unit, display_unit)
 
 
 # ============================================================================
@@ -247,7 +295,8 @@ class UnitChangeEvent:
 
 unit_change_event = UnitChangeEvent()
 
-def _convert_grid_lines(project, from_sys, to_sys) -> int:
+
+def _convert_grid_lines(project, from_sys: UnitSystem, to_sys: UnitSystem) -> int:
     count = 0
     for gl in getattr(project, "grid_lines", []):
         if isinstance(gl, dict) and "ordinate" in gl and gl["ordinate"] is not None:
@@ -257,11 +306,13 @@ def _convert_grid_lines(project, from_sys, to_sys) -> int:
             count += 1
     return count
 
+
 # ============================================================================
 # PROJE DÖNÜŞÜMÜ
 # ============================================================================
 def ensure_nmm(project, *, reason: str = "analysis") -> int:
     return convert_project_units(project, UnitSystem.N_MM, reason=reason)
+
 
 def convert_project_units(
     project, target: UnitSystem, *, reason: str = "",
@@ -301,7 +352,12 @@ def _collect_schema(cls) -> dict[str, Dimension | None]:
 
 
 def _walk_convert(root: Any, from_sys: UnitSystem, to_sys: UnitSystem) -> int:
-    """Ağacı derinlemesine gez, __unit_schema__ olan her nesneyi dönüştür."""
+    """Ağacı derinlemesine gez, __unit_schema__ olan her nesneyi dönüştür.
+
+    Eğer bir alt nesnenin kendi `unit_system` alanı (örn. WindLoadSpec, SnowLoadSpec)
+    proje biriminden farklı olarak tanımlanmışsa, o nesneyi kendi yerel biriminden
+    hedefe çevirip `unit_system` alanını günceller.
+    """
     seen: set[int] = set()
     count = 0
 
@@ -318,8 +374,14 @@ def _walk_convert(root: Any, from_sys: UnitSystem, to_sys: UnitSystem) -> int:
 
         schema = _collect_schema(type(obj))
         if schema:
-            for field_path, dim in schema.items():
-                count += _convert_field(obj, field_path, dim, from_sys, to_sys)
+            # Nesne kendi unit_system'ini taşıyorsa onu kaynak kabul et
+            obj_unit = obj.__dict__.get("unit_system") if hasattr(obj, "__dict__") else None
+            local_from = obj_unit if isinstance(obj_unit, UnitSystem) else from_sys
+            if local_from != to_sys:
+                for field_path, dim in schema.items():
+                    count += _convert_field(obj, field_path, dim, local_from, to_sys)
+                if isinstance(obj_unit, UnitSystem) and obj is not root:
+                    obj.__dict__["unit_system"] = to_sys
 
         if isinstance(obj, dict):
             for v in obj.values():
@@ -341,11 +403,6 @@ def _convert_field(
     obj, field_path: str, dim: Dimension | None,
     from_sys: UnitSystem, to_sys: UnitSystem,
 ) -> int:
-    """obj.field_path (nested, a.b.c) alanını dönüştür.
-
-    __dict__ doğrudan yaz → @property setter (mark_dirty) tetiklenmez.
-    dict path'i desteklenir. Tuple/list değerler convert_value'da ele alınır.
-    """
     if dim is None:
         return 0
 
@@ -385,5 +442,4 @@ def _convert_field(
 # DOĞRULAMA (opsiyonel)
 # ============================================================================
 def validate_project_units(project, original_system: UnitSystem) -> list[str]:
-    """Roundtrip doğrulaması için stub."""
     return []

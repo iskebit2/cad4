@@ -706,7 +706,6 @@ class FrameBaseLoadRecord:
     def __post_init__(self):
         self.frame_id = int(self.frame_id)
 
-
 @dataclass
 class LoadManager:
     wind_zones: dict[str, list[Any]] = field(default_factory=dict)
@@ -860,13 +859,6 @@ class ReportManager:
 
     def clear(self) -> None:
         self.reports.clear()
-
-
-@dataclass
-class AnalysisManager:
-    wind: Any = None
-    snow: Any = None
-    seismic: Any = None
 
 
 @dataclass
@@ -1306,16 +1298,22 @@ class SpectrumFunction:
             return
         self.generate_tbdy2018_points()
 
-    def generate_tbdy2018_points(self, num_points: int = 200):
+    def generate_tbdy2018_points(self, num_points: int = 200) -> None:
         self.fs, self.f1 = get_tsc2018_site_coefficients(self.ss, self.s1, self.site_class)
         sds, sd1 = self.ss * self.fs, self.s1 * self.f1
         ta = 0.2 * (sd1 / sds) if sds > 0 else 0.0
         tb = (sd1 / sds) if sds > 0 else 0.0
+
+        t_max = max(self.tl + 2.0, 8.0)
+        dt = t_max / num_points
+        periods = {round(i * dt, 4) for i in range(num_points + 1)}
+        for corner in (0.0, ta, tb, self.tl):
+            if 0.0 <= corner <= t_max:
+                periods.add(round(corner, 4))
+
         self.points.clear()
-        dt = max(self.tl + 2.0, 8.0) / num_points
-        for i in range(num_points + 1):
-            t = i * dt
-            if 0 <= t < ta:
+        for t in sorted(periods):
+            if 0.0 <= t < ta:
                 sae = (0.4 + 0.6 * (t / ta)) * sds if ta > 0 else sds
             elif ta <= t <= tb:
                 sae = sds
@@ -1323,9 +1321,13 @@ class SpectrumFunction:
                 sae = sd1 / t
             else:
                 sae = (sd1 * self.tl) / (t ** 2)
-            ra = ((self.d_coeff + (self.r_coeff / self.i_coeff - self.d_coeff) * (t / tb))
-                  if t < tb and tb > 0 else self.r_coeff / self.i_coeff)
-            self.points.append((round(t, 4), round(sae / ra if ra > 0 else sae, 6)))
+
+            ra = (
+                self.d_coeff + (self.r_coeff / self.i_coeff - self.d_coeff) * (t / tb)
+                if (t < tb and tb > 0)
+                else (self.r_coeff / self.i_coeff)
+            )
+            self.points.append((t, round(sae / ra if ra > 0 else sae, 6)))
 
     def get_sa(self, period: float) -> float:
         if not self.points:
@@ -1342,13 +1344,28 @@ class SpectrumFunction:
         return 0.0
 
     @classmethod
-    def from_tsc2018(cls, name: str, ss: float, s1: float, site_class: str = "ZC"):
+    def from_tsc2018(
+        cls,
+        name: str,
+        ss: float,
+        s1: float,
+        site_class: str = "ZC",
+        *,
+        r_coeff: float = 1.0,
+        d_coeff: float = 1.0,
+        i_coeff: float = 1.0,
+        tl: float = 6.0,
+    ) -> "SpectrumFunction":
         return cls(
             name=name,
             source_type=SpectrumSourceType.TSC_2018,
             ss=ss,
             s1=s1,
+            tl=tl,
             site_class=site_class,
+            r_coeff=r_coeff,
+            d_coeff=d_coeff,
+            i_coeff=i_coeff,
         )
 
 
@@ -1555,58 +1572,6 @@ class SteelMemberSpec:
         "lbx": Dimension.LENGTH,
         "lby": Dimension.LENGTH,
     }
-
-@dataclass
-class StoryDefinition:
-    name: str = ""
-    elevation: float = 0.0
-    height: float = 0.0
-    is_master: bool = False
-    similar_to: str = "None"
-    splice_story: bool = False
-    splice_height: float = 0.0
-    is_roof: bool = False
-    is_mezzanine: bool = False
-    is_basement: bool = False
-    section_cut_name: str = ""
-    diaphragm_name: str = ""
-
-    __unit_schema__ = {
-        "elevation": Dimension.LENGTH,
-        "height": Dimension.LENGTH,
-        "splice_height": Dimension.LENGTH,
-    }
-
-    @property
-    def bottom_elevation(self) -> float:
-        return float(self.elevation) - float(self.height)
-
-    def to_ucs(self):
-        from viewport.viewport import ViewUCS
-        return ViewUCS.global_xy(float(self.elevation))
-
-    def to_view_volume(
-        self,
-        u_min: float | None = None,
-        u_max: float | None = None,
-        v_min: float | None = None,
-        v_max: float | None = None,
-        top_margin: float = 200.0,
-        bottom_margin: float = 100.0,
-        mode=None,
-    ):
-        from viewport.viewport import ViewVolume, VolumeClipMode
-        d_minus = max(float(self.height), 0.0) + max(float(bottom_margin), 0.0)
-        d_plus = max(float(top_margin), 0.0)
-        return ViewVolume(
-            u_min=u_min,
-            u_max=u_max,
-            v_min=v_min,
-            v_max=v_max,
-            depth_minus=d_minus,
-            depth_plus=d_plus,
-            mode=mode if mode is not None else VolumeClipMode.STRICT,
-        )
     
 @dataclass
 class ProjectConfig:
@@ -1615,3 +1580,175 @@ class ProjectConfig:
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
     timber: TimberConfig = field(default_factory=TimberConfig)
     steel: SteelConfig = field(default_factory=SteelConfig)
+
+# ============================================================================
+# ANALİZ SONUÇ & YÖNETİM MODELLERİ (domain/definition.py)
+# ============================================================================
+
+@dataclass
+class AnalysisSettings:
+    """Çözücü (Solver) çalışma ayarları."""
+    run_static: bool = True
+    run_modal: bool = True
+    run_spectral: bool = False
+    run_p_delta: bool = False
+    use_shear_deform: bool = True
+    recover_frame_forces: bool = True
+    recover_area_forces: bool = True
+    n_modes: int = 12
+    live_load_mass_factor: float = 0.3
+    include_design_combos: bool = True
+    solver_tol: float = 1e-9
+    max_iter: int = 50
+
+
+@dataclass
+class StaticCaseResult:
+    """Tek bir statik yük durumu veya kombinasyonu için çözüm çıktısı."""
+    case_name: str
+    displacements: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    reactions: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    applied_forces: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    node_displacements: dict[str, np.ndarray] = field(default_factory=dict)
+    node_reactions: dict[str, np.ndarray] = field(default_factory=dict)
+    sum_F: np.ndarray = field(default_factory=lambda: np.zeros(6, dtype=float))
+    sum_R: np.ndarray = field(default_factory=lambda: np.zeros(6, dtype=float))
+    sum_M_about_origin: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=float))
+
+    @property
+    def max_displacement(self) -> float:
+        return float(np.max(np.abs(self.displacements))) if self.displacements.size else 0.0
+
+    @property
+    def equilibrium_error(self) -> float:
+        return float(np.linalg.norm(self.sum_F + self.sum_R))
+
+
+@dataclass
+class ModalResult:
+    """Özdeğer (Eigen / Ritz) modal analiz sonuçları."""
+    frequencies: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    periods: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    mode_shapes: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), dtype=float))
+    modal_dofs: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=int))
+
+    modal_mass: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    participation_factor_x: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    participation_factor_y: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    participation_factor_z: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    effective_mass_x: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    effective_mass_y: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    effective_mass_z: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+
+    total_mass_x: float = 0.0
+    total_mass_y: float = 0.0
+    total_mass_z: float = 0.0
+
+    def __len__(self) -> int:
+        return len(self.periods)
+
+    @property
+    def n_modes(self) -> int:
+        return len(self.periods)
+
+    @property
+    def cumulative_mass_ratios(self) -> dict[str, np.ndarray]:
+        return {
+            "UX": np.cumsum(self.effective_mass_x) / self.total_mass_x if self.total_mass_x > 0 else np.zeros_like(self.periods),
+            "UY": np.cumsum(self.effective_mass_y) / self.total_mass_y if self.total_mass_y > 0 else np.zeros_like(self.periods),
+            "UZ": np.cumsum(self.effective_mass_z) / self.total_mass_z if self.total_mass_z > 0 else np.zeros_like(self.periods),
+        }
+
+    def dominant_period(self, axis: str = "X") -> float:
+        ax = axis.upper()
+        eff = {"X": self.effective_mass_x, "Y": self.effective_mass_y, "Z": self.effective_mass_z}.get(ax)
+        if eff is None or eff.size == 0 or self.periods.size == 0:
+            return 0.0
+        return float(self.periods[int(np.argmax(eff))])
+
+
+@dataclass
+class SpectralCaseResult:
+    """Tepki spektrumu (Response Spectrum - CQC / SRSS) analiz sonuçları."""
+    case_name: str
+    combination_rule: str = "CQC"  # "CQC" | "SRSS"
+    spectral_accelerations: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    modal_displacements: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), dtype=float))
+    displacements: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    reactions: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=float))
+    node_displacements: dict[str, np.ndarray] = field(default_factory=dict)
+    node_reactions: dict[str, np.ndarray] = field(default_factory=dict)
+    base_shear: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=float))
+
+
+@dataclass
+class FrameStationForce:
+    """Çubuk üzerindeki tek bir istasyondaki iç kuvvetler (N, V2, V3, T, M2, M3)."""
+    station: float
+    rel_station: float
+    P: float = 0.0
+    V2: float = 0.0
+    V3: float = 0.0
+    T: float = 0.0
+    M2: float = 0.0
+    M3: float = 0.0
+
+
+@dataclass
+class FrameForceResult:
+    """Bir çubuk eleman için yük durumu bazlı iç kuvvet zarfı ve istasyon dökümü."""
+    frame_id: int
+    frame_label: str
+    case_name: str
+    stations: list[FrameStationForce] = field(default_factory=list)
+
+
+@dataclass
+class AnalysisManager:
+    """
+    Projenin yapısal analiz tanımları, çözücü ayarları ve aktif çözüm sonuçları.
+    Çevresel yükler (wind, snow, auto_seismic) burada değil, LoadManager altındadır.
+    """
+    settings: AnalysisSettings = field(default_factory=AnalysisSettings)
+
+    # Analiz Tanımları (LoadCase / ModalCase / ResponseSpectrumCase)
+    static_cases: dict[str, LoadCase] = field(default_factory=dict)
+    modal_cases: dict[str, ModalCase] = field(default_factory=dict)
+    spectral_cases: dict[str, ResponseSpectrumCase] = field(default_factory=dict)
+
+    # Çözüm Durumu & Meta Veri
+    is_solved: bool = False
+    active_case: str = ""
+    ndof: int = 0
+    free_dofs: int = 0
+    fixed_dofs: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+    # Analiz Sonuçları
+    static_results: dict[str, StaticCaseResult] = field(default_factory=dict)
+    modal_results: dict[str, ModalResult] = field(default_factory=dict)
+    spectral_results: dict[str, SpectralCaseResult] = field(default_factory=dict)
+    frame_forces: dict[str, dict[int, FrameForceResult]] = field(default_factory=dict)
+
+    # Eski çağrılarla (project.analysis.wind / snow / seismic) geriye dönük uyumluluk
+    wind: Any = None
+    snow: Any = None
+    seismic: Any = None
+
+    @property
+    def modal(self) -> ModalResult | None:
+        """Aktif veya varsayılan MODAL sonucunu döner."""
+        if not self.modal_results:
+            return None
+        return self.modal_results.get("MODAL") or next(iter(self.modal_results.values()))
+
+    def clear_results(self) -> None:
+        self.static_results.clear()
+        self.modal_results.clear()
+        self.spectral_results.clear()
+        self.frame_forces.clear()
+        self.warnings.clear()
+        self.is_solved = False
+
+    def get_static(self, case_name: str) -> StaticCaseResult | None:
+        return self.static_results.get(case_name)

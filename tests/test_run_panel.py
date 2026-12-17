@@ -2,11 +2,12 @@
 from __future__ import annotations
 from enum import Enum
 import time
+from typing import Any
 
 
 
 from domain.plane import Plane
-from ui.base.schema_panel import SchemaPanel
+from ui.base.schema_panel import SchemaRenderer
 
 from app.cad_app import CadApp
 import app.commands as cmd
@@ -15,6 +16,7 @@ from imgui_bundle import imgui
 
 import app.commands as cmd
 from tests.test_commands_audit import HeadlessEngineStub
+from ui.helpers.schemas import _SCHEMAS
 
 app = CadApp()
 app.engine = HeadlessEngineStub(app.current_project)
@@ -31,10 +33,25 @@ if not proj.math_model.polygons:
 
 polygon = next(iter(proj.math_model.polygons.values()))
 plane = Plane()
-panel = SchemaPanel(app,)
+
+def _schema_for_type(type_key: str, sample: Any) -> list:
+    from ui.helpers.schemas import (
+        point_schema, line_schema, polygon_schema, plane_schema
+    )
+    from ui.helpers.schemas.base_schema import generic_schema_for
+    if type_key in ("Node", "Point"):         return point_schema(sample)
+    if type_key in ("Frame", "Link", "Line"): return line_schema(sample)
+    if type_key in ("Area", "Polygon"):       return polygon_schema(sample)
+    if type_key in ("Plane"): return plane_schema(sample)
+    return generic_schema_for(sample)
+
+
+schema = _schema_for_type("Plane", plane)
+elements= [plane]
+panel = SchemaRenderer(app,)
 panel.visible = True
-panel.set_target(plane)
-    
+
+
 
 def frame():
     import glfw
@@ -87,7 +104,7 @@ def frame():
         if app.panel_registry is not None:
             for _spec, panel_reg in app.panel_registry.visible_instances():
                 panel_reg.draw()
-        panel.draw()
+        panel.draw(elements, schema)
         
         
         

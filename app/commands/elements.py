@@ -8,8 +8,37 @@ from typing import Any, Callable
 from app.commands.base import BulkPlan, CommandMeta, CommandResult
 from app.commands.registry import command, factory
 from app.settings.categories import Category
-from domain.element import Point
+from domain.element import Point, Area, Frame, Line, Link, Node, Point, Polygon, Solid
+from data.enums import PolygonType
 
+
+@dataclass
+class AddPoint:
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    label: str = ""
+
+
+@dataclass
+class AddLine:
+    p1: tuple[float, float, float] | Point | int = (0.0, 0.0, 0.0)
+    p2: tuple[float, float, float] | Point | int = (0.0, 0.0, 0.0)
+    label: str = ""
+
+
+@dataclass
+class AddPolygon:
+    points: list[tuple[float, float, float] | Point | int] = field(default_factory=list)
+    poly_type: PolygonType | str = PolygonType.GENERIC
+    label: str = ""
+
+
+@dataclass
+class AddSolid:
+    vertices: list[tuple[float, float, float] | Point | int] = field(default_factory=list)
+    faces: list[list[int]] = field(default_factory=list)
+    label: str = ""
 
 @dataclass
 class AddNode:
@@ -237,9 +266,9 @@ def _delete_selected(app, cmd: DeleteSelected) -> CommandResult:
 @command(DeleteElements)
 def _delete_elements(app, cmd: DeleteElements) -> CommandResult:
     ctrl = getattr(app, "edit_controller", None)
-    if ctrl is None or ctrl.scene is None:
+    if ctrl is None or ctrl.model is None:
         return CommandResult(handled=False)
-    elements = [ctrl.scene.get_element_by_unique_id(uid) for uid in cmd.uids]
+    elements = [ctrl.model.get_element_by_unique_id(uid) for uid in cmd.uids]
     elements = [e for e in elements if e is not None]
     if not elements:
         return CommandResult(handled=True, message="Silinecek eleman bulunamadı.", level="warn")
@@ -255,9 +284,9 @@ def _delete_elements(app, cmd: DeleteElements) -> CommandResult:
 @command(UpdateElementFields)
 def _update_element_fields(app, cmd: UpdateElementFields) -> CommandResult:
     ctrl = getattr(app, "edit_controller", None)
-    if ctrl is None or ctrl.scene is None:
+    if ctrl is None or ctrl.model is None:
         return CommandResult(handled=False)
-    el = ctrl.scene.get_element_by_unique_id(cmd.element_uid)
+    el = ctrl.model.get_element_by_unique_id(cmd.element_uid)
     if el is None:
         return CommandResult(handled=False, message="Eleman bulunamadı", level="warn")
     res = ctrl.update_inspector(el, cmd.changes)
@@ -333,11 +362,11 @@ def _convert_frames_to_links(app, cmd: ConvertFramesToLinks) -> CommandResult:
     ctrl = getattr(app, "edit_controller", None)
     if eng is None or eng.math_model is None or ctrl is None:
         return CommandResult(handled=False)
-    frames = [e for e in ctrl.scene.get_selected() if isinstance(e, Frame)]
+    frames = [e for e in ctrl.model.get_selected() if isinstance(e, Frame)]
     if not frames:
         return CommandResult(handled=True, message="Seçili Frame yok", level="warn")
     report = frame_to_link.convert_frames_to_links(
-        math_model=ctrl.scene,
+        math_model=ctrl.model,
         project=app.project_service.project,
         frames=frames,
         link_prop_name=cmd.link_prop_name,
@@ -418,9 +447,9 @@ def _refresh_geometry(app, cmd: RefreshGeometry) -> CommandResult:
             el.mark_dirty()
     project.math_model.mark_dirty()
     project.math_model.refresh_bounds()
-    if getattr(project, "scene", None):
-        project.scene.mark_dirty()
-        project.scene.refresh_bounds()
+    if getattr(project, "math_model", None):
+        project.math_model.mark_dirty()
+        project.math_model.refresh_bounds()
     return CommandResult(geometry_dirty=True, handled=True)
 
 
@@ -702,3 +731,140 @@ def _f_mirror(args: list[str]):
     if args and args[0].lower() in ("move", "false", "0"):
         keep = False
     return MirrorElements(copy=keep)
+
+def _resolve_or_create_point(model, item, created_pts: list[Point]) -> Point | None:
+    # 1) Doğrudan Point verilmişse
+    if isinstance(item, Point):
+        pts = getattr(model, "points", {})
+        if getattr(item, "unique_id", None) not in pts and hasattr(model, "add_point"):
+            model.add_point(item)
+            created_pts.append(item)
+        return item
+
+    # 2) Node verilmişse arkasındaki Point'i al
+    if isinstance(item, Node):
+        pt = getattr(item, "point", None)
+        if isinstance(pt, Point):
+            return _resolve_or_create_point(model, pt, created_pts)
+        return None
+
+    # 3) unique_id (int) verilmişse
+    if isinstance(item, int):
+        el = model.get_element_by_unique_id(int(item)) if hasattr(model, "get_element_by_unique_id") else None
+        if isinstance(el, Point):
+            return el
+        if isinstance(el, Node):
+            return el.point
+        return None
+
+    # 4) (x, y, z) koordinat tuple/list verilmişse
+    if isinstance(item, (tuple, list)) and len(item) >= 2:
+        x = float(item[0])
+        y = float(item[1])
+        z = float(item[2]) if len(item) > 2 else 0.0
+        pt = Point(x=x, y=y, z=z)
+        if hasattr(model, "add_point"):
+            model.add_point(pt)
+            created_pts.append(pt)
+        return pt
+
+    return None
+
+def _commit_geom_to_model(app, geom, add_fn, remove_fn) -> CommandResult:
+    ctrl = getattr(app, "edit_controller", None)
+    if ctrl is not None:
+        res = ctrl.create_element(geom, add_fn, remove_fn)
+        return CommandResult(
+            handled=res.ok,
+            geometry_dirty=res.ok,
+            project_dirty=res.ok,
+            message=res.message,
+            level="success" if res.ok else "warn",
+        )
+    add_fn(geom)
+    return CommandResult(
+        handled=True,
+        geometry_dirty=True,
+        project_dirty=True,
+        message=f"{type(geom).__name__} eklendi",
+    )
+
+
+@command(AddPoint)
+def _add_point(app, cmd: AddPoint) -> CommandResult:
+    proj = getattr(app, "current_project", None)
+    model = getattr(proj, "math_model", None)
+    if model is None:
+        return CommandResult(handled=False, message="Aktif model yok", level="warn")
+
+    pt = Point(x=float(cmd.x), y=float(cmd.y), z=float(cmd.z), label=cmd.label or "")
+    return _commit_geom_to_model(
+        app,
+        pt,
+        add_fn=model.add_point,
+        remove_fn=lambda el: getattr(model, "points", {}).pop(el.unique_id, None),
+    )
+
+
+@command(AddLine)
+def _add_line(app, cmd: AddLine) -> CommandResult:
+    proj = getattr(app, "current_project", None)
+    model = getattr(proj, "math_model", None)
+    if model is None:
+        return CommandResult(handled=False, message="Aktif model yok", level="warn")
+
+    created_pts: list[Point] = []
+    p1 = _resolve_or_create_point(model, cmd.p1, created_pts)
+    p2 = _resolve_or_create_point(model, cmd.p2, created_pts)
+    if p1 is None or p2 is None or p1 is p2:
+        for p in created_pts:
+            getattr(model, "points", {}).pop(p.unique_id, None)
+        return CommandResult(handled=False, message="En az 2 farklı nokta gerekli", level="warn")
+
+    line = Line(p1=p1, p2=p2, label=cmd.label or "")
+
+    def _remove(el):
+        getattr(model, "lines", {}).pop(el.unique_id, None)
+        for p in created_pts:
+            getattr(model, "points", {}).pop(p.unique_id, None)
+
+    return _commit_geom_to_model(app, line, add_fn=model.add_line, remove_fn=_remove)
+
+
+@command(AddPolygon)
+def _add_polygon(app, cmd: AddPolygon) -> CommandResult:
+    proj = getattr(app, "current_project", None)
+    model = getattr(proj, "math_model", None)
+    if model is None:
+        return CommandResult(handled=False, message="Aktif sahne yok", level="warn")
+
+    if len(cmd.points) < 3:
+        return CommandResult(handled=False, message="En az 3 köşe noktası gerekli", level="warn")
+
+    created_pts: list[Point] = []
+    pts: list[Point] = []
+    for item in cmd.points:
+        pt = _resolve_or_create_point(model, item, created_pts)
+        if pt is None:
+            for p in created_pts:
+                getattr(model, "points", {}).pop(p.unique_id, None)
+            return CommandResult(handled=False, message=f"Geçersiz nokta: {item!r}", level="warn")
+        pts.append(pt)
+
+    if len({p.unique_id for p in pts}) < 3:
+        for p in created_pts:
+            getattr(model, "points", {}).pop(p.unique_id, None)
+        return CommandResult(handled=False, message="En az 3 farklı köşe gerekli", level="warn")
+
+    ptype = cmd.poly_type
+    if isinstance(ptype, str):
+        ptype = PolygonType[ptype.upper()] if ptype.upper() in PolygonType.__members__ else PolygonType.GENERIC
+
+    poly = Polygon(points=pts, poly_type=ptype, label=cmd.label or "")
+
+    def _remove(el):
+        getattr(model, "polygons", {}).pop(el.unique_id, None)
+        for p in created_pts:
+            getattr(model, "points", {}).pop(p.unique_id, None)
+
+    return _commit_geom_to_model(app, poly, add_fn=model.add_polygon, remove_fn=_remove)

@@ -26,25 +26,7 @@ class PanelRegistry:
         sig = inspect.signature(cls.__init__)
         if "app" in sig.parameters:
             return cls(app=app)
-        return cls()
-
-    # def _register_builtin_panels(self):
-    #     from ui.inspector.polygon_tabs_panels import (
-    #             FrameAssocPanel, AssignLoadPanel, LoadManagerPanel,
-    #             WindZonesPanel, FrameTransferPanelTab, GeometryPanel,
-    #         )
-    #     spec = PanelSpec(
-    #             cls=FrameAssocPanel,
-    #             name="frame_assoc_panel",
-    #             title="Frame Assoc Panel",
-    #             category=Category.MANAGEMENT,
-    #             icon="area_to_frame",
-    #             context=("project", "engine"),
-    #             order=80,
-    #         )
-    #     instance = self._create_instance(spec.cls, self.app)
-    #     self.register(spec, instance)
-        
+        return cls()        
         
     def load_from_specs(self, specs: list[PanelSpec]) -> None:
         for spec in sorted(specs, key=lambda s: s.order):

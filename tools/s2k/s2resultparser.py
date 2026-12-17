@@ -298,6 +298,6 @@ class S2ResultParser:
 if __name__ == "__main__":
     file_ = r"D:\Projects\tests\simple_steel.txt"
     parser = S2ResultParser(file_)
-    for name, df in parser.tables.items():
-        print(f"{name}: {df.shape}")
-        print("  >>", df.dtypes)
+    # for name, df in parser.tables.items():
+    #     print(f"{name}: {df.shape}")
+    #     print("  >>", df.dtypes)

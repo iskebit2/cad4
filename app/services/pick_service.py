@@ -7,10 +7,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-import glfw
 import numpy as np
 
 from app.services.snap_query import Point, SnapQueryMixin
+from core.input_codes import Key
 from domain.element import Area, Frame, Line, Link, Node, Polygon, Solid
 from logging_config import CadLogger
 
@@ -124,9 +124,6 @@ class PickService(SnapQueryMixin):
         self.mouse_world_pos = None
         return tool
 
-    # ------------------------------------------------------------------
-    # Başlatma Sözleşmeleri (Eski Nokta API + Yeni Workflow API)
-    # ------------------------------------------------------------------
     def start(
         self,
         prompts: list[str],
@@ -213,9 +210,6 @@ class PickService(SnapQueryMixin):
     def reset(self) -> None:
         self.cancel(silent=True)
 
-    # ------------------------------------------------------------------
-    # Adım İlerletme ve Programatik Giriş
-    # ------------------------------------------------------------------
     def _complete_workflow(self, tool: PickWorkflow) -> None:
         done = self._reset()
         if done is None:
@@ -259,7 +253,6 @@ class PickService(SnapQueryMixin):
             return False
 
         if not tool.ctx.points:
-            # İlk noktaysa UCS orijininden +X yönünde nokta üret
             vp = self._active_vp()
             ucs = getattr(vp, "ucs", None) if vp is not None else None
             if ucs is not None:
@@ -335,9 +328,6 @@ class PickService(SnapQueryMixin):
         from core.selection_policy import SelectionMode
         sel_mgr.select_multiple(list(elements), mode=SelectionMode.REPLACE)
 
-    # ------------------------------------------------------------------
-    # Sahne Üzerinden Eleman Bulma (ID-Pass + Geometrik Fallback)
-    # ------------------------------------------------------------------
     def _pick_element_at(
         self,
         x: float,
@@ -349,14 +339,12 @@ class PickService(SnapQueryMixin):
         if eng is None:
             return None
 
-        # 1) Engine hover_id / ID-pass sonucu varsa öncelikle kontrol et
         hover_id = getattr(eng, "hover_id", 0) or 0
         if hover_id > 0 and hasattr(eng, "_find_element"):
             cand = eng._find_element(hover_id)
             if cand is not None and (not allowed_types or isinstance(cand, allowed_types)):
                 return cand
 
-        # 2) Ekran koordinatına göre geometrik tarama (Frame, Link, Line, Area, Polygon, Node, Point)
         cam = vp.camera if vp is not None else getattr(eng, "cam", None)
         w = vp.width if vp is not None else getattr(eng, "w", 0)
         h = vp.height if vp is not None else getattr(eng, "h", 0)
@@ -386,7 +374,7 @@ class PickService(SnapQueryMixin):
             return (x - cx) ** 2 + (y - cy) ** 2
 
         best_el = None
-        best_d2 = 12.0 ** 2  # 12 px yakalama yarıçapı
+        best_d2 = 12.0 ** 2
 
         proj = getattr(self._app, "current_project", None)
         mm = getattr(proj, "math_model", None) if proj is not None else getattr(eng, "math_model", None)
@@ -446,9 +434,6 @@ class PickService(SnapQueryMixin):
 
         return best_el
 
-    # ------------------------------------------------------------------
-    # Giriş Olayları (Fare & Klavye)
-    # ------------------------------------------------------------------
     def on_mouse_move(self, x: float, y: float) -> None:
         if self.tool is None or self.tool.is_finished:
             return
@@ -505,15 +490,15 @@ class PickService(SnapQueryMixin):
     def on_key_press(self, key) -> bool:
         if self.tool is None:
             return False
-        if key == glfw.KEY_ESCAPE:
+        if key == Key.ESCAPE:
             self.cancel()
             return True
         st = self.tool.current_step
-        if key in (glfw.KEY_ENTER, glfw.KEY_KP_ENTER):
+        if key in (Key.ENTER, Key.KP_ENTER):
             if st is not None and st.kind == "elements":
                 self.confirm_current_step()
                 return True
-        if key == glfw.KEY_BACKSPACE:
+        if key == Key.BACKSPACE:
             if st is not None and st.kind == "elements" and self.tool.current_group:
                 self.tool.current_group.pop()
                 self._sync_selection_highlight(self.tool.current_group)
@@ -566,9 +551,6 @@ class PickService(SnapQueryMixin):
     def handle_scroll(self, delta) -> bool:
         return False
 
-    # ------------------------------------------------------------------
-    # Canlı Önizleme Verisi (InteractionRenderer Tarafından Okunur)
-    # ------------------------------------------------------------------
     def preview_endpoint(self) -> Point | None:
         if self.hover_node is not None:
             return self._to_point(self.hover_node)
@@ -611,9 +593,6 @@ class PickService(SnapQueryMixin):
         return max(float(cam.distance) * 0.008, 1e-3)
 
 
-# ======================================================================
-# Transform / Replicate / Rotate / Mirror İçin Hazır Hayalet Önizleme Üreticileri
-# ======================================================================
 def extract_element_segments(
     elements: list[Any],
 ) -> list[tuple[tuple[float, float, float], tuple[float, float, float]]]:
@@ -682,7 +661,6 @@ def make_mirror_ghost_preview(copy: bool = True):
         if norm < 1e-6:
             return []
         u = axis / norm
-        # Ayna düzlemi normali: eksen x dünya Z (eksen Z'ye paralelse X ile çarp)
         up = np.array([0.0, 0.0, 1.0]) if abs(u[2]) < 0.99 else np.array([1.0, 0.0, 0.0])
         n = np.cross(u, up)
         n /= float(np.linalg.norm(n))

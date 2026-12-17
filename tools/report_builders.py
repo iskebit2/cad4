@@ -18,15 +18,16 @@ from core.report.report_tree import (
 )
 from data.seismic import get_tsc2018_site_coefficients
 from data.enums import MatType
-from structload.loads.snow_load import SnowLoad
-from structload.loads.spectrum import Spectrum
-from structload.windcalc.report import (
+from loads.snow_load import SnowLoad
+from loads.spectrum import Spectrum
+from loads.wind.report import (
     create_cpe_summary_df,
     create_wind_force_df,
     get_parameters_report,
 )
-from structload.windcalc.wind_analyzer import WindAnalyzer
-from structload.windcalc.windengine import WindEngine
+
+from loads.wind.analyzer import analyze
+from loads.wind.engine import WindEngine
 from tools.wind_scene_adapter import WindSceneAdapter
 from core.design.steel_check import build_steel_frame_check_frames
 from core.design.timber_check import build_timber_floor_frames, build_timber_frame_check_frames
@@ -150,7 +151,7 @@ class WindSectionBuilder:
             ("X+ (Yön 1)", np.array([1.0, 0.0, 0.0])),
             ("Y+ (Yön 2)", np.array([0.0, 1.0, 0.0])),
         ):
-            analyzer = WindAnalyzer(points, polygons, w_dir)
+            analyzer = analyze(points, polygons, w_dir)
             zones = analyzer.analyze()
             if not zones:
                 notes.append(f"{w_key}: bölge yok")

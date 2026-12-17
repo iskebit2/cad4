@@ -1,9 +1,10 @@
+# ui/helpers/schemas/__init__.py
 from typing import Any, Callable
 
 from ui.helpers.schemas.base_schema import (
     Action, Field, Group, Table, Section, DEFAULT_PALETTE,
 )
-from ui.helpers.schemas import element_schema, story_schema, viewport_schema,point_schema,line_schema,polygon_schema, plane_schema
+from ui.helpers.schemas import story_schema, viewport_schema,point_schema,line_schema,polygon_schema, plane_schema, solid_schema
 
 _SCHEMAS: dict[str, Callable[[Any], list[Group | Table]]] = {
     "Point": point_schema.point_schema,
@@ -13,13 +14,11 @@ _SCHEMAS: dict[str, Callable[[Any], list[Group | Table]]] = {
     "Link": line_schema.line_schema,
     "Polygon": polygon_schema.polygon_schema,
     "Area": polygon_schema.polygon_schema,
-    "Solid": element_schema.solid_schema,
+    "Solid": solid_schema.solid_schema,
     "Grid": story_schema.grid_schema,
     "Plane": plane_schema.plane_schema,
     "StoryDefinition": story_schema.story_schema,
     "Viewport": viewport_schema.viewport_schema,
-    # "ViewportFilterProxy": viewport_schema.filter_proxy_schema,
-    # "ViewportVolumeProxy": viewport_schema.volume_proxy_schema,
 }
 
 __all__ = ["_SCHEMAS", "Action", "Field", "Group", "Table", "Section",

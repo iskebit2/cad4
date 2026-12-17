@@ -1,3 +1,4 @@
+# app/glfw_debug_overlay.py
 from __future__ import annotations
 
 import ctypes
@@ -5,7 +6,6 @@ import time
 from collections import deque
 from collections.abc import Callable
 
-import glfw
 import numpy as np
 from OpenGL.GL import (
     GL_ARRAY_BUFFER, GL_COLOR_BUFFER_BIT, GL_DYNAMIC_DRAW, GL_FALSE,
@@ -17,6 +17,8 @@ from OpenGL.GL import (
     glGetUniformLocation, glLinkProgram, glShaderSource,
     glUniform3f, glUseProgram, glVertexAttribPointer, glViewport,
 )
+
+from core.input_codes import Key, KeyAction, KeyMod, MouseButton, key_name
 
 _VERT_SRC = """
 #version 330 core
@@ -174,14 +176,14 @@ class GlfwDebugOverlay:
 
     def on_mouse_button(self, button: int, action: int, mods: int) -> bool:
         self.mods = mods
-        pressed = action == glfw.PRESS
+        pressed = action == KeyAction.PRESS
         self.buttons_down[button] = pressed
 
         if pressed:
             self.last_click_x = self.mouse_x
             self.last_click_y = self.mouse_y
             nx, ny = self._to_ndc(self.mouse_x, self.mouse_y)
-            if button == glfw.MOUSE_BUTTON_LEFT:
+            if button == MouseButton.LEFT:
                 for btn in self.ui_buttons:
                     if btn.contains(nx, ny):
                         self.log(f"BUTON TIKLANDI -> {btn.label}")
@@ -198,16 +200,16 @@ class GlfwDebugOverlay:
 
     def on_key(self, key: int, scancode: int, action: int, mods: int) -> bool:
         self.mods = mods
-        if action == glfw.PRESS:
-            name = glfw.get_key_name(key, scancode) or f"KEY_{key}"
+        if action == KeyAction.PRESS:
+            name = key_name(key)
             self.log(f"KEY PRESS: {name.upper()} (code={key}, mods={mods})")
-            if key == glfw.KEY_F9:
+            if key == Key.F9:
                 self._trigger_engine()
                 return True
-            if key == glfw.KEY_F10:
+            if key == Key.F10:
                 self._trigger_ui()
                 return True
-            if key == glfw.KEY_F11:
+            if key == Key.F11:
                 self._trigger_test()
                 return True
         return False
@@ -220,7 +222,6 @@ class GlfwDebugOverlay:
 
         glUseProgram(self._prog)
         glBindVertexArray(self._vao)
-        #glLineWidth(1.0)
 
         if clear_bg:
             grid = []
@@ -229,11 +230,10 @@ class GlfwDebugOverlay:
                 grid.extend([v, -1.0, v, 1.0, -1.0, v, 1.0, v])
             self._draw(grid, GL_LINES, (0.15, 0.18, 0.24))
 
-        # 3 Adım Kontrol Butonları
         for btn in self.ui_buttons:
             x0, y0, x1, y1 = btn.rect
             if btn.active:
-                col = (0.15, 0.72, 0.35)  # Bağlandı -> Yeşil
+                col = (0.15, 0.72, 0.35)
             elif btn.hovered:
                 col = tuple(min(1.0, c + 0.18) for c in btn.base_color)
             else:
@@ -241,19 +241,16 @@ class GlfwDebugOverlay:
             self._draw_rect(x0, y0, x1, y1, col)
             self._draw_border(x0, y0, x1, y1, (0.90, 0.92, 0.96))
 
-        # Sol Alt: Mouse Tuş Durumları [SOL] [ORTA] [SAG]
         for idx, b_id in enumerate((0, 2, 1)):
             x0 = -0.92 + idx * 0.11
             c = (0.20, 0.90, 0.40) if self.buttons_down.get(b_id) else (0.22, 0.25, 0.32)
             self._draw_rect(x0, -0.92, x0 + 0.09, -0.84, c)
 
-        # Modifiers: [SHIFT] [CTRL] [ALT]
-        for idx, flag in enumerate((glfw.MOD_SHIFT, glfw.MOD_CONTROL, glfw.MOD_ALT)):
+        for idx, flag in enumerate((KeyMod.SHIFT, KeyMod.CONTROL, KeyMod.ALT)):
             x0 = -0.52 + idx * 0.11
             c = (0.95, 0.70, 0.15) if (self.mods & flag) else (0.22, 0.25, 0.32)
             self._draw_rect(x0, -0.92, x0 + 0.09, -0.84, c)
 
-        # Fare Crosshair
         nx, ny = self._to_ndc(self.mouse_x, self.mouse_y)
         self._draw([nx - 0.04, ny, nx + 0.04, ny, nx, ny - 0.06, nx, ny + 0.06], GL_LINES, (1.0, 0.95, 0.20))
 

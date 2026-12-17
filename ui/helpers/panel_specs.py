@@ -2,12 +2,13 @@
 from dataclasses import dataclass
 
 from app.settings.categories import Category
+from loads.wind.editor.wind_editor_ui import ZoneEditorUI
 from ui.panels.polygon_frame_assoc import PolygonFrameAssocPanel
 from ui.panels.polygon_assign_load import PolygonAssignLoadPanel
 from ui.panels.polygon_load_manager import PolygonLoadManagerPanel
 from ui.panels.polygon_wind_zones import PolygonWindZonesPanel
 from ui.panels.polygon_frame_transfer import PolygonFrameTransferPanel
-
+from ui.panels.gq_load_panel import GQLoadPanel
 from ui.panels.analysis_panel import AnalysisManagerPanel
 from ui.panels.command_panel import CommandPanel
 from ui.panels.debug_panel import DebugPanel
@@ -35,7 +36,7 @@ from ui.panels.viewport_view_dialog import ViewportViewDialog
 from ui.panels.visibility_panel import VisibilityPanel
 from ui.panels.wind_analysis_panel import WindAnalysisPanel
 from ui.base.schema_panel import SchemaPanel
-from ui.widgets.plane_2d_view import Plane2DView
+from ui.panels.plane_2d_view import Plane2DView
 # from ui.widgets.polygon_2d_view import Polygon2DView
 # from ui.widgets.render_panel import RenderPanel
 
@@ -103,4 +104,6 @@ PANELS:list[PanelSpec]=[
     
     PanelSpec(cls=TreePanel,order=400,),
     PanelSpec(cls=SchemaPanel,order=401,),
+    PanelSpec(cls=ZoneEditorUI, order=410),
+    PanelSpec(cls=GQLoadPanel, order=420),
     ]

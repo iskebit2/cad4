@@ -81,7 +81,7 @@ class S2KParser:
         m = re.search(r'CurrUnits\s*=\s*"([^"]+)"', content)
         if m:
             self.curr_units = m.group(1)
-            logger.info("CurrUnits: %s", self.curr_units)
+            logger.debug("CurrUnits: %s", self.curr_units)
 
         # Multi-line kayıtları birleştir
         content = self.LINE_JOIN.sub(' ', content)
@@ -135,7 +135,7 @@ class S2KParser:
             else:
                 self.tables[name] = new_df
 
-        logger.info("[Parser] %d tablo parse edildi", len(self.tables))
+        logger.debug("[Parser] %d tablo parse edildi", len(self.tables))
 
     def _parse_rows(self, lines) -> list:
         rows = []
@@ -197,8 +197,8 @@ class S2KLoader:
         return project
 
     def load_with_metadata(self, project=None, *, ctx=None) -> tuple[Project, S2KMetadata]:
-        for caller in get_callers():
-            print(caller)
+        # for caller in get_callers():
+        #     print(caller)
         if project is None:
             project = Project()
         if ctx is None:
@@ -218,7 +218,7 @@ class S2KLoader:
 
         s2k_sys = UnitSystem.from_sap(ctx.units_source_string)
         self.units = s2k_sys
-        logger.info("[Loader] S2K CurrUnits = %s", s2k_sys.value)
+        logger.debug("[Loader] S2K CurrUnits = %s", s2k_sys.value)
 
         # Project birimini S2K'nın birimine ayarla — DEĞER DEĞİŞMEZ
         project.unit_system = s2k_sys
@@ -228,10 +228,10 @@ class S2KLoader:
         self._build_scene_into_builder(ctx, builder)
 
         # finalize_and_convert / _migrate_materials ÇAĞRILMAZ
-        logger.info("[Loader] finalize_and_convert")
+        logger.debug("[Loader] finalize_and_convert")
         builder.finalize_and_convert(UnitSystem.N_MM)
 
-        logger.info("[Loader] Bitti — unit_system = %s", project.unit_system.value)
+        logger.debug("[Loader] Bitti — unit_system = %s", project.unit_system.value)
         return project
 
     def _build_metadata(self, ctx: LoadContext) -> S2KMetadata:
@@ -257,7 +257,7 @@ class S2KLoader:
         tables = self.parser.get_all_tables()
 
         if not tables:
-            logger.info("[Loader] Tablo yok")
+            logger.debug("[Loader] Tablo yok")
             return ctx
 
         sorted_router = self._sorted_router()
@@ -285,7 +285,7 @@ class S2KLoader:
     def _safe_call(self, handler, ctx: LoadContext, df, table_name: str, prefix: str = ""):
         try:
             handler(ctx, df)
-            logger.info("[Loader] %s%s (%d satır)", prefix, table_name, len(df))
+            logger.debug("[Loader] %s%s (%d satır)", prefix, table_name, len(df))
         except Exception as e:
             logger.error("[Loader] HATA %s'%s': %s", prefix, table_name, e, exc_info=True)
 
@@ -293,29 +293,29 @@ class S2KLoader:
     # BUILDER
     # ------------------------------------------------------------------
     def _apply_ctx_to_builder(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
-        logger.info("[Loader] _apply_materials")
+        logger.debug("[Loader] _apply_materials")
         self._apply_materials(ctx, builder)
-        logger.info("[Loader] _apply_sections")
+        logger.debug("[Loader] _apply_sections")
         self._apply_sections(ctx, builder)
-        logger.info("[Loader] _apply_area_sections")
+        logger.debug("[Loader] _apply_area_sections")
         self._apply_area_sections(ctx, builder)
-        logger.info("[Loader] _apply_link_props")
+        logger.debug("[Loader] _apply_link_props")
         self._apply_link_props(ctx, builder)
-        logger.info("[Loader] _apply_load_patterns")
+        logger.debug("[Loader] _apply_load_patterns")
         self._apply_load_patterns(ctx, builder)
-        logger.info("[Loader] _apply_load_cases")
+        logger.debug("[Loader] _apply_load_cases")
         self._apply_load_cases(ctx, builder)
-        logger.info("[Loader] _apply_combinations")
+        logger.debug("[Loader] _apply_combinations")
         self._apply_combinations(ctx, builder)
-        logger.info("[Loader] _apply_spectrum_functions")
+        logger.debug("[Loader] _apply_spectrum_functions")
         self._apply_spectrum_functions(ctx, builder)
-        logger.info("[Loader] _apply_response_spectrum_cases")
+        logger.debug("[Loader] _apply_response_spectrum_cases")
         self._apply_response_spectrum_cases(ctx, builder)
-        logger.info("[Loader] _apply_auto_seismics")
+        logger.debug("[Loader] _apply_auto_seismics")
         self._apply_auto_seismics(ctx, builder)
-        logger.info("[Loader] _apply_constraint_definitions")
+        logger.debug("[Loader] _apply_constraint_definitions")
         self._apply_constraint_definitions(ctx, builder)
-        logger.info("[Loader] _apply_grid")
+        logger.debug("[Loader] _apply_grid")
         self._apply_grid(ctx, builder)
 
     def _apply_link_props(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
@@ -433,21 +433,21 @@ class S2KLoader:
             builder.set_joint_constraints(ctx.joint_constraints)
 
     def _build_scene_into_builder(self, ctx: LoadContext, builder: ProjectBuilder) -> None:
-        logger.info("[Loader] create_nodes")
+        logger.debug("[Loader] create_nodes")
         node_map = create_nodes(builder, ctx)
-        logger.info("[Loader] create_frames")
+        logger.debug("[Loader] create_frames")
         frame_map, n_frames = create_frames(builder, ctx, node_map)
-        logger.info("[Loader] create_areas")
+        logger.debug("[Loader] create_areas")
         area_map, n_areas = create_areas(builder, ctx, node_map)
-        logger.info("[Loader] create_links")
+        logger.debug("[Loader] create_links")
         n_links = create_links(builder, ctx, node_map)
 
-        logger.info("[Loader] assign_loads")
+        logger.debug("[Loader] assign_loads")
         assign_loads(ctx, node_map, frame_map, area_map)
-        logger.info("[Loader] assign_joint_loads")
+        logger.debug("[Loader] assign_joint_loads")
         assign_joint_loads(ctx, node_map)
 
-        logger.info(
+        logger.debug(
             "[Scene] %d düğüm, %d çubuk, %d alan, %d bağ",
             len(node_map), n_frames, n_areas, n_links,
         )
